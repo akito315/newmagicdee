@@ -2,12 +2,12 @@
 <html lang="yue-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.1a</title>
-  <link rel="stylesheet" href="game.css">
+  <title>鋤DEE魔法守城 · 0.1b</title>
+  <link rel="stylesheet" href="game.css?v=0.1b">
   <script defer src="audio.js"></script>
-  <script defer src="game.js"></script>
+  <script defer src="game.js?v=0.1b"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -25,6 +25,7 @@
       <button type="button" disabled aria-label="主動技能欄二，原型尚未解鎖">✧</button>
       <button type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
     </div>
+    <div id="joystick" aria-label="觸控移動搖桿"><i></i></div>
     <div id="loot"><span class="coin" title="金幣">◈ <b id="gold">0</b></span><span class="equipment" title="武器欄">⚔</span><span class="equipment" title="防具欄">⬡</span><span class="equipment" title="飾品欄">◇</span></div>
     <div id="vitals">
       <div class="orb life"><i id="hp-fill"></i><strong id="hp"></strong><small>HP</small></div>
@@ -38,20 +39,40 @@
   </div>
   <section id="overlay" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">PC 原型 · 0.1a</div>
+      <div class="eyebrow" id="version">原型 · 0.1b</div>
       <h1 id="heading">鋤DEE魔法守城</h1>
       <p id="subheading">用元素牌組成魔法，守住城門。</p>
-      <div id="instructions" class="controls">
-        <div><kbd>W A S D</kbd><span>城牆走位</span></div>
-        <div><kbd>左鍵</kbd><span>點牌選擇，拖牌瞄準</span></div>
-        <div><kbd>右鍵</kbd><span>清除選牌</span></div>
-        <div><kbd>Esc</kbd><span>取消拖曳／暫停</span></div>
+      <div id="instructions">
+        <div class="controls keyboard-help">
+          <div><kbd>W A S D</kbd><span>城牆走位</span></div>
+          <div><kbd>左鍵</kbd><span>點牌選擇，拖牌瞄準</span></div>
+          <div><kbd>右鍵</kbd><span>清除選牌</span></div>
+          <div><kbd>Esc</kbd><span>取消拖曳／暫停</span></div>
+        </div>
+        <div class="controls touch-help">
+          <div><kbd>左手</kbd><span>用虛擬搖桿走位</span></div>
+          <div><kbd>右手</kbd><span>點牌組牌，拖到戰場放手</span></div>
+        </div>
+        <div class="controls pad-help">
+          <div><kbd>左搖桿</kbd><span>走位</span></div>
+          <div><kbd>L1／R1</kbd><span>揀牌位置，按 L3 切換選牌</span></div>
+          <div><kbd>右搖桿</kbd><span>按住 R2／ZR／RT 瞄準，放開施法</span></div>
+          <div><kbd>Start／+</kbd><span>暫停</span></div>
+        </div>
       </div>
       <div id="actions"><button class="primary" id="start">開始守城</button><button id="restart" hidden>重新開始</button></div>
-      <small id="footnote">三波試玩 · 建議使用鍵盤同滑鼠</small>
+      <small id="footnote">三波試玩 · 支援鍵鼠、觸控同手柄</small>
     </div>
   </section>
   <div id="ghosts" aria-hidden="true"></div>
 </main>
+<section id="rotate-screen" aria-labelledby="rotate-title" hidden>
+  <div>
+    <span class="phone-icon" aria-hidden="true">↻</span>
+    <h1 id="rotate-title">請將手機轉橫向</h1>
+    <p>橫向先可以玩。戰鬥會暫停，轉返橫向便可繼續。</p>
+    <p>如果畫面冇轉，請先解除手機嘅螢幕方向鎖。</p>
+  </div>
+</section>
 </body>
 </html>

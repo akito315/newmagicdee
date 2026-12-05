@@ -84,3 +84,76 @@ kbd { color: var(--gold); min-width: 5em; font: inherit; }
 #actions.choices small { color: var(--rarity); margin: .35em 0; }
 @media (prefers-reduced-motion: reduce) { .card.deal, .ghost.card { animation-duration: .1s; animation-delay: 0s; } }
 .card[data-element="1"] .element { font-size: 0; display: block; width: .85cqw; height: .85cqw; margin-top: .25cqw; border-radius: 64% 50% 60% 0; background: var(--element); transform: rotate(45deg); }
+
+#joystick {
+  display: none;
+  position: absolute;
+  left: 2.3%;
+  bottom: 10%;
+  width: clamp(65px, 12cqw, 92px);
+  aspect-ratio: 1;
+  background: #131d3440;
+  border: 1px solid #dfd8ee58;
+  border-radius: 50%;
+  pointer-events: auto;
+  touch-action: none;
+}
+#joystick i {
+  position: absolute;
+  inset: 27%;
+  border: 1px solid #f0e2cd8c;
+  background: #c3b7e04d;
+  border-radius: 50%;
+  transform: translate(var(--stick-x, 0), var(--stick-y, 0));
+  pointer-events: none;
+}
+.touch-device #joystick { display: block; }
+.touch-device #hud { font-size: max(12px, 1.25cqw); }
+.touch-device #cards { width: 49%; }
+.touch-device #hand { min-height: 48px; padding-inline: .2em; }
+.touch-device .card { height: max(40px, 3.32em); }
+.touch-device #cancel { min-width: 33px; min-height: 30px; }
+.touch-device .top-controls button { width: max(34px, 2em); height: max(34px, 2em); }
+.touch-device #wave { font-size: max(10px, 1.1cqw); }
+.touch-device #vitals { left: 39%; font-size: .9em; }
+.touch-device #skills { top: 20%; right: 1.5%; font-size: .88em; }
+.touch-device #overlay { font-size: max(12px, 1.32cqw); }
+.touch-device .panel { width: min(74%, 40em); padding: 1.25em 1.5em; }
+.touch-device .panel h1 { font-size: 2.35em; }
+.touch-device #actions button { min-height: 40px; }
+.touch-help, .pad-help { display: none; }
+.touch-device .keyboard-help, .using-gamepad .keyboard-help, .using-gamepad .touch-help { display: none; }
+.touch-device:not(.using-gamepad) .touch-help, .using-gamepad .pad-help { display: grid; }
+.using-gamepad .pad-cursor, .using-gamepad #actions button:focus { outline: 2px solid #a2eeff; outline-offset: 2px; }
+#rotate-screen {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  text-align: center;
+  background: radial-gradient(ellipse at center, #221c3c, #090b15 72%);
+}
+#rotate-screen > div { max-width: 26rem; }
+#rotate-screen h1 { font-size: clamp(1.6rem, 7vw, 2.4rem); }
+#rotate-screen p { color: #d7d0cb; line-height: 1.55; }
+.phone-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 4.2rem;
+  height: 2.6rem;
+  border: 2px solid #ffe1a3;
+  border-radius: .6rem;
+  color: #ffe1a3;
+  font-size: 1.8rem;
+}
+
+.touch-device {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.touch-device #stage {
+  width: min(
+    calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)),
+    calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)
+  );
+}

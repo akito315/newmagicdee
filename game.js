@@ -60,6 +60,197 @@ let selected = new Set();
 let pointer = null;
 let lastTime = performance.now();
 
+const joystick = byId('joystick');
+const rotateScreen = byId('rotate-screen');
+const coarsePointer = matchMedia('(pointer: coarse)');
+const portrait = matchMedia('(orientation: portrait)');
+let touchDevice = coarsePointer.matches;
+let orientationBlocked = false;
+let joystickPointer = null;
+let touchMove = { x: 0, y: 0 };
+let padMove = { x: 0, y: 0 };
+let padAim = null;
+let padCursor = 0;
+let padId = null;
+let previousButtons = [];
+let padActive = false;
+
+function clearJoystick() {
+  const id = joystickPointer;
+  joystickPointer = null;
+  if (id !== null && joystick.hasPointerCapture(id)) joystick.releasePointerCapture(id);
+  touchMove = { x: 0, y: 0 };
+  joystick.style.removeProperty('--stick-x');
+  joystick.style.removeProperty('--stick-y');
+}
+
+function syncOrientation() {
+  document.body.classList.toggle('touch-device', touchDevice);
+  const blocked = touchDevice && portrait.matches;
+  if (blocked === orientationBlocked) return;
+  orientationBlocked = blocked;
+  rotateScreen.hidden = !blocked;
+  stage.inert = blocked;
+  if (blocked) {
+    clearPointer();
+    clearJoystick();
+    keys.clear();
+    padAim = null;
+  }
+  soundscape.quiet(blocked || mode !== 'playing');
+}
+
+function updateJoystick(event) {
+  const bounds = joystick.getBoundingClientRect();
+  const radius = bounds.width * .34;
+  const x = (event.clientX - bounds.left - bounds.width / 2) / radius;
+  const y = (event.clientY - bounds.top - bounds.height / 2) / radius;
+  const length = Math.max(Math.hypot(x, y), 1);
+  touchMove = { x: x / length, y: y / length };
+  joystick.style.setProperty('--stick-x', touchMove.x * radius + 'px');
+  joystick.style.setProperty('--stick-y', touchMove.y * radius + 'px');
+}
+
+function useGamepad(active) {
+  if (padActive === active) return;
+  padActive = active;
+  stage.classList.toggle('using-gamepad', active);
+  if (game) refreshSelection();
+}
+
+coarsePointer.addEventListener('change', () => {
+  touchDevice = coarsePointer.matches;
+  syncOrientation();
+});
+portrait.addEventListener('change', syncOrientation);
+document.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'touch' && !touchDevice) {
+    touchDevice = true;
+    syncOrientation();
+  }
+  padAim = null;
+  useGamepad(false);
+}, true);
+
+joystick.addEventListener('pointerdown', event => {
+  if (orientationBlocked || mode !== 'playing' || event.button !== 0 || joystickPointer !== null) return;
+  joystickPointer = event.pointerId;
+  joystick.setPointerCapture(event.pointerId);
+  updateJoystick(event);
+});
+joystick.addEventListener('pointermove', event => {
+  if (event.pointerId === joystickPointer) updateJoystick(event);
+});
+for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  joystick.addEventListener(name, event => {
+    if (event.pointerId === joystickPointer) clearJoystick();
+  });
+}
+
+function stick(x = 0, y = 0) {
+  const deadzone = .19;
+  const length = Math.hypot(x, y);
+  const strength = clamp((length - deadzone) / (1 - deadzone), 0, 1);
+  return length > deadzone ? { x: x / length * strength, y: y / length * strength } : { x: 0, y: 0 };
+}
+
+function navigateMenu(dx, dy) {
+  const buttons = [...document.querySelectorAll('#actions button:not([hidden]):not(:disabled)')];
+  const active = document.activeElement;
+  if (!buttons.includes(active)) return buttons[0]?.focus();
+  const origin = active.getBoundingClientRect();
+  let next;
+  let nearest = Infinity;
+  for (const button of buttons) {
+    const bounds = button.getBoundingClientRect();
+    const x = bounds.left + bounds.width / 2 - origin.left - origin.width / 2;
+    const y = bounds.top + bounds.height / 2 - origin.top - origin.height / 2;
+    const forward = x * dx + y * dy;
+    const score = forward + 3 * Math.abs(x * dy - y * dx);
+    if (forward > 1 && score < nearest) {
+      next = button;
+      nearest = score;
+    }
+  }
+  next?.focus();
+}
+
+function pollGamepad(dt) {
+  const devices = Array.from(navigator.getGamepads?.() || []);
+  const pad = devices.find(device => device?.index === padId && device.connected && device.mapping === 'standard') ||
+    devices.find(device => device?.connected && device.mapping === 'standard');
+  const index = pad?.index ?? null;
+  if (index !== padId) {
+    previousButtons = [];
+    padAim = null;
+    padId = index;
+  }
+  padMove = { x: 0, y: 0 };
+  if (!pad) {
+    useGamepad(false);
+    return;
+  }
+  const buttons = pad.buttons.map(button => button.pressed || button.value >= .5);
+  const wasPressed = previousButtons;
+  previousButtons = buttons;
+  const pressed = index => buttons[index] && !wasPressed[index];
+  const released = index => !buttons[index] && wasPressed[index];
+  if (orientationBlocked || document.hidden) return;
+
+  const left = stick(pad.axes[0], pad.axes[1]);
+  const right = stick(pad.axes[2], pad.axes[3]);
+  if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
+
+  const menuButton = pressed(9) || pressed(6);
+  if (menuButton && (mode === 'playing' || mode === 'paused')) return pause();
+  if (mode !== 'playing') {
+    const dx = Number(Boolean(pressed(15))) - Number(Boolean(pressed(14)));
+    const dy = Number(Boolean(pressed(13))) - Number(Boolean(pressed(12)));
+    if (dx || dy) navigateMenu(dx, dy);
+    if (pressed(0) && mode === 'paused') return pause();
+    if (pressed(1)) {
+      const actions = byId('actions');
+      const button = actions.contains(document.activeElement) ? document.activeElement : actions.querySelector('button');
+      button?.click();
+    }
+    return;
+  }
+
+  padMove = {
+    x: left.x + Number(Boolean(buttons[15])) - Number(Boolean(buttons[14])),
+    y: left.y + Number(Boolean(buttons[13])) - Number(Boolean(buttons[12])),
+  };
+  if (pointer) return;
+  if (pressed(0)) {
+    if (padAim) {
+      padAim = null;
+      reject('已取消 · 保留已選牌');
+    } else cancelButton.click();
+    return;
+  }
+  const step = Number(Boolean(pressed(5))) - Number(Boolean(pressed(4)));
+  if (step && !padAim) {
+    padCursor = (padCursor + step + game.hand.length) % game.hand.length;
+    refreshSelection();
+  }
+  if (pressed(10) && !padAim) changeSelection(game.hand[padCursor].id);
+  if (pressed(7)) {
+    const spell = spells[handType(chosenCards())];
+    if (!spell) return reject(selected.size ? '牌型未成立' : '按左搖桿選牌');
+    padAim = { x: game.player.x, y: game.player.y - spell.reach * .7 };
+  }
+  if (!padAim) return;
+  padAim.x = clamp(padAim.x + right.x * 520 * dt, LEFT, RIGHT);
+  padAim.y = clamp(padAim.y + right.y * 520 * dt, 24, WALL_BOTTOM);
+  if (released(7)) {
+    const point = padAim;
+    padAim = null;
+    castAt(point);
+  }
+}
+
+syncOrientation();
+
 function freshDeck() {
   const cards = [];
   for (let rank = 3; rank <= 15; rank++) {
@@ -97,6 +288,7 @@ function handType(cards) {
 }
 
 function drawHand() {
+  padCursor = 0;
   while (game.hand.length < game.handLimit) {
     if (!game.deck.length) {
       game.deck = game.discard.splice(0);
@@ -194,14 +386,15 @@ function renderHand(deal = false) {
 }
 
 function refreshSelection() {
-  for (const node of handElement.children) {
+  for (const [index, node] of Array.from(handElement.children).entries()) {
+    node.classList.toggle('pad-cursor', index === padCursor);
     const active = selected.has(Number(node.dataset.card));
     node.classList.toggle('selected', active);
     node.setAttribute('aria-pressed', active);
   }
   const cards = chosenCards();
   const spell = spells[handType(cards)];
-  stat('selection', spell ? spell.name + ' · ' + spell.cost + ' MP' : cards.length ? '牌型未成立' : '點選手牌，再拖曳施法');
+  stat('selection', spell ? spell.name + ' · ' + spell.cost + ' MP' : cards.length ? '牌型未成立' : padActive ? 'L1／R1 移動游標 · L3 選牌 · R2 瞄準' : '點選手牌，再拖曳施法');
 }
 
 function pointFromEvent(event) {
@@ -232,7 +425,7 @@ function changeSelection(cardId) {
 
 stage.addEventListener('pointerdown', event => {
   const card = event.target.closest('[data-card]');
-  if (mode !== 'playing' || !card || event.button !== 0 || pointer) return;
+  if (orientationBlocked || mode !== 'playing' || !card || event.button !== 0 || pointer) return;
   const cardId = Number(card.dataset.card);
   pointer = { id: event.pointerId, start: pointFromEvent(event), cardId, dragging: false };
   stage.setPointerCapture(event.pointerId);
@@ -273,9 +466,11 @@ stage.addEventListener('pointerup', event => {
     soundscape.play('cancel');
   } else castAt(point);
 });
-stage.addEventListener('pointercancel', event => {
-  if (pointer?.id === event.pointerId) clearPointer();
-});
+for (const name of ['pointercancel', 'lostpointercapture']) {
+  stage.addEventListener(name, event => {
+    if (pointer?.id === event.pointerId) clearPointer();
+  });
+}
 handElement.addEventListener('click', event => {
   const card = event.target.closest('[data-card]');
   if (mode === 'playing' && card && event.detail === 0) changeSelection(Number(card.dataset.card));
@@ -283,6 +478,7 @@ handElement.addEventListener('click', event => {
 cancelButton.addEventListener('click', () => {
   if (mode !== 'playing') return;
   clearPointer();
+  padAim = null;
   selected.clear();
   refreshSelection();
   soundscape.play('cancel');
@@ -464,12 +660,14 @@ function damagePlayer(amount) {
 
 function movePlayer(dt) {
   const player = game.player;
-  const x = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
-  const y = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
-  const length = Math.hypot(x, y) || 1;
+  const keyboardX = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+  const keyboardY = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
+  const x = keyboardX + touchMove.x + padMove.x;
+  const y = keyboardY + touchMove.y + padMove.y;
+  const length = Math.max(Math.hypot(x, y), 1);
   player.x = clamp(player.x + x / length * player.speed * dt, LEFT + 24, RIGHT - 24);
   player.y = clamp(player.y + y / length * player.speed * dt, WALL_TOP + 18, WALL_BOTTOM - 14);
-  if (x) player.facing = x;
+  if (x) player.facing = Math.sign(x);
 }
 
 function update(dt) {
@@ -587,10 +785,12 @@ function setMode(next) {
   mode = next;
   if (mode !== 'playing') {
     clearPointer();
+    clearJoystick();
+    padAim = null;
     keys.clear();
   }
   byId('overlay').hidden = mode === 'playing';
-  soundscape.quiet(mode !== 'playing');
+  soundscape.quiet(orientationBlocked || mode !== 'playing');
 }
 
 function displayReward() {
@@ -668,27 +868,31 @@ function toggleSound() {
   byId('sound').setAttribute('aria-pressed', soundscape.toggle());
 }
 
-startButton.onclick = async () => {
+startButton.onclick = () => {
+  if (orientationBlocked) return;
   if (mode === 'paused') return pause();
-  await soundscape.start();
+  void soundscape.start();
   startGame();
 };
 restartButton.onclick = startGame;
 byId('pause').onclick = pause;
 byId('sound').onclick = toggleSound;
 window.addEventListener('keydown', event => {
+  if (orientationBlocked) return;
+  useGamepad(false);
   const code = event.code;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
     if (pointer) clearPointer();
+    else if (padAim) padAim = null;
     else pause();
   }
   if (mode === 'playing') keys.add(code);
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => {
-  if (mode === 'playing') pause();
+  if (!orientationBlocked && mode === 'playing') pause();
 });
 
 function polygon(points, fill, stroke) {
@@ -837,10 +1041,11 @@ function traceShape({ spell, origin, point, reach, size, angle }) {
 }
 
 function drawAim() {
-  if (!pointer?.point || pointer.cancel || pointer.tray) return;
+  const point = padAim || (pointer?.cancel || pointer?.tray ? null : pointer?.point);
+  if (!point) return;
   const spell = spells[handType(chosenCards())];
   if (!spell) return;
-  const aim = aiming(spell, pointer.point);
+  const aim = aiming(spell, point);
   ctx.save();
   ctx.beginPath();
   ctx.rect(LEFT, 24, RIGHT - LEFT, WALL_BOTTOM - 24);
@@ -858,6 +1063,15 @@ function drawAim() {
   ctx.fillStyle = legal ? '#5cf3be26' : '#ff66662c';
   ctx.fill();
   ctx.stroke();
+  if (padAim) {
+    ctx.beginPath();
+    ctx.arc(point.x, point.y, 8, 0, TAU);
+    ctx.moveTo(point.x - 13, point.y);
+    ctx.lineTo(point.x + 13, point.y);
+    ctx.moveTo(point.x, point.y - 13);
+    ctx.lineTo(point.x, point.y + 13);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -903,7 +1117,8 @@ let hudRefresh = 0;
 function frame(now) {
   const dt = Math.min((now - lastTime) / 1000, .045);
   lastTime = now;
-  if (mode === 'playing') {
+  pollGamepad(dt);
+  if (!orientationBlocked && mode === 'playing') {
     update(dt);
     if (now >= hudRefresh || mode !== 'playing') {
       refreshHud();
