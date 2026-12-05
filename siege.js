@@ -92,12 +92,14 @@ function beginClone() {
   if (s.cloneReady > game.time || s.clones.length >= 1 + s.tier) return reject(kitNames[s.role]+'尚未就緒');
   if (s.role === 0) {
     const p = game.player;
+    const expiresAt = game.time + 3 * (5 + s.tier);
+    const recovery = Math.max(3, 6 - s.tier);
     for (let i = s.clones.length; i <= s.tier; i++) {
-      s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:game.time+3*(5+s.tier),
+      s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:expiresAt,
         facing:p.facing,shot:game.time+.4,side:i%2 ? 1 : -1});
     }
     p.castAt=game.time;
-    s.cloneReady = game.time+15;
+    s.cloneReady = expiresAt + recovery;
     addSparks(p.x,p.y,'#a5f7ff',18,'star');
     return;
   }
