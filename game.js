@@ -1,0 +1,916 @@
+'use strict';
+
+const byId = id => document.getElementById(id);
+const stage = byId('stage');
+const canvas = byId('world');
+const ctx = canvas.getContext('2d');
+const handElement = byId('hand');
+const cancelButton = byId('cancel');
+const ghosts = byId('ghosts');
+const W = canvas.width;
+const H = canvas.height;
+const LEFT = W * .1;
+const RIGHT = W * .9;
+const WALL_TOP = 524;
+const WALL_BOTTOM = 625;
+const CAST_LIMIT = 685;
+const TAU = Math.PI * 2;
+const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const random = (min, max) => min + Math.random() * (max - min);
+
+const elements = [
+  { name: '火', glyph: '♨', ink: '#ad301d', light: '#ff8b54' },
+  { name: '水', glyph: '●', ink: '#22608f', light: '#69caff' },
+  { name: '土', glyph: '⬢', ink: '#725024', light: '#edc180' },
+  { name: '風', glyph: '≋', ink: '#216751', light: '#a1f2cf' },
+];
+
+// TEST: shape, cost, reach, radius or beam half-width, damage, pulse count.
+const spells = {
+  single:   { name: '單張',   cost: 1, shape: 'line', reach: 370, size: 17, power: 22, pulses: 1 },
+  pair:     { name: 'Pair',  cost: 2, shape: 'area', reach: 365, size: 59, power: 24, pulses: 2 },
+  triple:   { name: '三條',   cost: 2, shape: 'cone', reach: 405, size: .32, power: 22, pulses: 3 },
+  straight: { name: '蛇',     cost: 3, shape: 'line', reach: 500, size: 34, power: 41, pulses: 2 },
+  flush:    { name: '同花',   cost: 3, shape: 'area', reach: 425, size: 104, power: 31, pulses: 3 },
+  house:    { name: '骷髏',   cost: 3, shape: 'cone', reach: 470, size: .51, power: 41, pulses: 3 },
+  four:     { name: '四條',   cost: 4, shape: 'area', reach: 465, size: 115, power: 52, pulses: 3 },
+  royal:    { name: '同花順', cost: 5, shape: 'area', reach: 500, size: 152, power: 63, pulses: 4 },
+};
+const waves = [
+  { count: 16, delay: 1.05, kind: 'normal' },
+  { count: 21, delay: .86, kind: 'captain' },
+  { count: 24, delay: .74, kind: 'boss' },
+];
+const rarities = [
+  ['普通', '#cbd3cf'], ['精良', '#92eab2'], ['稀有', '#8dcfff'], ['史詩', '#d8a7ff'], ['傳說', '#ffd28e'],
+];
+const rarityWeights = {
+  level: [30, 30, 20, 15, 5],
+  captain: [10, 25, 30, 25, 10],
+  rare: [5, 20, 30, 30, 15],
+  boss: [0, 0, 30, 45, 25],
+};
+const rewardSources = { level: '升級', captain: '擊倒小王', rare: '擊倒稀有怪', boss: '擊倒 Boss' };
+
+const keys = new Set();
+let game;
+let mode = 'title';
+let selected = new Set();
+let pointer = null;
+let lastTime = performance.now();
+
+function freshDeck() {
+  const cards = [];
+  for (let rank = 3; rank <= 15; rank++) {
+    for (let element = 0; element < 4; element++) {
+      cards.push({ id: (rank - 3) * 4 + element, rank, element });
+    }
+  }
+  shuffle(cards);
+  return cards;
+}
+
+function shuffle(items) {
+  for (let index = items.length - 1; index > 0; index--) {
+    const other = Math.floor(Math.random() * (index + 1));
+    [items[index], items[other]] = [items[other], items[index]];
+  }
+}
+
+function handType(cards) {
+  const count = cards.length;
+  if (count === 1) return 'single';
+  if (count < 2 || count > 5) return null;
+  const ranks = cards.map(card => card.rank).sort((a, b) => a - b);
+  const groups = [...new Set(ranks)].map(rank => ranks.filter(value => value === rank).length).sort((a, b) => b - a);
+  if (count === 2) return groups[0] === 2 ? 'pair' : null;
+  if (count === 3) return groups[0] === 3 ? 'triple' : null;
+  if (count === 4) return groups[0] === 4 ? 'four' : null;
+  const sameElement = cards.every(card => card.element === cards[0].element);
+  const straight = ranks[4] <= 14 && ranks.every((rank, index) => rank === ranks[0] + index);
+  if (sameElement && straight) return 'royal';
+  if (groups[0] === 4) return 'four';
+  if (groups[0] === 3 && groups[1] === 2) return 'house';
+  if (sameElement) return 'flush';
+  return straight ? 'straight' : null;
+}
+
+function drawHand() {
+  while (game.hand.length < game.handLimit) {
+    if (!game.deck.length) {
+      game.deck = game.discard.splice(0);
+      shuffle(game.deck);
+    }
+    game.hand.push(game.deck.pop());
+  }
+  game.hand.sort((a, b) => a.id - b.id);
+  renderHand(true);
+}
+
+function startGame() {
+  game = {
+    player: { x: W / 2, y: 574, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 1 },
+    gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
+    hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
+    time: 0, wave: 0, spawned: 0, nextSpawn: .7, intermission: null, defeated: 0,
+    enemies: [], bullets: [], particles: [], casts: [], drops: [],
+    xp: 0, level: 1, xpNeeded: 20, nextHandLevel: 2 + Math.floor(Math.random() * 3),
+    gold: 0, rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
+    message: '', messageUntil: 0, impact: 0,
+  };
+  selected.clear();
+  ghosts.replaceChildren();
+  setMode('playing');
+  byId('hud').hidden = false;
+  drawHand();
+  soundscape.play('draw');
+  showNotice('第一波 · 裂縫開啟', 2.4);
+  refreshHud();
+}
+
+function stat(name, value) {
+  byId(name).textContent = value;
+}
+
+function showNotice(message, seconds = 1.7) {
+  game.message = message;
+  game.messageUntil = game.time + seconds;
+}
+
+const multiplier = () => 1 + Math.floor((game.hit + 1e-9) / 20) * .1;
+
+function refreshHud() {
+  if (!game) return;
+  const { player } = game;
+  const elapsed = Math.floor(game.time);
+  const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
+  const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
+  byId('wave').innerHTML = wave + '<small>' + time + '</small>';
+  stat('notice', game.messageUntil > game.time ? game.message : '');
+  stat('hit', Math.floor(game.hit + 1e-9));
+  stat('mult', '×' + multiplier().toFixed(2));
+  stat('hp', player.hp);
+  stat('mp', player.mana + '/' + player.maxMana);
+  stat('level', 'Lv ' + game.level);
+  stat('gate', '城門 ' + game.gate + '%');
+  stat('gold', game.gold);
+  byId('hp-fill').style.height = player.hp + '%';
+  byId('mp-fill').style.height = (100 * player.mana / player.maxMana) + '%';
+  byId('xp-fill').style.width = (100 * game.xp / game.xpNeeded) + '%';
+}
+
+const rankName = rank => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A', 15: '2' })[rank] || String(rank);
+const chosenCards = () => game.hand.filter(card => selected.has(card.id));
+
+function cardNode(card, interactive = false) {
+  const element = elements[card.element];
+  const node = document.createElement(interactive ? 'button' : 'span');
+  node.className = 'card';
+  node.style.setProperty('--element', element.ink);
+  node.dataset.element = card.element;
+  node.innerHTML = '<strong>' + rankName(card.rank) + '</strong><span class="element">' + element.glyph + '</span>';
+  if (interactive) {
+    node.type = 'button';
+    node.dataset.card = card.id;
+    node.setAttribute('aria-label', rankName(card.rank) + ' ' + element.name);
+    node.title = element.name;
+  }
+  return node;
+}
+
+function renderHand(deal = false) {
+  const cards = game.hand.map((card, index) => {
+    const node = cardNode(card, true);
+    const offset = index - (game.hand.length - 1) / 2;
+    node.style.setProperty('--arc', (Math.abs(offset) * .045) + 'em');
+    node.style.setProperty('--angle', (offset * .65) + 'deg');
+    node.style.setProperty('--index', index);
+    if (deal) node.classList.add('deal');
+    return node;
+  });
+  handElement.replaceChildren(...cards);
+  refreshSelection();
+}
+
+function refreshSelection() {
+  for (const node of handElement.children) {
+    const active = selected.has(Number(node.dataset.card));
+    node.classList.toggle('selected', active);
+    node.setAttribute('aria-pressed', active);
+  }
+  const cards = chosenCards();
+  const spell = spells[handType(cards)];
+  stat('selection', spell ? spell.name + ' · ' + spell.cost + ' MP' : cards.length ? '牌型未成立' : '點選手牌，再拖曳施法');
+}
+
+function pointFromEvent(event) {
+  const bounds = stage.getBoundingClientRect();
+  return { x: (event.clientX - bounds.left) * W / bounds.width, y: (event.clientY - bounds.top) * H / bounds.height };
+}
+
+function overElement(event, element) {
+  const bounds = element.getBoundingClientRect();
+  return event.clientX >= bounds.left && event.clientX <= bounds.right &&
+    event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+}
+
+function clearPointer() {
+  if (pointer && stage.hasPointerCapture(pointer.id)) stage.releasePointerCapture(pointer.id);
+  pointer?.preview?.remove();
+  pointer = null;
+  stage.classList.remove('dragging');
+  cancelButton.classList.remove('over');
+}
+
+function changeSelection(cardId) {
+  if (selected.has(cardId)) selected.delete(cardId);
+  else selected.add(cardId);
+  soundscape.play('select');
+  refreshSelection();
+}
+
+stage.addEventListener('pointerdown', event => {
+  const card = event.target.closest('[data-card]');
+  if (mode !== 'playing' || !card || event.button !== 0 || pointer) return;
+  const cardId = Number(card.dataset.card);
+  pointer = { id: event.pointerId, start: pointFromEvent(event), cardId, dragging: false };
+  stage.setPointerCapture(event.pointerId);
+});
+stage.addEventListener('pointermove', event => {
+  if (!pointer || event.pointerId !== pointer.id) return;
+  const point = pointFromEvent(event);
+  if (!pointer.dragging && distance(point, pointer.start) >= 8) {
+    selected.add(pointer.cardId);
+    refreshSelection();
+    const preview = document.createElement('div');
+    preview.className = 'drag-cards';
+    preview.append(...chosenCards().map(card => cardNode(card)));
+    ghosts.append(preview);
+    pointer.preview = preview;
+    pointer.dragging = true;
+    stage.classList.add('dragging');
+  }
+  if (!pointer.dragging) return;
+  pointer.point = point;
+  pointer.cancel = overElement(event, cancelButton);
+  pointer.tray = overElement(event, handElement);
+  cancelButton.classList.toggle('over', pointer.cancel);
+  pointer.preview.style.left = clamp(point.x / W * 100 + 1.1, 0, 94) + '%';
+  pointer.preview.style.top = clamp(point.y / H * 100 + 1.5, 0, 94) + '%';
+});
+stage.addEventListener('pointerup', event => {
+  if (!pointer || event.pointerId !== pointer.id) return;
+  const { dragging, cardId } = pointer;
+  const cancel = overElement(event, cancelButton);
+  const tray = overElement(event, handElement);
+  const point = pointFromEvent(event);
+  clearPointer();
+  if (mode !== 'playing') return;
+  if (!dragging) changeSelection(cardId);
+  else if (cancel || tray) {
+    if (cancel) showNotice('已取消 · 保留已選牌');
+    soundscape.play('cancel');
+  } else castAt(point);
+});
+stage.addEventListener('pointercancel', event => {
+  if (pointer?.id === event.pointerId) clearPointer();
+});
+handElement.addEventListener('click', event => {
+  const card = event.target.closest('[data-card]');
+  if (mode === 'playing' && card && event.detail === 0) changeSelection(Number(card.dataset.card));
+});
+cancelButton.addEventListener('click', () => {
+  if (mode !== 'playing') return;
+  clearPointer();
+  selected.clear();
+  refreshSelection();
+  soundscape.play('cancel');
+});
+stage.addEventListener('contextmenu', event => {
+  event.preventDefault();
+  if (mode === 'playing') cancelButton.click();
+});
+
+function aiming(spell, point) {
+  const origin = { x: game.player.x, y: game.player.y };
+  const reach = Math.min(CAST_LIMIT, spell.reach + game.rangeBonus);
+  return {
+    origin, point, reach, size: spell.size * (1 + game.areaBonus), spell,
+    angle: Math.atan2(point.y - origin.y, point.x - origin.x),
+    legal: point.x >= LEFT && point.x <= RIGHT && point.y >= 24 && point.y <= WALL_BOTTOM && distance(point, origin) <= reach,
+  };
+}
+
+function castAt(point) {
+  const cards = chosenCards();
+  const spell = spells[handType(cards)];
+  if (!spell) return reject('牌型未成立');
+  const aim = aiming(spell, point);
+  if (!aim.legal) return reject('超出施法範圍');
+  if (game.player.mana < spell.cost) return reject('Mana 不足');
+  if (game.cooldown > 0) return reject('等候施法間距');
+  const fatigueHit = [1, .9, .7, .5, .3, .2];
+  const fatigueDamage = [1, 1, .95, .9, .85, .8];
+  const weights = elements.map((_, element) => cards.filter(card => card.element === element).length / cards.length);
+  const hitRate = weights.reduce((rate, weight, index) => rate + weight * fatigueHit[game.fatigue[index]], 0);
+  const damageRate = weights.reduce((rate, weight, index) => rate + weight * fatigueDamage[game.fatigue[index]], 0);
+  const element = weights.indexOf(Math.max(...weights));
+  game.casts.push({ ...aim, element, weights, damageRate, hitRate, pulse: 0, next: game.time, totalHits: 0, start: game.time });
+  game.messageUntil = game.time;
+  game.player.mana -= spell.cost;
+  game.cooldown = .23;
+  game.fatigue = game.fatigue.map((layer, index) => clamp(layer + (weights[index] ? 1 : -1), 0, 5));
+  soundscape.play('cast', element);
+  dissociateCards(aim);
+  game.discard.push(...game.hand.splice(0));
+  selected.clear();
+  drawHand();
+  soundscape.play('draw');
+}
+
+function reject(message) {
+  showNotice(message);
+  soundscape.play('cancel');
+}
+
+function dissociateCards(aim) {
+  const bounds = stage.getBoundingClientRect();
+  for (const node of handElement.children) {
+    const card = game.hand.find(item => item.id === Number(node.dataset.card));
+    if (selected.has(card.id)) {
+      castSparks(aim.point.x, aim.point.y, card.element, 14);
+    } else {
+      const rect = node.getBoundingClientRect();
+      const ghost = cardNode(card);
+      ghost.classList.add('ghost');
+      ghost.style.left = ((rect.left - bounds.left) / bounds.width * 100) + '%';
+      ghost.style.top = ((rect.top - bounds.top) / bounds.height * 100) + '%';
+      ghosts.append(ghost);
+      ghost.addEventListener('animationend', () => ghost.remove(), { once: true });
+    }
+  }
+  for (let index = 0; index < game.handLimit; index++) addSparks(W * .81 + random(-145, 145), H * .91 + random(-12, 12), '#ffe4ac', 2, 'star');
+}
+
+function spellOverlaps(cast, enemy) {
+  const { origin, point, spell, size, angle, reach } = cast;
+  if (spell.shape === 'area') return distance(point, enemy) <= size + enemy.radius;
+  const x = enemy.x - origin.x;
+  const y = enemy.y - origin.y;
+  const forward = x * Math.cos(angle) + y * Math.sin(angle);
+  const side = Math.abs(x * Math.sin(angle) - y * Math.cos(angle));
+  if (spell.shape === 'line') return forward >= 0 && forward <= reach + enemy.radius && side <= size + enemy.radius;
+  return forward >= 0 && distance(origin, enemy) <= reach + enemy.radius &&
+    side <= Math.tan(size) * forward + enemy.radius;
+}
+
+function advanceCasts() {
+  for (const cast of game.casts) {
+    if (cast.pulse >= cast.spell.pulses || game.time < cast.next) continue;
+    for (const enemy of game.enemies) {
+      if (enemy.hp <= 0 || !spellOverlaps(cast, enemy)) continue;
+      const strong = [3, 0, 1, 2].indexOf(enemy.element);
+      const weakness = cast.weights[strong] || 0;
+      const resistance = cast.weights[[3, 0, 1, 2][enemy.element]] || 0;
+      const damage = Math.round(cast.spell.power * game.power * cast.damageRate * multiplier() * (1 + .26 * weakness - .16 * resistance));
+      enemy.hp -= damage;
+      enemy.flash = .13;
+      game.hit += cast.hitRate;
+      game.missTimer = 0;
+      cast.totalHits++;
+      addSparks(enemy.x, enemy.y, elements[cast.element].light, 5);
+      if (enemy.hp <= 0) defeat(enemy);
+    }
+    if (cast.totalHits) soundscape.play('hit');
+    cast.pulse++;
+    cast.next = game.time + .14;
+    if (cast.pulse === cast.spell.pulses && !cast.totalHits) game.hit *= .95;
+  }
+  game.casts = game.casts.filter(cast => cast.pulse < cast.spell.pulses || game.time - cast.start < .69);
+}
+
+function spawnEnemy() {
+  const wave = waves[game.wave];
+  const last = game.spawned === wave.count - 1;
+  const boss = last && wave.kind === 'boss';
+  const captain = last && wave.kind === 'captain';
+  const rare = !last && game.spawned === 7;
+  const shooter = boss || captain || rare || game.spawned % 3 === 1;
+  const hp = boss ? 425 : captain ? 185 : rare ? 78 : 20 + game.wave * 9 + (shooter ? 8 : 0);
+  game.enemies.push({
+    x: last && (boss || captain) ? W / 2 : random(LEFT + 40, RIGHT - 40), y: 26,
+    speed: boss ? 34 : random(36, 58) + 5 * game.wave,
+    radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
+    hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
+    element: game.spawned % 4, phase: random(0, TAU), flash: 0,
+  });
+  if (boss) showNotice('裂縫領主 · Boss', 3);
+  else if (captain) showNotice('裂縫守衛 · 小王', 2);
+  game.spawned++;
+}
+
+function attack(enemy) {
+  const angle = Math.atan2(game.player.y - enemy.y, game.player.x - enemy.x);
+  const angles = enemy.boss ? [-.20, -.10, 0, .10, .20] : enemy.captain || enemy.rare ? [-.13, 0, .13] : [0];
+  for (const offset of angles) {
+    const speed = enemy.boss ? 230 : 210;
+    game.bullets.push({
+      x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
+      r: enemy.boss ? 5 : 4, damage: enemy.boss ? 16 : 11,
+    });
+  }
+}
+
+function defeat(enemy) {
+  game.defeated++;
+  game.drops.push({
+    x: enemy.x, y: enemy.y, age: 0, xp: enemy.boss ? 24 : enemy.captain ? 15 : enemy.rare ? 11 : 5,
+    gold: enemy.boss ? 28 : enemy.captain ? 17 : enemy.rare ? 9 : 2,
+    reward: enemy.boss ? 'boss' : enemy.captain ? 'captain' : enemy.rare ? 'rare' : null,
+  });
+  addSparks(enemy.x, enemy.y, '#f6d795', enemy.boss ? 32 : 14, 'star');
+}
+
+function collect(drop) {
+  game.gold += drop.gold;
+  game.xp += drop.xp;
+  while (game.xp >= game.xpNeeded) {
+    game.xp -= game.xpNeeded;
+    game.level++;
+    game.xpNeeded += 10;
+    if (game.level === game.nextHandLevel) {
+      game.handLimit = Math.min(13, game.handLimit + 1);
+      game.nextHandLevel += 1 + Math.floor(Math.random() * 3);
+    }
+    game.rewards.push('level');
+  }
+  if (drop.reward) game.rewards.push(drop.reward);
+  soundscape.play('drop');
+}
+
+function damagePlayer(amount) {
+  const player = game.player;
+  if (player.invulnerable > 0) return;
+  player.hp = Math.max(0, player.hp - amount);
+  player.invulnerable = .65;
+  if (game.hurtPenalty <= 0) {
+    game.hit *= .9;
+    game.hurtPenalty = 2;
+  }
+  game.impact = .29;
+  soundscape.play('hurt');
+}
+
+function movePlayer(dt) {
+  const player = game.player;
+  const x = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
+  const y = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
+  const length = Math.hypot(x, y) || 1;
+  player.x = clamp(player.x + x / length * player.speed * dt, LEFT + 24, RIGHT - 24);
+  player.y = clamp(player.y + y / length * player.speed * dt, WALL_TOP + 18, WALL_BOTTOM - 14);
+  if (x) player.facing = x;
+}
+
+function update(dt) {
+  const { player } = game;
+  game.time += dt;
+  game.impact = Math.max(0, game.impact - dt);
+  player.invulnerable -= dt;
+  game.hurtPenalty -= dt;
+  game.cooldown -= dt;
+  movePlayer(dt);
+  if (player.mana < player.maxMana) {
+    game.manaTimer += dt;
+    if (game.manaTimer >= .92) {
+      player.mana++;
+      game.manaTimer -= .92;
+    }
+  } else game.manaTimer = 0;
+
+  if (game.spawned < waves[game.wave].count && game.time >= game.nextSpawn) {
+    spawnEnemy();
+    game.nextSpawn = game.time + waves[game.wave].delay;
+  }
+  for (const enemy of game.enemies) {
+    const towardGate = clamp((W / 2 - enemy.x) * .037, -15, 15);
+    enemy.x = clamp(enemy.x + (towardGate + 12 * Math.sin(game.time * 2 + enemy.phase)) * dt,
+      LEFT + enemy.radius, RIGHT - enemy.radius);
+    enemy.y += enemy.speed * dt;
+    enemy.flash -= dt;
+    if (enemy.shooter && enemy.y > 105) {
+      enemy.shot -= dt;
+      if (enemy.shot <= 0) {
+        attack(enemy);
+        enemy.shot = enemy.boss ? .95 : random(1.3, 2.1);
+      }
+    }
+    if (enemy.y >= WALL_TOP - 9) {
+      game.gate = Math.max(0, game.gate - (enemy.boss ? 40 : enemy.captain ? 18 : 5));
+      enemy.hp = 0;
+      game.impact = .27;
+      addSparks(enemy.x, enemy.y, '#ffa66d', 17);
+      soundscape.play('hurt');
+    }
+  }
+  game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
+  advanceCasts();
+  game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
+  if (game.enemies.length && player.mana >= 1) {
+    game.missTimer += dt;
+    if (game.missTimer >= game.hitDelay + 1) {
+      game.hit = Math.max(0, game.hit - Math.ceil(game.hit * .10));
+      game.missTimer -= 1;
+    }
+  }
+  for (const bullet of game.bullets) {
+    bullet.x += bullet.vx * dt;
+    bullet.y += bullet.vy * dt;
+    if (distance(bullet, player) < bullet.r + 12) {
+      bullet.spent = true;
+      damagePlayer(bullet.damage);
+    }
+  }
+  game.bullets = game.bullets.filter(bullet => !bullet.spent && bullet.y < WALL_BOTTOM + 20 && bullet.y > 0 && bullet.x > LEFT && bullet.x < RIGHT);
+  for (const drop of game.drops) {
+    drop.age += dt;
+    const d = distance(drop, player);
+    if (d <= 22) {
+      drop.collected = true;
+      collect(drop);
+    } else if (drop.age > .15) {
+      const step = Math.min(d, (235 + drop.age * 220) * dt);
+      drop.x += (player.x - drop.x) / d * step;
+      drop.y += (player.y - drop.y) / d * step;
+    }
+  }
+  game.drops = game.drops.filter(drop => !drop.collected);
+  for (const particle of game.particles) {
+    particle.life -= dt;
+    particle.x += particle.vx * dt;
+    particle.y += particle.vy * dt;
+  }
+  game.particles = game.particles.filter(particle => particle.life > 0);
+  if (!player.hp || !game.gate) return finish(false);
+  if (game.rewards.length) return displayReward();
+  if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length) {
+    if (game.intermission === null) {
+      game.intermission = game.time + 2.4;
+      game.bullets = [];
+      showNotice(game.wave === waves.length - 1 ? '裂縫正在閉合' : '稍作休整 · 下一波即將到達', 2.4);
+    }
+    if (game.time >= game.intermission) {
+      if (game.wave === waves.length - 1) return finish(true);
+      game.wave++;
+      game.nextSpawn = game.time + .4;
+      game.intermission = null;
+      game.spawned = 0;
+    }
+  }
+}
+
+const rewards = [
+  { name: '迅步', describe: n => '移速 +' + n * 7 + '%', apply: n => game.player.speed *= 1 + n * .07 },
+  { name: '擴源', describe: n => 'Mana 上限 +' + n, apply: n => { game.player.maxMana += n; game.player.mana += n; } },
+  { name: '遠視', describe: n => '最大施法距離 +' + n * 14, apply: n => game.rangeBonus += n * 14 },
+  { name: '迴響', describe: n => '作用範圍 +' + n * 8 + '%', apply: n => game.areaBonus += n * .08 },
+  { name: '聚能', describe: n => '魔法傷害 +' + n * 7 + '%', apply: n => game.power += n * .07 },
+  { name: '持念', describe: n => 'HIT 衰減延後 ' + n + ' 秒', apply: n => game.hitDelay += n },
+];
+
+function rollRarity(source) {
+  let roll = Math.random() * 100;
+  return rarityWeights[source].findIndex(weight => (roll -= weight) < 0);
+}
+
+function setMode(next) {
+  mode = next;
+  if (mode !== 'playing') {
+    clearPointer();
+    keys.clear();
+  }
+  byId('overlay').hidden = mode === 'playing';
+  soundscape.quiet(mode !== 'playing');
+}
+
+function displayReward() {
+  setMode('reward');
+  soundscape.play('level');
+  const source = game.rewards.shift();
+  showPanel('三選一增幅', rewardSources[source] + ' · 選擇一項增幅', false, '原型 TEST 效果');
+  const options = [...rewards];
+  shuffle(options);
+  const buttons = options.slice(0, 3).map(option => {
+    const rarity = rollRarity(source);
+    const [label, color] = rarities[rarity];
+    const potency = rarity + 1;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.style.setProperty('--rarity', color);
+    button.innerHTML = '<strong>' + option.name + '</strong><small>' + label + '</small><span>' + option.describe(potency) + '</span>';
+    button.onclick = () => {
+      option.apply(potency);
+      if (game.rewards.length) displayReward();
+      else {
+        showNotice('已獲得 · ' + option.name);
+        setMode('playing');
+      }
+    };
+    return button;
+  });
+  const actions = byId('actions');
+  actions.classList.add('choices');
+  actions.replaceChildren(...buttons);
+  buttons[0].focus();
+}
+
+const startButton = byId('start');
+const restartButton = byId('restart');
+
+function showPanel(title, subtitle, controls, note) {
+  stat('heading', title);
+  stat('subheading', subtitle);
+  byId('instructions').hidden = !controls;
+  stat('footnote', note);
+}
+
+function showActions(startLabel, restart = false) {
+  const actions = byId('actions');
+  actions.classList.remove('choices');
+  startButton.textContent = startLabel;
+  restartButton.hidden = !restart;
+  actions.replaceChildren(startButton, restartButton);
+  startButton.focus();
+}
+
+function pause() {
+  if (mode === 'paused') {
+    setMode('playing');
+    return;
+  }
+  if (mode !== 'playing') return;
+  setMode('paused');
+  showPanel('暫停', '揀牌後拖去戰場，放手施法。', true,
+    '元素疲勞　' + elements.map((element, index) => element.name + ' ' + game.fatigue[index]).join('　'));
+  showActions('繼續守城', true);
+}
+
+function finish(won) {
+  setMode(won ? 'win' : 'lose');
+  soundscape.play(won ? 'win' : 'lose');
+  const detail = won ? '成功守住城門' : game.gate ? '守城法師已倒下' : '城門失守';
+  showPanel(won ? '裂縫已封閉' : '守城失敗', detail + ' · 擊倒 ' + game.defeated + ' 名敵人', false,
+    '城門 ' + game.gate + '%　 · 　Lv ' + game.level + '　 · 　金幣 ' + game.gold);
+  showActions('再試一次');
+}
+
+function toggleSound() {
+  byId('sound').setAttribute('aria-pressed', soundscape.toggle());
+}
+
+startButton.onclick = async () => {
+  if (mode === 'paused') return pause();
+  await soundscape.start();
+  startGame();
+};
+restartButton.onclick = startGame;
+byId('pause').onclick = pause;
+byId('sound').onclick = toggleSound;
+window.addEventListener('keydown', event => {
+  const code = event.code;
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
+  if (code === 'KeyM' && !event.repeat) toggleSound();
+  if (code === 'Escape' && !event.repeat) {
+    if (pointer) clearPointer();
+    else pause();
+  }
+  if (mode === 'playing') keys.add(code);
+});
+window.addEventListener('keyup', event => keys.delete(event.code));
+window.addEventListener('blur', () => {
+  if (mode === 'playing') pause();
+});
+
+function polygon(points, fill, stroke) {
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for (const vertex of points.slice(1)) ctx.lineTo(...vertex);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+}
+
+function ellipse(x, y, rx, ry, color) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function addSparks(x, y, color, count, shape = 'ember') {
+  for (let index = 0; index < count; index++) {
+    const angle = random(0, TAU);
+    const speed = random(18, 133);
+    const life = random(.21, .52);
+    game.particles.push({
+      x, y, color, shape, size: random(1.5, 4), life, maxLife: life,
+      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 19,
+    });
+  }
+}
+
+function castSparks(x, y, element, count) {
+  addSparks(x, y, elements[element].light, count, ['ember', 'drop', 'shard', 'streak'][element]);
+}
+
+function drawParticle(particle) {
+  const { x, y, size, shape, color } = particle;
+  ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife) * .75;
+  if (shape === 'drop') ellipse(x, y, size * .67, size * 1.2, color);
+  else if (shape === 'shard') polygon([[x - size, y - 2], [x + 2, y - size], [x + size, y + size]], color);
+  else if (shape === 'streak') polygon([[x - size * 2, y + 2], [x, y - size], [x + size * 2, y - 2]], color);
+  else if (shape === 'star') polygon([[x, y - size * 2], [x + size, y], [x, y + size * 2], [x - size, y]], color);
+  else ellipse(x, y, size, size, color);
+  ctx.globalAlpha = 1;
+}
+
+function drawRift(time) {
+  const shimmer = game?.enemies.some(enemy => enemy.boss) ? .28 + Math.sin(time * 8) * .19 : .12;
+  const glow = ctx.createLinearGradient(0, 0, 0, 41);
+  glow.addColorStop(0, 'rgba(153, 78, 219, ' + shimmer + ')');
+  glow.addColorStop(1, 'rgba(143, 79, 223, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(LEFT, 0, RIGHT - LEFT, 41);
+  const points = [];
+  for (let x = LEFT; x <= RIGHT; x += 8) {
+    points.push([x, 10 + Math.sin(x * .036 + time * 2.3) * 2.6 + Math.sin(x * .283 + time * 4) * 2]);
+  }
+  ctx.beginPath();
+  for (const [x, y] of points) ctx.lineTo(x, y);
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#17091f';
+  ctx.stroke();
+  ctx.lineWidth = 2.1;
+  ctx.strokeStyle = '#bc76ed';
+  ctx.stroke();
+  for (let index = 0; index < 23; index++) {
+    const phase = (time * (13 + index % 3) + index * 19) % 31;
+    const x = LEFT + 9 + (index * 97) % (RIGHT - LEFT - 18);
+    ctx.globalAlpha = (1 - phase / 31) * .55;
+    ellipse(x + 5 * Math.sin(phase * .16), phase + 12, 1.3, 1.6, '#e0a2ff');
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawMage(player, time) {
+  if (player.invulnerable > 0 && Math.floor(player.invulnerable * 19) % 2) ctx.globalAlpha = .55;
+  ctx.save();
+  ctx.translate(player.x, player.y);
+  ctx.scale(player.facing, 1);
+  ellipse(0, 12, 17, 6, '#090a13a0');
+  const sway = Math.sin(time * 8) * 1.5;
+  polygon([[-8, -9], [8, -9], [13 + sway, 12], [0, 16], [-13 + sway, 12]], '#63479b', '#b7a0e7');
+  polygon([[-2, -8], [5, -7], [8, 14], [2, 15]], '#a184c6');
+  ellipse(0, -9, 7, 7, '#e6b296');
+  polygon([[-13, -12], [12, -12], [4, -17], [0, -27], [-6, -16]], '#574082', '#d1b8f5');
+  ctx.strokeStyle = '#d4a876';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(13, 15);
+  ctx.lineTo(18, -14);
+  ctx.stroke();
+  ellipse(18, -17, 5, 5, '#edc8ff63');
+  ellipse(18, -17, 2.8, 2.8, '#ffedaf');
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function drawEnemy(enemy, time) {
+  const { x, y, radius, shooter, boss, rare, captain } = enemy;
+  const color = elements[enemy.element].light;
+  ctx.save();
+  ctx.translate(x, y);
+  ellipse(0, radius * .7, radius * 1.05, radius * .44, '#0008');
+  ctx.scale(radius / 15, radius / 15);
+  const step = Math.sin(time * 13 + enemy.phase) * 3;
+  const skin = enemy.flash > 0 ? '#fff1da' : '#272337';
+  if (shooter) {
+    const flap = Math.cos(time * 12 + enemy.phase) * 4;
+    polygon([[-25, -7 - flap], [-18, 9], [-9, 5], [0, 14], [9, 5], [18, 9], [25, -7 - flap], [7, -4], [0, -11], [-7, -4]], skin, color);
+    polygon([[-8, -2], [-6, -13], [-1, -8], [1, -8], [6, -13], [8, -2], [0, 7]], '#4c405b', '#ac95bb');
+  } else {
+    ellipse(-5, 9 + step, 3, 6, '#121421');
+    ellipse(5, 9 - step, 3, 6, '#121421');
+    polygon([[-10, -4], [-5, -12], [5, -12], [10, -4], [8, 10], [-8, 10]], skin, color);
+    polygon([[-7, -5], [0, -11], [7, -5], [3, 4], [-3, 4]], '#a49ab5');
+  }
+  ellipse(-3.4, -2, 1.6, 1.5, color);
+  ellipse(3.4, -2, 1.6, 1.5, color);
+  ctx.restore();
+  if (boss || captain || rare || enemy.hp < enemy.maxHp) {
+    ctx.fillStyle = '#090e17';
+    ctx.fillRect(x - radius, y - radius - 11, radius * 2, 4);
+    ctx.fillStyle = boss ? '#da90fa' : color;
+    ctx.fillRect(x - radius, y - radius - 11, radius * 2 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
+  }
+}
+
+function traceShape({ spell, origin, point, reach, size, angle }) {
+  ctx.beginPath();
+  if (spell.shape === 'area') {
+    ctx.arc(point.x, point.y, size, 0, TAU);
+  } else if (spell.shape === 'cone') {
+    ctx.moveTo(origin.x, origin.y);
+    ctx.arc(origin.x, origin.y, reach, angle - size, angle + size);
+    ctx.closePath();
+  } else {
+    ctx.save();
+    ctx.translate(origin.x, origin.y);
+    ctx.rotate(angle);
+    ctx.rect(0, -size, reach, size * 2);
+    ctx.restore();
+  }
+}
+
+function drawAim() {
+  if (!pointer?.point || pointer.cancel || pointer.tray) return;
+  const spell = spells[handType(chosenCards())];
+  if (!spell) return;
+  const aim = aiming(spell, pointer.point);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(LEFT, 24, RIGHT - LEFT, WALL_BOTTOM - 24);
+  ctx.clip();
+  ctx.beginPath();
+  ctx.arc(aim.origin.x, aim.origin.y, aim.reach, 0, TAU);
+  ctx.setLineDash([7, 5]);
+  ctx.lineWidth = 1.7;
+  ctx.strokeStyle = '#a3e1fa';
+  ctx.stroke();
+  ctx.setLineDash([]);
+  traceShape(aim);
+  const legal = aim.legal && game.player.mana >= spell.cost;
+  ctx.strokeStyle = legal ? '#94f4d6' : '#ff7978';
+  ctx.fillStyle = legal ? '#5cf3be26' : '#ff66662c';
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function render(time) {
+  ctx.clearRect(0, 0, W, H);
+  drawRift(time);
+  if (!game) return;
+  for (const cast of game.casts) {
+    traceShape(cast);
+    const color = elements[cast.element].light;
+    const age = clamp((game.time - cast.start) / .69, 0, 1);
+    ctx.globalAlpha = (1 - age) * .19;
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = (1 - age) * .68;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2 + age * 2;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  drawAim();
+  for (const drop of game.drops) {
+    const color = drop.reward ? '#ffa8ff' : '#ffde80';
+    ellipse(drop.x, drop.y, 7, 7, color + '29');
+    polygon([[drop.x, drop.y - 5], [drop.x + 4, drop.y], [drop.x, drop.y + 5], [drop.x - 4, drop.y]], color);
+  }
+  for (const enemy of game.enemies) drawEnemy(enemy, time);
+  for (const particle of game.particles) drawParticle(particle);
+  drawMage(game.player, time);
+  for (const bullet of game.bullets) {
+    ellipse(bullet.x, bullet.y, bullet.r + 4, bullet.r + 4, '#ff5a2349');
+    ellipse(bullet.x, bullet.y, bullet.r + 1, bullet.r + 1, '#ff803e');
+    ellipse(bullet.x, bullet.y, bullet.r * .55, bullet.r * .55, '#fff5b6');
+  }
+  if (game.impact > 0) {
+    ctx.strokeStyle = 'rgba(236, 69, 62, ' + game.impact * 1.5 + ')';
+    ctx.lineWidth = 11;
+    ctx.strokeRect(0, 0, W, H);
+  }
+}
+
+let hudRefresh = 0;
+function frame(now) {
+  const dt = Math.min((now - lastTime) / 1000, .045);
+  lastTime = now;
+  if (mode === 'playing') {
+    update(dt);
+    if (now >= hudRefresh || mode !== 'playing') {
+      refreshHud();
+      hudRefresh = now + 85;
+    }
+  }
+  render(game ? game.time : now / 1000);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
