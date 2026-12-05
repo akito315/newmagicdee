@@ -8,7 +8,7 @@ const handElement = byId('hand');
 const cancelButton = byId('cancel');
 const ghosts = byId('ghosts');
 const apprentice = new Image();
-apprentice.src = 'assets/apprentice-overhead.webp';
+apprentice.src = 'assets/apprentice-eight.webp';
 const W = canvas.width;
 const H = canvas.height;
 const LEFT = W * .1;
@@ -59,6 +59,9 @@ const keys = new Set();
 let game;
 let mode = 'title';
 let selected = new Set();
+let legalGroups = [];
+let allowedCards = new Set();
+let selectionMana = -1;
 let pointer = null;
 let lastTime = performance.now();
 
@@ -250,6 +253,7 @@ function pollGamepad(dt) {
   if (pressed(7)) {
     const spell = spells[handType(chosenCards())];
     if (!spell) return reject(selected.size ? '牌型未成立' : '按左搖桿選牌');
+    if (spell.cost > game.player.mana) return reject('Mana 不足');
     padAim = { x: game.player.x, y: game.player.y - spell.reach * .7 };
   }
   if (!padAim) return;
@@ -315,12 +319,12 @@ function drawHand(delay = 0) {
 
 function startGame() {
   game = {
-    player: { x: W / 2, y: 574, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 1 },
+    player: { x: W / 2, y: 574, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0 },
     gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
     time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0,
     enemies: [], bullets: [], particles: [], casts: [], drops: [],
-    xp: 0, level: 1, xpNeeded: 20, nextHandLevel: 2 + Math.floor(Math.random() * 3),
+    xp: 0, level: 1, xpNeeded: 20, levelsSinceHandGrowth: 0,
     gold: 0, rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
@@ -348,6 +352,7 @@ const multiplier = () => 1 + Math.floor((game.hit + 1e-9) / 20) * .1;
 function refreshHud() {
   if (!game) return;
   const { player } = game;
+  if (player.mana !== selectionMana) refreshSelection();
   const elapsed = Math.floor(game.time);
   const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
   const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
@@ -390,7 +395,29 @@ function cardNode(card, interactive = false) {
   return node;
 }
 
+// Build once per deal. A partial straight, flush or full house stays reachable
+// if a legal finishing group exists in this hand.
+function listLegalGroups(hand) {
+  const groups = [];
+  const picked = [];
+  function extend(start, mask) {
+    for (let i = start; i < hand.length; i++) {
+      const next = mask | (1 << i);
+      picked.push(hand[i]);
+      const type = handType(picked);
+      if (type) groups.push({ mask: next, type, size: picked.length });
+      if (picked.length < 5) extend(i + 1, next);
+      picked.pop();
+    }
+  }
+  extend(0, 0);
+  // Start with the easiest multi-card suggestion. Keep single cards as a fallback.
+  groups.sort((a, b) => (a.size === 1 ? 6 : a.size) - (b.size === 1 ? 6 : b.size));
+  return groups;
+}
+
 function renderHand(deal = false, delay = 0) {
+  legalGroups = listLegalGroups(game.hand);
   const cards = game.hand.map((card, index) => {
     const node = cardNode(card, true);
     const offset = index - (game.hand.length - 1) / 2;
@@ -409,15 +436,31 @@ function renderHand(deal = false, delay = 0) {
 }
 
 function refreshSelection() {
+  selectionMana = game.player.mana;
+  const mask = game.hand.reduce((bits, card, i) => selected.has(card.id) ? bits | (1 << i) : bits, 0);
+  const options = legalGroups.filter(group => (group.mask & mask) === mask && spells[group.type].cost <= selectionMana);
+  const allowed = options.reduce((bits, group) => bits | group.mask, 0);
+  const hint = options.find(group => group.mask !== mask);
+  const ready = spells[handType(chosenCards())];
+  allowedCards.clear();
   for (const [index, node] of Array.from(handElement.children).entries()) {
+    const id = Number(node.dataset.card);
+    const active = selected.has(id);
+    if (allowed & (1 << index)) allowedCards.add(id);
+    node.disabled = !active && !allowedCards.has(id);
     node.classList.toggle('pad-cursor', index === padCursor);
-    const active = selected.has(Number(node.dataset.card));
     node.classList.toggle('selected', active);
     node.setAttribute('aria-pressed', active);
+    if (hint && (hint.mask & (1 << index))) node.dataset.hint = hint.type;
+    else delete node.dataset.hint;
   }
-  const cards = chosenCards();
-  const spell = spells[handType(cards)];
-  stat('selection', spell ? spell.name + ' · ' + spell.cost + ' MP' : cards.length ? '牌型未成立' : padActive ? 'L1／R1 移動游標 · L3 選牌 · R2 瞄準' : '點選手牌，再拖曳施法');
+  const label = byId('selection');
+  const action = padActive ? '扳機施法' : '拖出施法';
+  const hintSpell = hint && spells[hint.type];
+  const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
+  label.dataset.hint = hint?.type || '';
+  label.textContent = ready ? ready.name + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
+    : guide || '等候 MP 回復';
 }
 
 function pointFromEvent(event) {
@@ -441,14 +484,15 @@ function clearPointer() {
 
 function changeSelection(cardId) {
   if (selected.has(cardId)) selected.delete(cardId);
-  else selected.add(cardId);
+  else if (allowedCards.has(cardId)) selected.add(cardId);
+  else return;
   soundscape.play('select');
   refreshSelection();
 }
 
 stage.addEventListener('pointerdown', event => {
   const card = event.target.closest('[data-card]');
-  if (orientationBlocked || mode !== 'playing' || !card || event.button !== 0 || pointer) return;
+  if (orientationBlocked || mode !== 'playing' || !card || card.disabled || event.button !== 0 || pointer) return;
   const cardId = Number(card.dataset.card);
   pointer = { id: event.pointerId, start: pointFromEvent(event), cardId, dragging: false };
   stage.setPointerCapture(event.pointerId);
@@ -457,6 +501,13 @@ stage.addEventListener('pointermove', event => {
   if (!pointer || event.pointerId !== pointer.id) return;
   const point = pointFromEvent(event);
   if (!pointer.dragging && distance(point, pointer.start) >= 8) {
+    const cards = chosenCards();
+    if (!selected.has(pointer.cardId)) cards.push(game.hand.find(card => card.id === pointer.cardId));
+    const spell = spells[handType(cards)];
+    if (!spell || spell.cost > game.player.mana) {
+      clearPointer();
+      return;
+    }
     selected.add(pointer.cardId);
     refreshSelection();
     const preview = document.createElement('div');
@@ -530,6 +581,7 @@ function castAt(point) {
   if (!aim.legal) return reject('超出施法範圍');
   if (game.player.mana < spell.cost) return reject('Mana 不足');
   if (game.cooldown > 0) return reject('等候施法間距');
+  faceDirection(game.player, point.x - game.player.x, point.y - game.player.y);
   const fatigueHit = [1, .9, .7, .5, .3, .2];
   const fatigueDamage = [1, 1, .95, .9, .85, .8];
   const weights = elements.map((_, element) => cards.filter(card => card.element === element).length / cards.length);
@@ -648,9 +700,12 @@ function collect(drop) {
     game.xp -= game.xpNeeded;
     game.level++;
     game.xpNeeded += 10;
-    if (game.level === game.nextHandLevel) {
-      game.handLimit = Math.min(13, game.handLimit + 1);
-      game.nextHandLevel += 1 + Math.floor(Math.random() * 3);
+    if (game.handLimit < 13) {
+      game.levelsSinceHandGrowth++;
+      if (Math.random() < game.levelsSinceHandGrowth / 4) {
+        game.handLimit++;
+        game.levelsSinceHandGrowth = 0;
+      }
     }
     game.rewards.push('level');
   }
@@ -680,7 +735,13 @@ function movePlayer(dt) {
   const length = Math.max(Math.hypot(x, y), 1);
   player.x = clamp(player.x + x / length * player.speed * dt, LEFT + 24, RIGHT - 24);
   player.y = clamp(player.y + y / length * player.speed * dt, WALL_TOP + 18, WALL_BOTTOM - 14);
-  if (x) player.facing = Math.sign(x);
+  const aim = padAim || (pointer?.cancel || pointer?.tray ? null : pointer?.point);
+  if (aim) faceDirection(player, aim.x - player.x, aim.y - player.y);
+  else faceDirection(player, x, y);
+}
+
+function faceDirection(player, dx, dy) {
+  if (dx || dy) player.facing = (Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) + 8) % 8;
 }
 
 function update(dt) {
@@ -796,6 +857,7 @@ function rollRarity(source) {
 
 function setMode(next) {
   mode = next;
+  byId('overlay').classList.toggle('title-screen', next === 'title');
   if (mode !== 'playing') {
     clearPointer();
     clearJoystick();
@@ -810,7 +872,7 @@ function displayReward() {
   setMode('reward');
   soundscape.play('level');
   const source = game.rewards.shift();
-  showPanel('三選一增幅', rewardSources[source] + ' · 選擇一項增幅', false, '原型 TEST 效果');
+  showPanel('三選一增幅', rewardSources[source] + ' · 選擇一項增幅', false, '手牌上限 ' + game.handLimit + ' 張');
   const options = [...rewards];
   shuffle(options);
   const buttons = options.slice(0, 3).map(option => {
@@ -841,7 +903,6 @@ const startButton = byId('start');
 const restartButton = byId('restart');
 
 function showPanel(title, subtitle, controls, note) {
-  byId('apprentice-portrait').hidden = true;
   stat('heading', title);
   stat('subheading', subtitle);
   byId('instructions').hidden = !controls;
@@ -988,13 +1049,13 @@ function drawMage(player, time) {
   if (player.invulnerable > 0 && Math.floor(player.invulnerable * 19) % 2) ctx.globalAlpha = .55;
   ctx.save();
   ctx.translate(player.x, player.y);
-  ctx.scale(player.facing, 1);
   ellipse(0, 12, 17, 6, '#090a13a0');
   const sway = Math.sin(time * 8) * 1.5;
   if (apprentice.complete && apprentice.naturalWidth) {
-    const height = 64;
-    const width = height * apprentice.naturalWidth / apprentice.naturalHeight;
-    ctx.drawImage(apprentice, -width / 2, 16 - height + sway, width, height);
+    const cell = apprentice.naturalWidth / 4;
+    const sx = (player.facing % 4) * cell;
+    const sy = Math.floor(player.facing / 4) * cell;
+    ctx.drawImage(apprentice, sx, sy, cell, cell, -36, -56 + sway, 72, 72);
   } else {
     polygon([[-8, -9], [8, -9], [13, 12], [0, 16], [-13, 12]], '#2a5c68', '#b0dfdb');
     ellipse(0, -9, 7, 7, '#e6b296');

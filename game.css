@@ -335,12 +335,12 @@ kbd { color: var(--gold); min-width: 5em; font: inherit; }
   pointer-events: none;
 }
 .touch-device #hud { font-size: max(12px, 1.25cqw); }
-.touch-device #cards { width: 49%; }
-.touch-device #hand { --face: clamp(38px, 7.8cqw, 62px); }
+.touch-device #cards { width: 38%; right: 1%; }
+.touch-device #hand { --face: clamp(36px, 6.7cqw, 60px); }
 .touch-device #cancel { min-width: 33px; min-height: 30px; }
 .touch-device .top-controls button { width: max(34px, 2em); height: max(34px, 2em); }
 .touch-device #wave { font-size: max(10px, 1.1cqw); }
-.touch-device #vitals { left: 39%; font-size: .9em; }
+.touch-device #vitals { font-size: 1.36cqw; }
 .touch-device #skills { top: 20%; right: 1.5%; font-size: .88em; }
 .touch-device #overlay { font-size: max(12px, 1.32cqw); }
 .touch-device .panel { width: min(74%, 40em); padding: 1.25em 1.5em; }
@@ -396,16 +396,60 @@ html.touch-device body {
   font-size: .74em;
 }
 .panel { position: relative; }
-#apprentice-portrait {
-  position: absolute;
-  right: -6.1em;
-  bottom: -.6em;
-  width: 9.6em;
-  height: 13.5em;
-  object-fit: contain;
-  object-position: bottom;
-  filter: drop-shadow(0 1.1em 1.2em #030610c0);
-  pointer-events: none;
+/* Keep the suggested edge visible in the overlapping fan. */
+[data-hint="single"] { --hint: #ffd88e; }
+[data-hint="pair"] { --hint: #76dcff; }
+[data-hint="triple"] { --hint: #d2a0ff; }
+[data-hint="straight"] { --hint: #72efb8; }
+[data-hint="flush"] { --hint: #ffa6cd; }
+[data-hint="house"] { --hint: #ff926d; }
+[data-hint="four"] { --hint: #93aaff; }
+[data-hint="royal"] { --hint: #f5f895; }
+.card[data-hint] .card-face::before {
+  inset: 0;
+  border: 0;
+  border-left: .24em solid var(--hint);
+  box-shadow: inset .17em 0 .48em var(--hint);
 }
-.touch-device #apprentice-portrait { width: 7em; height: 9em; right: -4.4em; }
-.touch-device #selection { margin-inline-start: 2.6em; }
+.card:disabled { cursor: default; }
+.card:disabled .card-index, .card:disabled .card-emblem { opacity: .55; }
+#selection:not(:empty) {
+  padding: .28em .55em;
+  border-left: .24em solid var(--hint, #ae9a8d);
+  background: #12141fe6;
+  border-radius: .15em;
+  color: #fff1da;
+  font-size: max(10px, .94cqw);
+}
+#overlay.title-screen {
+  justify-items: start;
+  background:
+    linear-gradient(90deg, #0c0915e8 0%, #110b17c9 21%, #160f203d 39%, transparent 55%),
+    url("assets/void-siege.webp") center / cover;
+}
+.title-screen .panel {
+  width: 36%; padding: 0; margin-left: 5%;
+  text-align: left; background: none; border: none; box-shadow: none;
+}
+.title-screen .eyebrow {
+  display: flex; align-items: center; gap: .8em; color: #ffdd9a;
+  font-size: max(9px, .85cqw); letter-spacing: .18em;
+}
+.title-screen .eyebrow::before { content: ""; width: 2.5em; height: 2px; background: #f9c67b; }
+.title-screen .panel h1 {
+  margin: .3em 0 .22em; font-size: 6.05cqw; font-weight: 900; line-height: 1.04;
+  color: #fff1cd; text-shadow: 0 .035em #6d462e, 0 .07em .2em #160818;
+}
+.title-screen h1 span { display: block; color: #ffc973; }
+.title-screen h1 b { font: italic 800 .86em/1 Georgia, serif; letter-spacing: -.05em; }
+.title-screen .panel p { margin: 1em 0; color: #ffead8; font-size: max(10px,1.12cqw); }
+.title-screen .controls { grid-template-columns: 1fr; gap: .26em; }
+.title-screen .controls div { padding: .08em 0; background: none; color: #e0d9dd; }
+.title-screen kbd { min-width: 3.4em; color: #f7c883; }
+.title-screen #actions { justify-content: start; margin-top: 1em; }
+.title-screen #actions .primary {
+  min-width: 10em; padding: .65em 1.4em; border-radius: .22em;
+  background: linear-gradient(110deg, #ffdfa1, #e9ad5f); color: #332116;
+  letter-spacing: .1em; box-shadow: 0 .22em .9em #09061090;
+}
+.title-screen #footnote { margin-top: .8em; color: #d4c8cc; }
