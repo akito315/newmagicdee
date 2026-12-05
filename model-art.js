@@ -100,7 +100,21 @@ function drawLoot(drop,time) {
   const size=drop.gear ? 32 : 16;
   const lift=Math.sin(Math.min(1,drop.age/.35)*Math.PI)*8+2*Math.sin(time*5+x*.01);
   const id=drop.gear ? gearCell(drop.gear) : drop.reward ? 15 : 14;
-  ellipse(x,y+4,size*.34,3,'#13121ba0');
+  if (drop.flight) {
+    // A breathing halo and small glints identify loot against hostile projectiles.
+    ctx.save();
+    const glow=ctx.createRadialGradient(x,y-8,0,x,y-8,size);
+    glow.addColorStop(0,'#fff3c46b');
+    glow.addColorStop(.5,'#80e8c12f');
+    glow.addColorStop(1,'#80e8c100');
+    ellipse(x,y-8,size,size,glow);
+    for (let i=0;i<3;i++) {
+      const a=time*3+i*TAU/3;
+      const gx=x+Math.cos(a)*size*.68, gy=y-8+Math.sin(a)*size*.46;
+      polygon([[gx,gy-3],[gx+1.4,gy],[gx,gy+3],[gx-1.4,gy]],'#fff3cf');
+    }
+    ctx.restore();
+  } else ellipse(x,y+4,size*.34,3,'#13121ba0');
   if(drop.gear){
     ctx.strokeStyle=gearColors[drop.gear.rarity];
     ctx.beginPath();ctx.ellipse(x,y+3,12,4,0,0,Math.PI*2);ctx.stroke();

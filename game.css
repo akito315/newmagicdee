@@ -490,3 +490,44 @@ html.touch-device body {
 
 #clone[data-count] { line-height:1; }
 #clone[data-count]::after { content:attr(data-count); display:block; font-size:.76em; margin-top:.15em; }
+
+/* Enamel and brass deck clasp, attached to the hand tray. */
+#find-hand {
+  position:absolute; right:.3em; bottom:calc(100% + .24em);
+  display:inline-flex; align-items:center; justify-content:center; gap:.56em;
+  min-height:clamp(30px,3.55cqw,45px); padding:.25em .9em;
+  border:1px solid #e9c483; border-radius:.32em .88em .32em .88em;
+  color:#fff1ca; font:700 max(12px,1.12cqw)/1.1 Georgia,serif; letter-spacing:.08em;
+  background:radial-gradient(ellipse at 23% 0,#2f6359,transparent 68%),linear-gradient(160deg,#263c3c,#10292b 65%,#233c38);
+  box-shadow:inset 0 0 0 2px #203233,inset 0 0 0 3px #b99b645e,0 2px 5px #070b12aa;
+}
+#find-hand[hidden] { display:none; }
+#find-hand:disabled { filter:saturate(.35); opacity:.65; }
+#find-hand:active:enabled { transform:translateY(1px); }
+.finder-deck { position:relative; width:1.7em; height:1.6em; display:inline-block; }
+.finder-deck::before,.finder-deck i,.finder-deck b {
+  content:''; position:absolute; top:.17em; left:.42em; width:.87em; height:1.12em;
+  border:1px solid #f0ce8a; border-radius:.12em; transform-origin:50% 95%;
+}
+.finder-deck::before { transform:rotate(-31deg); background:#7d6655; }
+.finder-deck i { transform:rotate(-9deg); background:#3e8679; }
+.finder-deck b { transform:rotate(16deg); background:linear-gradient(140deg,#fff2b7,#c89957); color:#285550; display:grid; place-items:center; }
+.finder-setting { display:flex; align-items:center; justify-content:center; gap:.45em; min-height:28px; font-size:max(12px,1.1cqw); color:#fff1ce; cursor:pointer; }
+.finder-setting input { accent-color:#68c8ac; }
+.finder-setting small { color:#d6cbb8; }
+.title-screen .finder-setting { justify-content:flex-start; }
+#aim-pad { display:none; }
+.touch-device #aim-pad {
+  --diameter:clamp(54px,9.1cqw,94px);
+  display:grid; place-content:center; justify-items:center; gap:.12em;
+  position:absolute; bottom:calc(100% + .3em); right:.4em; width:var(--diameter); height:var(--diameter);
+  padding:0; border-radius:50%; border:1px solid #e3c489b3; color:#fae8bc; touch-action:none;
+  background:radial-gradient(circle at 42% 34%,#3b6064d6,#152c32cb 57%,#938363b0 59%,#14242ac4 63%);
+  box-shadow:inset 0 0 0 3px #182b2d,inset 0 0 0 4px #ab986c85,0 2px 5px #08091080;
+}
+#aim-pad span { font:700 clamp(18px,2.7cqw,30px)/1 Georgia,serif; transform:translate(var(--thumb-x,0),var(--thumb-y,0)); }
+#aim-pad small { font-size:max(10px,.85cqw); }
+#aim-pad.tracking { border-color:#b9ffea; color:#d1ffec; }
+.touch-device #find-hand { right:calc(clamp(54px,9.1cqw,94px) + 1.15em); }
+#stage.thumb-aiming #cancel { background:#512529; color:#fff0db; border-color:#c77d6c; }
+#stage.thumb-aiming #cancel.over { background:#a42b35; }

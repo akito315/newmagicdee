@@ -70,6 +70,7 @@ let game;
 let mode = 'title';
 let selected = new Set();
 let legalGroups = [];
+let finderGroups = [];
 let allowedCards = new Set();
 let selectionMana = -1;
 let pointer = null;
@@ -88,6 +89,8 @@ let joystickOrigin = null;
 let touchMove = { x: 0, y: 0 };
 let padMove = { x: 0, y: 0 };
 let padAim = null;
+let thumbAim = null;
+const aimPad = byId('aim-pad');
 let padCursor = 0;
 let padId = null;
 let previousButtons = [];
@@ -112,6 +115,7 @@ function syncOrientation() {
   if (blocked) {
     if (game) game.siege.placing=false;
     clearPointer();
+    clearThumbAim();
     clearJoystick();
     keys.clear();
     padAim = null;
@@ -181,8 +185,21 @@ function stick(x = 0, y = 0, deadzone = .19) {
   return length > deadzone ? { x: x / length * strength, y: y / length * strength } : { x: 0, y: 0 };
 }
 
+const quickPickSetting = byId('quick-pick');
+const findHandButton = byId('find-hand');
+try {
+  quickPickSetting.checked = localStorage.getItem('newmagicdee.quickPick') === 'on';
+} catch {}
+findHandButton.hidden = !quickPickSetting.checked;
+quickPickSetting.addEventListener('change', () => {
+  findHandButton.hidden = !quickPickSetting.checked;
+  try { localStorage.setItem('newmagicdee.quickPick', quickPickSetting.checked ? 'on' : 'off'); } catch {}
+});
+findHandButton.onclick = findHand;
+
 function navigateMenu(dx, dy) {
   const buttons = [...document.querySelectorAll('#actions button:not([hidden]):not(:disabled)')];
+  if (quickPickSetting.offsetWidth) buttons.push(quickPickSetting);
   const active = document.activeElement;
   if (!buttons.includes(active)) return buttons[0]?.focus();
   const origin = active.getBoundingClientRect();
@@ -237,7 +254,8 @@ function pollGamepad(dt) {
     if (pressed(0) && mode === 'paused') return pause();
     if (pressed(1)) {
       const actions = byId('actions');
-      const button = actions.contains(document.activeElement) ? document.activeElement : actions.querySelector('button');
+      const focus = document.activeElement;
+      const button = actions.contains(focus) || (focus === quickPickSetting && focus.offsetWidth) ? focus : actions.querySelector('button');
       button?.click();
     }
     return;
@@ -247,7 +265,7 @@ function pollGamepad(dt) {
     x: left.x + Number(Boolean(buttons[15])) - Number(Boolean(buttons[14])),
     y: left.y + Number(Boolean(buttons[13])) - Number(Boolean(buttons[12])),
   };
-  if (pointer) return;
+  if (pointer || thumbAim) return;
   if (pressed(2)) beginClone();
   if (game.siege.placing) {
     const cursor = game.siege.cursor;
@@ -258,6 +276,7 @@ function pollGamepad(dt) {
     if (pressed(0)) game.siege.placing=false;
     return;
   }
+  if (pressed(11) && !padAim) findHand();
   if (pressed(3) && !padAim) return autoCast();
   if (pressed(0)) {
     if (padAim) {
@@ -403,7 +422,7 @@ function refreshHud() {
   const notice = game.messageUntil > game.time ? game.message : '';
   stat('notice', notice);
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
-  const tip = touchDevice && !padActive ? '點牌砌好牌型，向上短推自動揀敵；長拖手動瞄準' : padActive ? 'L3 選一張牌，按住扳機瞄準，放開施法' : '拖一張牌向敵人，準星變青色就放手';
+  const tip = touchDevice && !padActive ? '砌牌後滑右下瞄準盤，放手施法；短推手牌可自動揀敵' : padActive ? 'L3 選一張牌，按住扳機瞄準，放開施法' : '拖一張牌向敵人，準星變青色就放手';
   stat('training', training ? tip : '');
   stat('hit', Math.floor(game.hit + 1e-9));
   stat('mult', '×' + multiplier().toFixed(2));
@@ -459,8 +478,35 @@ function listLegalGroups(hand) {
   return groups;
 }
 
+// Interleave types so the first few presses showcase the patterns in this deal.
+function orderFinderGroups(groups) {
+  const counts = new Map();
+  const rounds = [];
+  for (const group of groups) {
+    const round = counts.get(group.type) || 0;
+    (rounds[round] ||= []).push(group);
+    counts.set(group.type, round + 1);
+  }
+  return rounds.flat();
+}
+
+function findHand() {
+  if (!quickPickSetting.checked || mode !== 'playing' || pointer || thumbAim || padAim || game.siege.placing) return;
+  const affordable = finderGroups.filter(group => spells[group.type].cost <= game.player.mana);
+  if (!affordable.length) return;
+  const mask = game.hand.reduce((bits, card, i) => selected.has(card.id) ? bits | (1 << i) : bits, 0);
+  const current = affordable.findIndex(group => group.mask === mask);
+  const next = current >= 0 ? affordable[(current + 1) % affordable.length]
+    : affordable.find(group => (group.mask & mask) === mask) || affordable[0];
+  selected.clear();
+  game.hand.forEach((card, i) => { if (next.mask & (1 << i)) selected.add(card.id); });
+  refreshSelection();
+  soundscape.play('select');
+}
+
 function renderHand(deal = false, delay = 0) {
   legalGroups = listLegalGroups(game.hand);
+  finderGroups = orderFinderGroups(legalGroups);
   const cards = game.hand.map((card, index) => {
     const node = cardNode(card, true);
     const offset = index - (game.hand.length - 1) / 2;
@@ -480,6 +526,7 @@ function renderHand(deal = false, delay = 0) {
 
 function refreshSelection() {
   selectionMana = game.player.mana;
+  findHandButton.disabled = !legalGroups.some(group => spells[group.type].cost <= selectionMana);
   const mask = game.hand.reduce((bits, card, i) => selected.has(card.id) ? bits | (1 << i) : bits, 0);
   const options = legalGroups.filter(group => (group.mask & mask) === mask && spells[group.type].cost <= selectionMana);
   const allowed = options.reduce((bits, group) => bits | group.mask, 0);
@@ -525,6 +572,62 @@ function clearPointer() {
   cancelButton.classList.remove('over');
 }
 
+function clearThumbAim() {
+  if (!thumbAim) return;
+  const id = thumbAim.id;
+  thumbAim = null;
+  if (aimPad.hasPointerCapture(id)) aimPad.releasePointerCapture(id);
+  aimPad.classList.remove('tracking');
+  aimPad.style.removeProperty('--thumb-x');
+  aimPad.style.removeProperty('--thumb-y');
+  stage.classList.remove('thumb-aiming');
+  cancelButton.classList.remove('over');
+}
+
+function moveThumbAim(event) {
+  if (thumbAim?.id !== event.pointerId) return;
+  const a = thumbAim;
+  const dx = event.clientX - a.x, dy = event.clientY - a.y;
+  a.moved ||= Math.hypot(dx, dy) >= 4;
+  a.cancel = overElement(event, cancelButton);
+  const scale = (RIGHT - LEFT) / (aimPad.clientWidth * 1.75);
+  a.point = {x:clamp(a.origin.x + dx * scale, LEFT, RIGHT), y:clamp(a.origin.y + dy * scale, 24, WALL_BOTTOM)};
+  if (a.placing) game.siege.cursor = a.point;
+  const knob = Math.min(1, aimPad.clientWidth * .25 / (Math.hypot(dx, dy) || 1));
+  aimPad.style.setProperty('--thumb-x', dx * knob + 'px');
+  aimPad.style.setProperty('--thumb-y', dy * knob + 'px');
+  cancelButton.classList.toggle('over', a.cancel);
+}
+
+aimPad.addEventListener('pointerdown', event => {
+  if (mode !== 'playing' || orientationBlocked || thumbAim || pointer || event.button !== 0) return;
+  const placing = game.siege.placing;
+  const spell = spells[handType(chosenCards())];
+  if (!placing && !spell) return reject('請先砌好合法牌型');
+  if (!placing && spell.cost > game.player.mana) return reject('MP 不足');
+  const target = placing ? game.siege.cursor : nearest(game.player, game.enemies.filter(e => aiming(spell,e).legal));
+  const origin = target ? {x:target.x, y:target.y} : {x:game.player.x, y:game.player.y - spell.reach * .5};
+  thumbAim = {id:event.pointerId, x:event.clientX, y:event.clientY, origin, point:origin, placing, moved:false, cancel:false};
+  aimPad.setPointerCapture(event.pointerId);
+  aimPad.classList.add('tracking');
+  stage.classList.add('thumb-aiming');
+});
+aimPad.addEventListener('pointermove', moveThumbAim);
+aimPad.addEventListener('pointerup', event => {
+  if (thumbAim?.id !== event.pointerId) return;
+  moveThumbAim(event);
+  const {point, moved, cancel, placing} = thumbAim;
+  clearThumbAim();
+  if (!moved || cancel || mode !== 'playing') return;
+  if (placing) summon(point);
+  else castAt(point);
+});
+for (const name of ['pointercancel', 'lostpointercapture']) {
+  aimPad.addEventListener(name, event => {
+    if (thumbAim?.id === event.pointerId) clearThumbAim();
+  });
+}
+
 function changeSelection(cardId) {
   if (selected.has(cardId)) selected.delete(cardId);
   else if (allowedCards.has(cardId)) selected.add(cardId);
@@ -535,7 +638,7 @@ function changeSelection(cardId) {
 
 stage.addEventListener('pointerdown', event => {
   const card = event.target.closest('[data-card]');
-  if (orientationBlocked || mode !== 'playing' || !handElement.contains(event.target) || event.button !== 0 || pointer) return;
+  if (orientationBlocked || mode !== 'playing' || thumbAim || !handElement.contains(event.target) || event.button !== 0 || pointer) return;
   const prepared = !!spells[handType(chosenCards())];
   const cardId = card && !card.disabled ? Number(card.dataset.card) : null;
   if (cardId === null && !prepared) return;
@@ -607,6 +710,7 @@ handElement.addEventListener('click', event => {
 cancelButton.addEventListener('click', () => {
   if (mode !== 'playing') return;
   clearPointer();
+  clearThumbAim();
   padAim = null;
   selected.clear();
   refreshSelection();
@@ -763,6 +867,31 @@ function defeat(enemy) {
   addSparks(enemy.x, enemy.y, '#f6d795', enemy.boss ? 32 : 14, 'star');
 }
 
+// A fixed outer bend and a live endpoint let loot arrive even while the mage moves.
+function advanceLoot(drop, player, dt) {
+  drop.age += dt;
+  if (drop.age <= .15) return false;
+  if (!drop.flight) {
+    const span = distance(drop, player);
+    const midpoint = (drop.x + player.x) / 2;
+    const side = midpoint < W / 2 ? 1 : -1;
+    const bend = clamp(68 + span * .42, 72, 210);
+    drop.flight = {
+      startX: drop.x, startY: drop.y,
+      bendX: clamp(midpoint + side * bend, 26, W - 26),
+      archY: Math.max(16, Math.min(drop.y, player.y) - bend * .68),
+      duration: clamp(.46 + span / 780, .48, 1.45)
+    };
+  }
+  const f = drop.flight;
+  const t = clamp((drop.age - .15) / f.duration, 0, 1);
+  const u = 1 - t;
+  // The second control point keeps the final sweep coming from the same side.
+  drop.x = u*u*u*f.startX + 3*u*t*f.bendX + t*t*t*player.x;
+  drop.y = u*u*u*f.startY + 3*u*u*t*f.archY + 3*u*t*t*(player.y - 50) + t*t*t*player.y;
+  return t === 1;
+}
+
 function collect(drop) {
   if (drop.gear) {
     game.siege.gearQueue.push(drop.gear);
@@ -816,7 +945,7 @@ function movePlayer(dt) {
   const travelled = Math.hypot(player.x - previousX, player.y - previousY);
   player.moving = travelled > 0;
   if (player.moving) player.walkPhase = (player.walkPhase + travelled / 42) % 1;
-  const aim = padAim || (pointer?.cancel || pointer?.tray ? null : pointer?.point);
+  const aim = thumbAim?.point || padAim || (pointer?.cancel || pointer?.tray ? null : pointer?.point);
   if (aim) faceDirection(player, aim.x - player.x, aim.y - player.y);
   else faceDirection(player, x, y);
 }
@@ -916,15 +1045,9 @@ function update(dt) {
   }
   game.bullets = game.bullets.filter(bullet => !bullet.spent && bullet.y < WALL_BOTTOM + 20 && bullet.y > 0 && bullet.x > LEFT && bullet.x < RIGHT);
   for (const drop of game.drops) {
-    drop.age += dt;
-    const d = distance(drop, player);
-    if (d <= 22) {
+    if (advanceLoot(drop, player, dt)) {
       drop.collected = true;
       collect(drop);
-    } else if (drop.age > .15) {
-      const step = Math.min(d, (235 + drop.age * 220) * dt);
-      drop.x += (player.x - drop.x) / d * step;
-      drop.y += (player.y - drop.y) / d * step;
     }
   }
   game.drops = game.drops.filter(drop => !drop.collected);
@@ -988,6 +1111,7 @@ function setMode(next) {
   if (mode !== 'playing') {
     if (game) game.siege.placing=false;
     clearPointer();
+    clearThumbAim();
     clearJoystick();
     padAim = null;
     keys.clear();
@@ -1088,12 +1212,14 @@ window.addEventListener('keydown', event => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
-    if(game?.siege.placing) game.siege.placing=false;
+    if(thumbAim) clearThumbAim();
+    else if(game?.siege.placing) game.siege.placing=false;
     else if (pointer) clearPointer();
     else if (padAim) padAim = null;
     else pause();
   }
-  if(mode==='playing' && !event.repeat && !pointer && !padAim) {
+  if(mode==='playing' && !event.repeat && !pointer && !thumbAim && !padAim) {
+    if(code==='KeyF') findHand();
     if(code==='KeyQ') beginClone();
     if(code==='Space') { event.preventDefault(); if (!game.siege.placing) autoCast(); }
   }
@@ -1281,7 +1407,8 @@ function traceShape({ spell, origin, point, reach, size, angle }) {
 }
 
 function drawAim() {
-  const point = padAim || (pointer?.cancel || pointer?.tray ? null : pointer?.point);
+  if (thumbAim?.placing || thumbAim?.cancel) return;
+  const point = thumbAim?.point || padAim || (pointer?.cancel || pointer?.tray ? null : pointer?.point);
   if (!point) return;
   const spell = spells[handType(chosenCards())];
   if (!spell) return;
@@ -1376,10 +1503,10 @@ for (const [slot,label] of Object.entries(slotLabels)) {
 }
 byId('clone').onclick = beginClone;
 stage.addEventListener('pointermove', event=>{
-  if(game?.siege.placing && mode==='playing') game.siege.cursor=pointFromEvent(event);
+  if(game?.siege.placing && mode==='playing' && event.pointerType==='mouse' && !thumbAim) game.siege.cursor=pointFromEvent(event);
 });
 stage.addEventListener('pointerdown', event=>{
-  if(!game?.siege.placing || mode!=='playing' || event.target.closest('button')) return;
+  if(!game?.siege.placing || mode!=='playing' || event.pointerType==='touch' || event.target.closest('button')) return;
   event.stopPropagation();
   summon(pointFromEvent(event));
 },true);

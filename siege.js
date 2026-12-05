@@ -87,13 +87,13 @@ function autoCast() {
 }
 
 function beginClone() {
-  if (mode !== 'playing' || orientationBlocked) return;
+  if (mode !== 'playing' || orientationBlocked || thumbAim) return;
   const s = game.siege;
   if (s.cloneReady > game.time || s.clones.length >= 1 + s.tier) return reject(kitNames[s.role]+'尚未就緒');
   if (s.role === 0) {
     const p = game.player;
-    for (let i = 0; i <= s.tier; i++) {
-      s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:game.time+5+s.tier,
+    for (let i = s.clones.length; i <= s.tier; i++) {
+      s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:game.time+3*(5+s.tier),
         facing:p.facing,shot:game.time+.4,side:i%2 ? 1 : -1});
     }
     p.castAt=game.time;
@@ -112,7 +112,7 @@ function beginClone() {
   }
   s.placing = !s.placing;
   s.cursor = {x:game.player.x, y:game.player.y - 90};
-  showNotice(s.placing ? '指定'+kitNames[s.role]+'位置'+' · 手柄用右搖桿及扳機' : '已取消部署');
+  showNotice(s.placing ? '指定'+kitNames[s.role]+'位置'+(padActive ? ' · 右搖桿瞄準，扳機部署' : touchDevice ? ' · 滑右下瞄準盤，放手部署' : ' · 點地圖部署') : '已取消部署');
 }
 
 function summon(point) {
