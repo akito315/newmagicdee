@@ -1080,6 +1080,18 @@ function update(dt) {
 }
 
 const rewards = [
+  {
+    name: '時輪刻印', legendaryOnly: true,
+    describe: () => '角色固定技能冷卻縮短 30%（每局一次）',
+    available: () => game.siege.skillCooldownScale === 1,
+    apply: () => {
+      const s = game.siege;
+      s.skillCooldownScale = .7;
+      if (s.cloneReady > game.time) {
+        s.cloneReady = s.skillStartedAt + (s.cloneReady - s.skillStartedAt) * s.skillCooldownScale;
+      }
+    }
+  },
   {name:'引流符',describe:n=>'MP 自然回復速度 +'+n*10+'%',apply:n=>game.manaRegen+=n*.1},
   {name:'疾詠刻印',describe:n=>'出牌冷卻回復速度 +'+n*15+'%',apply:n=>game.castSpeed+=n*.15},
   {name:'護身結界',describe:n=>'受擊無敵時間 +'+(n*.12).toFixed(2)+' 秒',apply:n=>game.ward+=n*.12},
@@ -1128,8 +1140,10 @@ function displayReward() {
   const options = rewards.filter(r=>!r.available || r.available());
   shuffle(options);
   if (source==='milestone') options.unshift({name:kitNames[game.siege.role]+'強化',describe:()=> game.siege.role===2 ? '陷阱爆炸半徑 +8，提升威力' : kitNames[game.siege.role]+'上限 +1，提升技能威力',apply:()=>game.siege.tier++});
-  const buttons = options.slice(0, 3).map(option => {
+  const buttons = Array.from({length:3}, () => {
     const rarity = rollRarity(source);
+    const index = options.findIndex(option => !option.legendaryOnly || rarity === rarities.length - 1);
+    const [option] = options.splice(index, 1);
     const [label, color] = rarities[rarity];
     const potency = rarity + 1;
     const button = document.createElement('button');

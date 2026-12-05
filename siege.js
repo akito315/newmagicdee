@@ -63,7 +63,7 @@ function rollEquipment(enemy, defeats) {
 }
 
 function freshSiege(role) {
-  return { role, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, placing:false, cursor:null, shots:[], falls:[], spellShows:[], fields:[],
+  return { role, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, skillStartedAt:0, skillCooldownScale:1, placing:false, cursor:null, shots:[], falls:[], spellShows:[], fields:[],
     nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, chippedFence:new Set(), wallArmor:0, weapon:null,
     nextWeapon:0, gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
 }
@@ -86,20 +86,28 @@ function autoCast() {
   else reject('射程內未有敵人');
 }
 
+function startFixedCooldown(seconds) {
+  const s = game.siege;
+  s.skillStartedAt = game.time;
+  s.cloneReady = game.time + seconds * s.skillCooldownScale;
+}
+
 function beginClone() {
   if (mode !== 'playing' || orientationBlocked || thumbAim) return;
   const s = game.siege;
-  if (s.cloneReady > game.time || s.clones.length >= 1 + s.tier) return reject(kitNames[s.role]+'尚未就緒');
+  if (s.cloneReady > game.time) return reject(kitNames[s.role]+'尚未就緒');
   if (s.role === 0) {
     const p = game.player;
-    const expiresAt = game.time + 3 * (5 + s.tier);
+    const duration = 3 * (5 + s.tier);
+    const expiresAt = game.time + duration;
     const recovery = Math.max(3, 6 - s.tier);
-    for (let i = s.clones.length; i <= s.tier; i++) {
+    s.clones.length = 0;
+    for (let i = 0; i <= s.tier; i++) {
       s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:expiresAt,
         facing:p.facing,shot:game.time+.4,side:i%2 ? 1 : -1});
     }
     p.castAt=game.time;
-    s.cloneReady = expiresAt + recovery;
+    startFixedCooldown(duration + recovery);
     addSparks(p.x,p.y,'#a5f7ff',18,'star');
     return;
   }
@@ -107,7 +115,7 @@ function beginClone() {
     const {x,y} = game.player;
     game.player.castAt=game.time;
     deployReserve({x,y});
-    s.cloneReady = game.time + 3;
+    startFixedCooldown(3);
     addSparks(x,y,'#f1cd80',18,'star');
     showNotice('已召喚隨行傀儡');
     return;
@@ -123,7 +131,7 @@ function summon(point) {
   if (point.x < LEFT || point.x > RIGHT || point.y < 24 || point.y > WALL_BOTTOM) return reject('請指定戰場位置');
   game.player.castAt=game.time;
   deployReserve(point);
-  s.cloneReady = game.time + 3;
+  startFixedCooldown(3);
   s.placing = false;
   addSparks(point.x,point.y,'#a5f7ff',18,'star');
 }
