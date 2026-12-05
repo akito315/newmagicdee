@@ -3,7 +3,7 @@
 const roster = [
   ['主角', '元素法師', '自行走位的幻影分身，跟隨出牌同步施法。'],
   ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，以對應元素牌強化。'],
-  ['宿敵', '陷阱法師', '佈陣拘束敵群，近牆觸發可打斷攻城。'],
+  ['宿敵', '陷阱法師', '最多九陣。向陣心出牌注入元素，擴大爆炸範圍。'],
   ['跟班', '魔導器工匠', '建造元素箭塔，魔箭在敵群之間彈跳衰減。'],
 ];
 
@@ -495,7 +495,7 @@ function drawSiege(time) {
   for (const unit of s.units) {
     if (s.role === 3) drawTurret(unit,false,time);
     else if (s.role === 1) drawPuppet(unit,time);
-    else atlasStamp(magicArt,5,unit.x,unit.y,45);
+    else drawTrap(unit);
   }
   for (const tower of s.towers) {
     if (tower.kind === 'cannon') drawTurret(tower,true,time);
@@ -528,20 +528,46 @@ function drawSiege(time) {
   }
 }
 
-// All deployable kits use the same milestone capacity.
+const trapLimit = 9;
 const kitNames = ['分身','傀儡','陷阱','箭塔'];
 function deployReserve(point) {
   const s=game.siege;
-  if (s.units.length >= s.tier+1) s.units.shift();
+  if (s.units.length >= (s.role===2 ? trapLimit : s.tier+1)) s.units.shift();
   s.units.push({...point,element:s.unitsPlaced++%4,next:game.time+.7,
-    placed:game.time,size:46,boost:1,hp:s.role===3 ? 16 : undefined,maxHp:s.role===3 ? 16 : undefined});
+    placed:game.time,size:46,blastBonus:0,boost:1,hp:s.role===3 ? 16 : undefined,maxHp:s.role===3 ? 16 : undefined});
 }
+function blastRadius(trap) {
+  return trap.size + trap.blastBonus + 8*game.siege.tier;
+}
+
+function drawTrap(trap) {
+  const mask=trap.spellMask || 0;
+  ctx.save();
+  ctx.strokeStyle=mask ? elements[trap.element].light : '#d0c1e5';
+  ctx.globalAlpha=.36;
+  ctx.lineWidth=1.5;
+  ctx.beginPath();ctx.arc(trap.x,trap.y,blastRadius(trap),0,TAU);ctx.stroke();
+  ctx.globalAlpha=1;
+  atlasStamp(magicArt,5,trap.x,trap.y,45);
+  if(mask) drawMagicStamp(trap.element,0,trap.x,trap.y,27,-.65);
+  for(let i=0;i<4;i++) if(mask & (1<<i)){
+    const angle=i*TAU/4-Math.PI/2;
+    ellipse(trap.x+15*Math.cos(angle),trap.y+15*Math.sin(angle),3,3,elements[i].light);
+  }
+  ctx.restore();
+}
+
 function triggerTrap(unit) {
   const charged=game.time-unit.placed>=1.5;
-  queueBattleSpell(unit,unit,unit.spellType || 'single',unit.element,unit.spellMask || (1<<unit.element));
+  queueBattleSpell(unit,unit,unit.spellType || 'single',unit.element,unit.spellMask || (1<<unit.element),false,blastRadius(unit));
   for(const e of game.enemies) {
-    if(e.hp<=0 || distance(unit,e)>unit.size+e.radius) continue;
-    strike(e,(22+5*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier(),elements[unit.element].light);
+    if(e.hp<=0 || distance(unit,e)>blastRadius(unit)+e.radius) continue;
+    let affinity=0, count=0;
+    for(let i=0;i<4;i++) if(unit.spellMask & (1<<i)){
+      affinity += [3,0,1,2][i]===e.element ? .26 : [3,0,1,2][e.element]===i ? -.16 : 0;
+      count++;
+    }
+    strike(e,(1+affinity/(count||1))*(22+5*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier(),elements[unit.element].light);
     if(charged) e.rootUntil=game.time+2;
     e.siegeTime=game.time+2.7;
     e.shot=Math.max(e.shot,1.3);
@@ -560,11 +586,20 @@ function reserveCast(cast,type,cards) {
       u.next=game.time;
     }
   } else if(s.role===2) {
-    let u=s.units.find(u=>distance(u,cast.point)<u.size);
+    let u=null, closest=35;
+    for(const trap of s.units) {
+      const gap=distance(trap,cast.point);
+      if(gap<=closest) { u=trap; closest=gap; }
+    }
     if(!u) { deployReserve(cast.point); u=s.units.at(-1); }
-    else { u.boost+=.35; if(type==='pair') u.size+=20; }
+    else {
+      u.boost+=.35;
+      if(type==='pair') u.size=Math.min(86,u.size+20);
+      u.blastBonus=Math.min(100,u.blastBonus+16+4*(cards.length-1));
+      showNotice('陷阱注入'+elements[cast.element].name+' · 爆炸半徑 '+blastRadius(u));
+    }
     u.element=cast.element;
-    u.spellType=type;u.spellMask=cast.elementMask;
+    u.spellType=type;u.spellMask=(u.spellMask || 0) | cast.elementMask;
     u.castPower=charge;
     if(nearest(u,game.enemies,u.size)) triggerTrap(u);
   } else {

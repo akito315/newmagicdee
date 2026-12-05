@@ -18,10 +18,10 @@ function drawMagicStamp(element, phase, x, y, diameter, rotation) {
   atlasStamp(burstAtlas,element*4+phase,x,y,diameter,rotation);
 }
 
-function queueBattleSpell(origin,point,type,element,mask,echo=false) {
+function queueBattleSpell(origin,point,type,element,mask,echo=false,blastRadius=0) {
   const events=game.siege.spellShows;
   if(events.length>=16) events.shift();
-  events.push({ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,start:game.time});
+  events.push({ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time});
 }
 
 function drawBattleSpell(f,time) {
@@ -58,7 +58,7 @@ function drawBattleSpell(f,time) {
   }
   if(age>=.12) {
     const t=Math.min(1,(age-.12)/.84);
-    const radius=style.radius*(f.echo ? .7 : 1);
+    const radius=f.blastRadius || style.radius*(f.echo ? .7 : 1);
     const fade=Math.sin(Math.PI*Math.pow(t,.55));
     ctx.globalAlpha*=fade;
     const phase=Math.min(3,1+Math.floor(t*3));
@@ -66,7 +66,10 @@ function drawBattleSpell(f,time) {
     const secondary=elements.findIndex((_,i)=>i!==f.element && (f.mask & (1<<i)));
     if(secondary>=0)drawMagicStamp(secondary,2,f.x,f.y,radius*(.55+t),-.8*t);
     ctx.lineWidth=2.5*(1-t)+.5;ctx.strokeStyle=colors.light;
-    ctx.beginPath();ctx.ellipse(f.x,f.y+3,radius*(.28+t),radius*(.18+t*.56),0,0,TAU);ctx.stroke();
+    ctx.beginPath();
+    if (f.blastRadius) ctx.arc(f.x,f.y,radius*Math.min(1,.24+t*2.8),0,TAU);
+    else ctx.ellipse(f.x,f.y+3,radius*(.28+t),radius*(.18+t*.56),0,0,TAU);
+    ctx.stroke();
     if(!reduced)for(let i=0;i<style.petals;i++){
       const a=TAU*i/style.petals+.28;
       const r=radius*(.18+t*.86);

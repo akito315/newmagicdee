@@ -381,7 +381,7 @@ function refreshHud() {
   const { player } = game;
   if (player.mana !== selectionMana) refreshSelection();
   const s = game.siege;
-  byId('clone').textContent = s.placing ? '指定' : s.cloneReady > game.time ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
+  byId('clone').textContent = s.placing ? '指定' : s.cloneReady > game.time ? Math.ceil(s.cloneReady-game.time)+'s' : s.role===2 ? '陷阱 '+s.units.length+'/'+trapLimit : kitNames[s.role];
   byId('clone').classList.toggle('armed',s.placing);
   for (const [slot,label] of Object.entries(slotLabels)) {
     const item = s[slot], el = byId(slot+'-slot');
@@ -992,7 +992,7 @@ function displayReward() {
   showPanel(source==='opening' ? '開局三選一' : '三選一增幅', rewardSources[source] + ' · 選擇一項增幅', false, '手牌上限 ' + game.handLimit + ' 張');
   const options = rewards.filter(r=>!r.available || r.available());
   shuffle(options);
-  if (source==='milestone') options.unshift({name:kitNames[game.siege.role]+'強化',describe:()=> kitNames[game.siege.role]+'上限 +1，提升技能威力',apply:()=>game.siege.tier++});
+  if (source==='milestone') options.unshift({name:kitNames[game.siege.role]+'強化',describe:()=> game.siege.role===2 ? '陷阱爆炸半徑 +8，提升威力' : kitNames[game.siege.role]+'上限 +1，提升技能威力',apply:()=>game.siege.tier++});
   const buttons = options.slice(0, 3).map(option => {
     const rarity = rollRarity(source);
     const [label, color] = rarities[rarity];
