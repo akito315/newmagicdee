@@ -381,11 +381,15 @@ function refreshHud() {
   const { player } = game;
   if (player.mana !== selectionMana) refreshSelection();
   const s = game.siege;
-  byId('clone').textContent = s.placing ? '指定' : s.cloneReady > game.time ? Math.ceil(s.cloneReady-game.time)+'s' : s.role===2 ? '陷阱 '+s.units.length+'/'+trapLimit : kitNames[s.role];
+  byId('clone').textContent = s.placing ? '指定' : s.cloneReady > game.time ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
+  const skillButton=byId('clone');
+  if (s.role===2) skillButton.dataset.count=s.units.length+'/'+trapLimit;
+  else delete skillButton.dataset.count;
   byId('clone').classList.toggle('armed',s.placing);
   for (const [slot,label] of Object.entries(slotLabels)) {
     const item = s[slot], el = byId(slot+'-slot');
-    el.textContent = item?.icon || {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
+    el.textContent = item ? '' : {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
+    setGearArt(el,item);
     el.title = item ? label+' · '+item.rarity+' '+item.name+' · '+item.effect : label+'欄 · 空';
     el.style.color = item ? gearColors[item.rarity] : '';
     el.setAttribute('aria-label',el.title);
@@ -736,18 +740,20 @@ function enemyAim(enemy) {
 }
 
 function attack(enemy) {
+  enemy.attackedAt=game.time;
   const angle = enemy.aimAngle ?? enemyAim(enemy);
   const angles = enemy.boss ? [-.20, -.10, 0, .10, .20] : enemy.captain || enemy.rare ? [-.13, 0, .13] : [0];
   for (const offset of angles) {
     const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
     game.bullets.push({
-      x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
+      skin:enemy.skin, x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
       r: enemy.boss ? 5 : 4, damage: (enemy.boss ? 16 : game.wave < 3 ? 6 : 10) + (enemy.siegeTier || 0),
     });
   }
 }
 
 function defeat(enemy) {
+  rememberFall('enemy',enemy);
   game.defeated++;
   game.drops.push({
     x: enemy.x, y: enemy.y, age: 0, gear:rollEquipment(enemy,game.defeated), xp: enemy.boss ? 75 : enemy.captain ? 55 : enemy.rare ? 45 : 24,
@@ -785,6 +791,7 @@ function damagePlayer(amount) {
   const player = game.player;
   if (player.invulnerable > 0) return;
   player.hp = Math.max(0, player.hp - Math.max(1, amount - (game.siege.armor?.guard || 0)));
+  player.hitAt=game.time;
   player.invulnerable = .65 + game.ward + (game.siege.armor?.grace || 0);
   if (game.hurtPenalty <= 0) {
     game.hit *= .9;
@@ -849,7 +856,9 @@ function update(dt) {
     if (enemy.y < barrier && !(enemy.rootUntil > game.time) && !nearestFort(enemy,enemy.radius+30)) {
       const inward = clamp((W/2-enemy.x)*.037,-15,15);
       enemy.x=clamp(enemy.x+(inward+12*Math.sin(game.time*2+enemy.phase))*dt*moveScale,LEFT+enemy.radius,RIGHT-enemy.radius);
+      const previousY=enemy.y;
       enemy.y=Math.min(barrier,enemy.y+enemy.speed*dt*moveScale);
+      enemy.stride=(enemy.stride ?? enemy.phase)+(enemy.y-previousY)/(enemy.radius*2);
       enemy.siegeTime=null;
     }
     enemy.flash -= dt;
@@ -866,6 +875,7 @@ function update(dt) {
     const fort = nearestFort(enemy,enemy.radius+30);
     const decoy = !fort && nearest(enemy,s.clones,enemy.radius+30);
     if (decoy && !blind && (enemy.nextMelee ?? 0)<=game.time) {
+      enemy.attackedAt=game.time;
       decoy.hp -= enemy.boss ? 12 : 4;
       enemy.nextMelee=game.time+1.8;
       addSparks(decoy.x,decoy.y,'#b3e8fd',6);
@@ -874,6 +884,7 @@ function update(dt) {
       if(enemy.siegeTime===null) enemy.siegeTime=game.time+1.6;
       if(game.time>=enemy.siegeTime) {
         const damage=(enemy.boss?7:enemy.captain?4:game.wave===0?1:2)+Math.floor((enemy.siegeTier || 0)/2);
+        enemy.attackedAt=game.time;
         if(fort) damageFort(fort,damage);
         else game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
         enemy.siegeTime=game.time+2.7;
@@ -1205,6 +1216,8 @@ function drawMage(player, time) {
   ctx.save();
   ctx.translate(player.x, player.y);
   ellipse(0, 12, 17, 6, '#090a13a0');
+  const hurtAge=time-(player.hitAt ?? -5);
+  if (hurtAge<.22) ctx.rotate(.1*Math.sin(hurtAge/.22*Math.PI*2)*(1-hurtAge/.22));
   const sway = Math.sin(time * 8) * 1.5;
   const specialist = heroSprites[game.siege.role];
   if (specialist?.naturalWidth) {
@@ -1227,15 +1240,7 @@ function drawMage(player, time) {
 function drawEnemy(enemy, time) {
   const { x, y, radius, shooter, boss, rare, captain } = enemy;
   const color = elements[enemy.element].light;
-  ctx.save();
-  ctx.translate(x, y);
-  ellipse(0, radius * .7, radius * 1.05, radius * .44, '#0008');
-  const size = radius*3.5;
-  const step = Math.sin(time*8+enemy.phase);
-  ctx.rotate(step*.036);
-  if (enemy.flash>0) ctx.filter='brightness(1.55)';
-  atlasStamp(creatureArt,enemy.skin ?? 0,0,-radius*.35+step*1.8,size);
-  ctx.restore();
+  drawEnemyBody(enemy,time);
   if (enemy.aimAngle != null) {
     ctx.save();
     ctx.translate(x,y);
@@ -1329,32 +1334,13 @@ function render(time) {
   }
   drawSiege(time);
   drawAim();
-  for (const drop of game.drops) {
-    if (drop.gear) {
-      const color = gearColors[drop.gear.rarity];
-      ellipse(drop.x,drop.y,12,12,'#201b2b');
-      ctx.save();
-      ctx.strokeStyle=color;
-      ctx.strokeRect(drop.x-10,drop.y-10,20,20);
-      ctx.fillStyle=color; ctx.font='bold 14px sans-serif'; ctx.textAlign='center';
-      ctx.fillText(drop.gear.icon,drop.x,drop.y+5);
-      ctx.restore();
-      continue;
-    }
-    const color = drop.reward ? '#ffa8ff' : '#ffde80';
-    ellipse(drop.x, drop.y, 7, 7, color + '29');
-    polygon([[drop.x, drop.y - 5], [drop.x + 4, drop.y], [drop.x, drop.y + 5], [drop.x - 4, drop.y]], color);
-  }
+  drawFalls(time);
+  for (const drop of game.drops) drawLoot(drop,time);
   for (const enemy of game.enemies) drawEnemy(enemy, time);
   for (const effect of game.siege.spellShows) drawBattleSpell(effect,time);
   for (const particle of game.particles) drawParticle(particle);
   drawMage(game.player, time);
-  for (const bullet of game.bullets) {
-    atlasStamp(magicArt,0,bullet.x,bullet.y,bullet.r*5);
-    ellipse(bullet.x, bullet.y, bullet.r + 4, bullet.r + 4, '#ff5a2349');
-    ellipse(bullet.x, bullet.y, bullet.r + 1, bullet.r + 1, '#ff803e');
-    ellipse(bullet.x, bullet.y, bullet.r * .55, bullet.r * .55, '#fff5b6');
-  }
+  for (const bullet of game.bullets) drawHostileShot(bullet,time);
   if (game.impact > 0) {
     ctx.strokeStyle = 'rgba(236, 69, 62, ' + game.impact * 1.5 + ')';
     ctx.lineWidth = 11;

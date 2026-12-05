@@ -63,7 +63,7 @@ function rollEquipment(enemy, defeats) {
 }
 
 function freshSiege(role) {
-  return { role, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, placing:false, cursor:null, shots:[], spellShows:[], fields:[],
+  return { role, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, placing:false, cursor:null, shots:[], falls:[], spellShows:[], fields:[],
     nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, wallArmor:0, weapon:null,
     nextWeapon:0, gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
 }
@@ -238,6 +238,7 @@ function damageFort(fort, power) {
     fort.hp -= power;
     fort.hitAt = game.time;
     if (fort.hp <= 0) {
+      rememberFall(fort.kind || 'arrow',fort);
       s.towers = s.towers.filter(t=>t!==fort);
       s.units = s.units.filter(u=>u!==fort);
     }
@@ -251,6 +252,7 @@ function tickSiege(dt) {
   for (const f of s.fields) {
     if (time>=f.next) { pulseField(f); f.next+=1; }
   }
+  s.falls=s.falls.filter(f=>time-f.start<.6);
   s.spellShows = s.spellShows.filter(effect=>time-effect.start<.96);
   s.shots = s.shots.filter(shot=>time-shot.start<.32);
   s.clones = s.clones.filter(c=>c.hp>0 && time<c.end);
@@ -269,12 +271,16 @@ function tickSiege(dt) {
     if (!e) continue;
     const dx=e.x-c.x, dy=e.y-c.y, d=Math.max(1,Math.hypot(dx,dy));
     if(d>105) { c.x=clamp(c.x+(dx/d*83+c.side*8)*dt,walkableWall.left,walkableWall.right); c.y=clamp(c.y+dy/d*83*dt,walkableWall.top,walkableWall.bottom); }
+    c.moving=d>105 && (Math.abs(dx)>2 || c.y>walkableWall.top);
+    c.walkPhase=((c.walkPhase || 0)+(c.moving ? dt*2 : 0))%1;
     faceDirection(c,dx,dy);
-    if(d<=autoRange && time>=c.shot) { bolt(c,e,3.6*game.power*multiplier(),7); c.shot=time+3.4/s.attackSpeed; }
+    if(d<=autoRange && time>=c.shot) { c.castAt=time; bolt(c,e,3.6*game.power*multiplier(),7); c.shot=time+3.4/s.attackSpeed; }
   }
   for (const t of s.towers) {
     const e = nearest(t,game.enemies,t.kind==='cannon'?260:320);
+    t.aiming=!!e;
     if(!e || time<t.next) continue;
+    t.firedAt=time;
     const cannon=t.kind==='cannon';
     const origin = cannon ? aimTurret(t,e) : t;
     bolt(origin,e,cannon?10:6,cannon?0:7);
@@ -302,6 +308,10 @@ function equipLoot() {
     const button = document.createElement('button');
     button.style.setProperty('--rarity',gearColors[item.rarity]);
     button.innerHTML = '<strong>'+item.name+'</strong><small>'+(i?'新拾取':'已裝備')+' · '+item.rarity+'</small><span>'+item.effect+'</span>';
+    const icon=document.createElement('i');
+    icon.setAttribute('aria-hidden','true');
+    setGearArt(icon,item);
+    button.prepend(icon);
     button.onclick = () => { equip(item); game.gold+=8; setMode('playing'); };
     return button;
   }));
@@ -356,10 +366,9 @@ function aimTurret(unit, enemy) {
 function drawTurret(unit, cannon, time) {
   const x = unit.x, y = unit.y;
   ellipse(x,y+5,24,9,'#121118a8');
-  polygon([[x-19,y-6],[x-11,y-16],[x+12,y-16],[x+20,y-6],
-    [x+17,y+4],[x+7,y+9],[x-12,y+7],[x-19,y+2]], '#544c46','#b49b79');
-  ellipse(x,y-7,16,11,'#292834');
-  ellipse(x,y-8,13,8,'#8c775c');
+  const hitAge=time-(unit.hitAt ?? -5);
+  const jolt=hitAge<.18 ? Math.sin(hitAge*70)*2*(1-hitAge/.18) : 0;
+  atlasStamp(emplacementModel,cannon ? 0 : 2,x+jolt,y-4,54);
   ctx.save();
   ctx.translate(x,y-9);
   ctx.rotate(unit.bearing || 0);
@@ -499,7 +508,7 @@ function drawSiege(time) {
   }
   for (const tower of s.towers) {
     if (tower.kind === 'cannon') drawTurret(tower,true,time);
-    else atlasStamp(creatureArt,6,tower.x,tower.y-11,52);
+    else drawWatchtower(tower,time);
   }
   const forts = s.role === 3 ? s.towers.concat(s.units) : s.towers;
   for (const fort of forts) {
@@ -548,7 +557,10 @@ function drawTrap(trap) {
   ctx.lineWidth=1.5;
   ctx.beginPath();ctx.arc(trap.x,trap.y,blastRadius(trap),0,TAU);ctx.stroke();
   ctx.globalAlpha=1;
-  atlasStamp(magicArt,5,trap.x,trap.y,45);
+  const age=game.time-trap.placed;
+  const frame=age<.44 ? Math.floor(age/.11) : 4+Math.floor(age*2)%2;
+  if(trapModel.naturalWidth) atlasStamp(trapModel,frame,trap.x,trap.y,43);
+  else atlasStamp(magicArt,5,trap.x,trap.y,45);
   if(mask) drawMagicStamp(trap.element,0,trap.x,trap.y,27,-.65);
   for(let i=0;i<4;i++) if(mask & (1<<i)){
     const angle=i*TAU/4-Math.PI/2;
@@ -558,6 +570,7 @@ function drawTrap(trap) {
 }
 
 function triggerTrap(unit) {
+  rememberFall('trap',unit);
   const charged=game.time-unit.placed>=1.5;
   queueBattleSpell(unit,unit,unit.spellType || 'single',unit.element,unit.spellMask || (1<<unit.element),false,blastRadius(unit));
   for(const e of game.enemies) {

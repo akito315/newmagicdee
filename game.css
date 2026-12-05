@@ -483,3 +483,10 @@ html.touch-device body {
   .hero-card:is(:hover,:focus-visible) i { transform:scale(1.035); }
 }
 @keyframes roster-arrival { from { opacity:.2; transform:translateY(.55em); } }
+
+.gear-art { background-image:url('assets/loot-relics.webp'); background-size:400% 400%; background-repeat:no-repeat; }
+#loot button.gear-art { width:1.85em; height:1.85em; border-color:currentColor; }
+#actions.choices .gear-art { display:block; width:2.9em; height:2.9em; margin:.1em auto .35em; }
+
+#clone[data-count] { line-height:1; }
+#clone[data-count]::after { content:attr(data-count); display:block; font-size:.76em; margin-top:.15em; }

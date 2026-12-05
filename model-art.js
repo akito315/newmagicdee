@@ -1,0 +1,123 @@
+'use strict';
+
+function loadModel(name) {
+  const image = new Image();
+  image.src = 'assets/'+name+'.webp';
+  return image;
+}
+
+const enemyModels = ['raider','archer','void-bat','void-wolf','siege-ogre','overlord'].map(loadModel);
+const towerModel = loadModel('watchtower');
+const trapModel = loadModel('rune-snare');
+const lootModel = loadModel('loot-relics');
+const emplacementModel = loadModel('emplacements');
+
+function gearCell(item) {
+  return item===legendaryWeapon ? 13 : gearCatalog.indexOf(item);
+}
+
+function setGearArt(node,item) {
+  const id=item ? gearCell(item) : -1;
+  node.classList.toggle('gear-art',id>=0);
+  node.style.backgroundPosition=id>=0 ? (id%4*100/3)+'% '+(Math.floor(id/4)*100/3)+'%' : '';
+}
+
+function drawEnemyBody(enemy,time) {
+  const phase = enemy.phase || 0;
+  const stride = enemy.stride ?? phase;
+  const attackAge = time-(enemy.attackedAt ?? -10);
+  const preparing = enemy.aimAngle != null ||
+    (enemy.siegeTime != null && enemy.siegeTime>time && enemy.siegeTime-time<.3);
+  const hovering = enemy.skin===2 && !(enemy.rootUntil>time);
+  const cycle = hovering ? time*2+phase : stride;
+  let frame = Math.floor(cycle*4)%4;
+  if (preparing) frame=4;
+  if (attackAge<.3) frame=5;
+  if (enemy.flash>.045) frame=6;
+  const kick = attackAge<.3 ? Math.sin(Math.PI*attackAge/.3) : 0;
+  const bob = hovering ? 2.8*Math.sin(cycle*Math.PI*2) : 0;
+  ctx.save();
+  ctx.translate(enemy.x,enemy.y);
+  ellipse(0,enemy.radius*.7,enemy.radius*1.05,enemy.radius*.44,'#0008');
+  ctx.translate(0,bob+kick*2);
+  const model = enemyModels[enemy.skin ?? 0];
+  if (model.naturalWidth) atlasStamp(model,frame,0,-enemy.radius*.35,enemy.radius*3.7);
+  else atlasStamp(creatureArt,enemy.skin ?? 0,0,-enemy.radius*.35,enemy.radius*3.5);
+  ctx.restore();
+}
+
+function drawWatchtower(tower,time) {
+  const age=time-(tower.firedAt ?? -5);
+  let frame=0;
+  if (tower.aiming && tower.next-time<.35) frame=tower.next-time<.16 ? 2 : 1;
+  if (age<.28) frame=age<.1 ? 3 : 4;
+  if (time-(tower.hitAt ?? -5)<.2) frame=5;
+  atlasStamp(towerModel,frame,tower.x,tower.y-12,58);
+}
+
+function rememberFall(kind,unit) {
+  const falls=game.siege.falls;
+  if(falls.length>=28) falls.shift();
+  falls.push({kind,unit:{...unit},start:game.time});
+}
+
+function drawFalls(time) {
+  for(const fall of game.siege.falls) {
+    const t=clamp((time-fall.start)/.6,0,1);
+    const u=fall.unit;
+    ctx.save();
+    ctx.globalAlpha=1-Math.pow(t,2);
+    if(fall.kind==='enemy') {
+      const frame=t<.18 ? 6 : 7;
+      atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*.35+t*5,u.radius*3.7,t*.12);
+    } else if(fall.kind==='trap') {
+      atlasStamp(trapModel,t<.32?6:7,u.x,u.y,45+t*24);
+    } else if(fall.kind==='tower') {
+      atlasStamp(towerModel,t<.38?6:7,u.x,u.y-11+t*4,58);
+    } else if(t>.48 && emplacementModel.naturalWidth) {
+      atlasStamp(emplacementModel,fall.kind==='cannon' ? 1 : 3,u.x,u.y-6,54);
+    } else {
+      ctx.translate(u.x,u.y+5);
+      ctx.rotate(t*(u.bearing>0?1:-1)*.82);
+      ctx.scale(1,1-.6*t);
+      drawTurret({...u,x:0,y:-5},fall.kind==='cannon',time);
+    }
+    ctx.restore();
+  }
+}
+
+function drawLoot(drop,time) {
+  const x=drop.x,y=drop.y;
+  const size=drop.gear ? 32 : 16;
+  const lift=Math.sin(Math.min(1,drop.age/.35)*Math.PI)*8+2*Math.sin(time*5+x*.01);
+  const id=drop.gear ? gearCell(drop.gear) : drop.reward ? 15 : 14;
+  ellipse(x,y+4,size*.34,3,'#13121ba0');
+  if(drop.gear){
+    ctx.strokeStyle=gearColors[drop.gear.rarity];
+    ctx.beginPath();ctx.ellipse(x,y+3,12,4,0,0,Math.PI*2);ctx.stroke();
+  }
+  atlasStamp(lootModel,Math.max(0,id),x,y-7-lift,size,.065*Math.sin(time*4+x));
+}
+
+function drawHostileShot(b,time) {
+  ctx.save();
+  ctx.translate(b.x,b.y);
+  ctx.rotate(Math.atan2(b.vy,b.vx));
+  // Keep a warm, bright tip on every hostile projectile at its collision point.
+  if (b.skin===1) {
+    ctx.strokeStyle='#f6bd89';ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(-16,0);ctx.lineTo(0,0);ctx.stroke();
+    polygon([[-16,-3],[-10,0],[-16,3],[-13,0]],'#bf685b');
+  } else {
+    const element=b.skin===4 ? 2 : b.skin===3 ? 1 : 0;
+    drawMagicStamp(element,1,-7,0,b.r*5,0);
+    if(b.skin===5) {
+      ctx.strokeStyle='#dc8aff';ctx.lineWidth=1.4;ctx.beginPath();
+      ctx.ellipse(-2,0,7,4,time*5,0,Math.PI*2);ctx.stroke();
+    }
+  }
+  ellipse(0,0,b.r+2,b.r+2,'#ff6a3940');
+  ellipse(0,0,b.r,b.r,'#ff915c');
+  ellipse(0,0,b.r*.55,b.r*.55,'#fff4c7');
+  ctx.restore();
+}
