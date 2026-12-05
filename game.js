@@ -7,6 +7,8 @@ const ctx = canvas.getContext('2d');
 const handElement = byId('hand');
 const cancelButton = byId('cancel');
 const ghosts = byId('ghosts');
+const apprentice = new Image();
+apprentice.src = 'assets/apprentice.webp';
 const W = canvas.width;
 const H = canvas.height;
 const LEFT = W * .1;
@@ -20,10 +22,10 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const random = (min, max) => min + Math.random() * (max - min);
 
 const elements = [
-  { name: '火', glyph: '♨', ink: '#ad301d', light: '#ff8b54' },
-  { name: '水', glyph: '●', ink: '#22608f', light: '#69caff' },
-  { name: '土', glyph: '⬢', ink: '#725024', light: '#edc180' },
-  { name: '風', glyph: '≋', ink: '#216751', light: '#a1f2cf' },
+  { name: '火', ink: '#ad301d', light: '#ff8b54' },
+  { name: '水', ink: '#22608f', light: '#69caff' },
+  { name: '土', ink: '#725024', light: '#edc180' },
+  { name: '風', ink: '#216751', light: '#a1f2cf' },
 ];
 
 // TEST: shape, cost, reach, radius or beam half-width, damage, pulse count.
@@ -38,9 +40,9 @@ const spells = {
   royal:    { name: '同花順', cost: 5, shape: 'area', reach: 500, size: 152, power: 63, pulses: 4 },
 };
 const waves = [
-  { count: 16, delay: 1.05, kind: 'normal' },
-  { count: 21, delay: .86, kind: 'captain' },
-  { count: 24, delay: .74, kind: 'boss' },
+  { count: 8, delay: 2.7, speed: [24, 32], kind: 'normal' },
+  { count: 15, delay: 1.4, speed: [35, 48], kind: 'captain' },
+  { count: 22, delay: .95, speed: [45, 65], kind: 'boss' },
 ];
 const rarities = [
   ['普通', '#cbd3cf'], ['精良', '#92eab2'], ['稀有', '#8dcfff'], ['史詩', '#d8a7ff'], ['傳說', '#ffd28e'],
@@ -305,11 +307,11 @@ function startGame() {
     player: { x: W / 2, y: 574, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 1 },
     gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
-    time: 0, wave: 0, spawned: 0, nextSpawn: .7, intermission: null, defeated: 0,
+    time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0,
     enemies: [], bullets: [], particles: [], casts: [], drops: [],
     xp: 0, level: 1, xpNeeded: 20, nextHandLevel: 2 + Math.floor(Math.random() * 3),
     gold: 0, rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
-    message: '', messageUntil: 0, impact: 0,
+    message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
   selected.clear();
   ghosts.replaceChildren();
@@ -317,7 +319,7 @@ function startGame() {
   byId('hud').hidden = false;
   drawHand();
   soundscape.play('draw');
-  showNotice('第一波 · 裂縫開啟', 2.4);
+  showNotice('練習波 · 裂縫開啟', 2.6);
   refreshHud();
 }
 
@@ -339,7 +341,11 @@ function refreshHud() {
   const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
   const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
   byId('wave').innerHTML = wave + '<small>' + time + '</small>';
-  stat('notice', game.messageUntil > game.time ? game.message : '');
+  const notice = game.messageUntil > game.time ? game.message : '';
+  stat('notice', notice);
+  const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
+  const tip = padActive ? 'L3 選一張牌，按住扳機瞄準，放開施法' : '拖一張牌向敵人，準星變青色就放手';
+  stat('training', training ? tip : '');
   stat('hit', Math.floor(game.hit + 1e-9));
   stat('mult', '×' + multiplier().toFixed(2));
   stat('hp', player.hp);
@@ -361,7 +367,9 @@ function cardNode(card, interactive = false) {
   node.className = 'card';
   node.style.setProperty('--element', element.ink);
   node.dataset.element = card.element;
-  node.innerHTML = '<strong>' + rankName(card.rank) + '</strong><span class="element">' + element.glyph + '</span>';
+  const rank = rankName(card.rank);
+  node.innerHTML = '<span class="card-face" aria-hidden="true"><span class="card-index"><strong>' +
+    rank + '</strong><i class="card-pip"></i></span><i class="card-emblem"></i></span>';
   if (interactive) {
     node.type = 'button';
     node.dataset.card = card.id;
@@ -375,8 +383,9 @@ function renderHand(deal = false) {
   const cards = game.hand.map((card, index) => {
     const node = cardNode(card, true);
     const offset = index - (game.hand.length - 1) / 2;
-    node.style.setProperty('--arc', (Math.abs(offset) * .045) + 'em');
-    node.style.setProperty('--angle', (offset * .65) + 'deg');
+    const position = offset * 2 / (game.hand.length - 1);
+    node.style.setProperty('--arc', (position ** 2 * .7) + 'em');
+    node.style.setProperty('--angle', (position * 12) + 'deg');
     node.style.setProperty('--index', index);
     if (deal) node.classList.add('deal');
     return node;
@@ -513,7 +522,10 @@ function castAt(point) {
   const damageRate = weights.reduce((rate, weight, index) => rate + weight * fatigueDamage[game.fatigue[index]], 0);
   const element = weights.indexOf(Math.max(...weights));
   game.casts.push({ ...aim, element, weights, damageRate, hitRate, pulse: 0, next: game.time, totalHits: 0, start: game.time });
-  game.messageUntil = game.time;
+  if (!game.firstCast) {
+    game.firstCast = true;
+    showNotice('施法成功 · 手牌已刷新', 1.8);
+  } else game.messageUntil = game.time;
   game.player.mana -= spell.cost;
   game.cooldown = .23;
   game.fatigue = game.fatigue.map((layer, index) => clamp(layer + (weights[index] ? 1 : -1), 0, 5));
@@ -537,7 +549,7 @@ function dissociateCards(aim) {
     if (selected.has(card.id)) {
       castSparks(aim.point.x, aim.point.y, card.element, 14);
     } else {
-      const rect = node.getBoundingClientRect();
+      const rect = node.querySelector('.card-face').getBoundingClientRect();
       const ghost = cardNode(card);
       ghost.classList.add('ghost');
       ghost.style.left = ((rect.left - bounds.left) / bounds.width * 100) + '%';
@@ -591,12 +603,15 @@ function spawnEnemy() {
   const last = game.spawned === wave.count - 1;
   const boss = last && wave.kind === 'boss';
   const captain = last && wave.kind === 'captain';
-  const rare = !last && game.spawned === 7;
-  const shooter = boss || captain || rare || game.spawned % 3 === 1;
-  const hp = boss ? 425 : captain ? 185 : rare ? 78 : 20 + game.wave * 9 + (shooter ? 8 : 0);
+  const training = game.wave === 0;
+  const rare = !last && game.spawned === (training ? 6 : 7);
+  const shooter = boss || captain || rare || (training ? game.spawned === 4 : game.spawned % 3 === 1);
+  const normalHp = (training ? 16 : 20 + game.wave * 9) + (shooter ? 8 : 0);
+  const hp = boss ? 425 : captain ? 185 : rare ? (training ? 53 : 78) : normalHp;
+  const x = training && game.spawned < 3 ? W / 2 + [0, -110, 120][game.spawned] : random(LEFT + 40, RIGHT - 40);
   game.enemies.push({
-    x: last && (boss || captain) ? W / 2 : random(LEFT + 40, RIGHT - 40), y: 26,
-    speed: boss ? 34 : random(36, 58) + 5 * game.wave,
+    x: boss || captain ? W / 2 : x, y: 26,
+    speed: boss ? 34 : random(...wave.speed),
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
     hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
     element: game.spawned % 4, phase: random(0, TAU), flash: 0,
@@ -610,10 +625,10 @@ function attack(enemy) {
   const angle = Math.atan2(game.player.y - enemy.y, game.player.x - enemy.x);
   const angles = enemy.boss ? [-.20, -.10, 0, .10, .20] : enemy.captain || enemy.rare ? [-.13, 0, .13] : [0];
   for (const offset of angles) {
-    const speed = enemy.boss ? 230 : 210;
+    const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
     game.bullets.push({
       x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
-      r: enemy.boss ? 5 : 4, damage: enemy.boss ? 16 : 11,
+      r: enemy.boss ? 5 : 4, damage: enemy.boss ? 16 : game.wave === 0 ? 7 : 11,
     });
   }
 }
@@ -700,11 +715,11 @@ function update(dt) {
       enemy.shot -= dt;
       if (enemy.shot <= 0) {
         attack(enemy);
-        enemy.shot = enemy.boss ? .95 : random(1.3, 2.1);
+        enemy.shot = enemy.boss ? .95 : game.wave === 0 ? random(2.5, 3.3) : random(1.3, 2.1);
       }
     }
     if (enemy.y >= WALL_TOP - 9) {
-      game.gate = Math.max(0, game.gate - (enemy.boss ? 40 : enemy.captain ? 18 : 5));
+      game.gate = Math.max(0, game.gate - (enemy.boss ? 40 : enemy.captain ? 18 : game.wave === 0 ? 3 : 5));
       enemy.hp = 0;
       game.impact = .27;
       addSparks(enemy.x, enemy.y, '#ffa66d', 17);
@@ -828,6 +843,7 @@ const startButton = byId('start');
 const restartButton = byId('restart');
 
 function showPanel(title, subtitle, controls, note) {
+  byId('apprentice-portrait').hidden = true;
   stat('heading', title);
   stat('subheading', subtitle);
   byId('instructions').hidden = !controls;
@@ -977,18 +993,16 @@ function drawMage(player, time) {
   ctx.scale(player.facing, 1);
   ellipse(0, 12, 17, 6, '#090a13a0');
   const sway = Math.sin(time * 8) * 1.5;
-  polygon([[-8, -9], [8, -9], [13 + sway, 12], [0, 16], [-13 + sway, 12]], '#63479b', '#b7a0e7');
-  polygon([[-2, -8], [5, -7], [8, 14], [2, 15]], '#a184c6');
-  ellipse(0, -9, 7, 7, '#e6b296');
-  polygon([[-13, -12], [12, -12], [4, -17], [0, -27], [-6, -16]], '#574082', '#d1b8f5');
-  ctx.strokeStyle = '#d4a876';
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(13, 15);
-  ctx.lineTo(18, -14);
-  ctx.stroke();
-  ellipse(18, -17, 5, 5, '#edc8ff63');
-  ellipse(18, -17, 2.8, 2.8, '#ffedaf');
+  if (apprentice.complete && apprentice.naturalWidth) {
+    const height = 64;
+    const width = height * apprentice.naturalWidth / apprentice.naturalHeight;
+    ctx.drawImage(apprentice, -width / 2, 16 - height + sway, width, height);
+  } else {
+    polygon([[-8, -9], [8, -9], [13, 12], [0, 16], [-13, 12]], '#2a5c68', '#b0dfdb');
+    ellipse(0, -9, 7, 7, '#e6b296');
+    polygon([[-7, -11], [-9, -20], [-2, -16], [1, -24], [5, -17], [9, -19], [6, -11]], '#743e2e');
+    polygon([[6, -4], [-12, -6], [-20, 1 + sway], [-13, 4 + sway]], '#cb5137');
+  }
   ctx.restore();
   ctx.globalAlpha = 1;
 }
@@ -1063,15 +1077,13 @@ function drawAim() {
   ctx.fillStyle = legal ? '#5cf3be26' : '#ff66662c';
   ctx.fill();
   ctx.stroke();
-  if (padAim) {
-    ctx.beginPath();
-    ctx.arc(point.x, point.y, 8, 0, TAU);
-    ctx.moveTo(point.x - 13, point.y);
-    ctx.lineTo(point.x + 13, point.y);
-    ctx.moveTo(point.x, point.y - 13);
-    ctx.lineTo(point.x, point.y + 13);
-    ctx.stroke();
-  }
+  ctx.beginPath();
+  ctx.arc(point.x, point.y, 8, 0, TAU);
+  ctx.moveTo(point.x - 13, point.y);
+  ctx.lineTo(point.x + 13, point.y);
+  ctx.moveTo(point.x, point.y - 13);
+  ctx.lineTo(point.x, point.y + 13);
+  ctx.stroke();
   ctx.restore();
 }
 

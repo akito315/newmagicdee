@@ -32,7 +32,7 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 #combo strong { font-size: 1.75em; }
 #combo span { font-size: .64em; margin-left: .32em; }
 #combo b { display: block; color: var(--gold); }
-#notice { position: absolute; left: 50%; top: 12%; width: 45%; transform: translateX(-50%); text-align: center; font-weight: 650; color: var(--gold); }
+#notice, #training { position: absolute; left: 50%; top: 12%; width: 45%; transform: translateX(-50%); text-align: center; font-weight: 650; color: var(--gold); }
 #skills { position: absolute; top: 22%; right: 2.5%; display: grid; gap: .55em; }
 #skills button { width: 2.55em; height: 2.55em; background: #141b2940; color: #d1c8b990; border-color: #c8bd9c55; cursor: default; }
 #loot { position: absolute; bottom: 2.1%; left: 1.5%; display: flex; gap: .36em; align-items: center; }
@@ -54,16 +54,91 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 #cancel { font-size: 1.08em; border-color: #bbaa8d50; background: #2523316e; padding: 0 .46em; border-radius: .3em; }
 #stage.dragging #cancel { padding: .28em .85em; border-color: #ffe1a3; box-shadow: 0 0 10px #ffcb65a0; }
 #stage.dragging #cancel.over { background: #9b263bcf; border-color: #ff737b; }
-#hand { display: flex; gap: .17em; align-items: flex-end; padding: .45em .34em .36em; min-height: 4.2em; background: #0e12244d; border-radius: .55em; pointer-events: auto; }
-.card { flex: 1; min-width: 0; height: 3.32em; position: relative; display: grid; align-content: center; justify-items: center; padding: 0; line-height: 1.02; border-radius: .26em; border: 1px solid #a79b83; background: linear-gradient(160deg,#fff3d2,#d8c5a6); color: #252027; box-shadow: 0 3px 5px #0c0d14ad; transform: translateY(var(--arc,0)) rotate(var(--angle,0)); }
-.card strong { font-family: Georgia, serif; font-size: 1.18em; }
-.card .element { color: var(--element); font-size: 1.23em; line-height: 1; }
-.card.selected { border-color: #fff1b5; background: #fff0bd; transform: translateY(calc(var(--arc,0) - .41em)) rotate(var(--angle,0)); box-shadow: 0 0 10px #f8c56dcc; }
+#hand {
+  --face: clamp(46px, 5.5cqw, 78px);
+  display: flex;
+  align-items: flex-start;
+  height: calc(var(--face) * 1.17);
+  padding: .15em calc(var(--face) * .55) 0 .44em;
+  border-radius: .6em;
+  background: radial-gradient(ellipse at bottom, #191e2b80, transparent 75%);
+  pointer-events: auto;
+  isolation: isolate;
+}
+.card {
+  flex: 1 1 0;
+  min-width: 0;
+  height: calc(var(--face) * 1.28);
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: .36em;
+  line-height: 1;
+  transform: translateY(var(--arc, 0));
+  transition: transform .14s ease-out;
+}
+.card[data-element="0"] { --emblem: url("assets/fire.webp"); }
+.card[data-element="1"] { --emblem: url("assets/water.webp"); }
+.card[data-element="2"] { --emblem: url("assets/earth.webp"); }
+.card[data-element="3"] { --emblem: url("assets/wind.webp"); }
+.card-face {
+  display: block;
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--face);
+  overflow: hidden;
+  transform: rotate(var(--angle, 0deg));
+  transform-origin: 14% 16%;
+  color: var(--element);
+  border: 1px solid #896744;
+  border-radius: .39em;
+  box-shadow: -.14em .22em .5em #000b, inset 0 0 .55em #a57137a0;
+  background:
+    radial-gradient(ellipse at 52% 53%, #fff5dccc 12%, transparent 57%),
+    repeating-linear-gradient(110deg, #fff9e30e 0 1px, #5e3a2510 1px 2px, transparent 2px 4px),
+    linear-gradient(142deg, #fff1d0 1%, #f5deb4 52%, #bc9463);
+  pointer-events: none;
+}
+.card-face::before, .card-face::after {
+  content: "";
+  position: absolute;
+  border: 1px solid #8d683d75;
+  border-radius: .25em;
+  inset: .19em;
+}
+.card-face::after {
+  inset: 27% 18% 14%;
+  border-radius: 48% 48% 43% 43%;
+  border-color: color-mix(in srgb, var(--element) 27%, transparent);
+  background: radial-gradient(ellipse, transparent 51%, #b88a4330 52% 55%, transparent 57%);
+}
+.card-index {
+  display: grid;
+  gap: .05em;
+  justify-items: center;
+  position: absolute;
+  left: .22em;
+  top: .24em;
+  z-index: 1;
+  min-width: 1.04em;
+  font-size: clamp(11px, 1.23cqw, 17px);
+  text-shadow: 0 1px #fff5db91;
+}
+.card-index strong { font: 700 1.12em/.96 Georgia, serif; }
+.card-pip, .card-emblem { display: block; background: var(--emblem) center / contain no-repeat; }
+.card-pip { width: .82em; height: .82em; }
+.card-emblem { position: absolute; inset: 31% 22% 20%; filter: drop-shadow(0 1px 0 #fff4d2a0); }
+.card.selected, .card:focus-visible, .using-gamepad .pad-cursor { transform: translateY(calc(var(--arc, 0em) - .69em)); }
+.card.selected .card-face { border-color: #ffd66d; box-shadow: -.14em .22em .5em #000b, 0 0 .65em #ffca6da0, inset 0 0 .5em #f4a93ba0; }
+.card:hover:not(.selected) .card-face { filter: brightness(1.08); }
+#hand .card:last-child { flex-grow: 1.65; }
 .card.deal { animation: deal .34s ease-out both; animation-delay: calc(var(--index) * 13ms); }
 @keyframes deal { from { opacity: 0; translate: 0 .7em; filter: brightness(2.2); } to { opacity: 1; translate: 0 0; filter: brightness(1); } }
 #ghosts { pointer-events: none; z-index: 2; font-size: 1.2cqw; }
 .drag-cards { position: absolute; display: flex; gap: .13em; }
-.drag-cards .card, .ghost.card { width: 2em; height: 2.8em; flex: none; opacity: .88; }
+.drag-cards .card, .ghost.card { --face: clamp(23px, 3.5cqw, 44px); width: var(--face); height: calc(var(--face) * 1.28); flex: none; opacity: .88; }
+.drag-cards .card-index, .ghost.card .card-index { font-size: clamp(8px, .85cqw, 12px); }
 .ghost.card { position: absolute; animation: dissipate .48s ease-out both; }
 @keyframes dissipate { to { translate: 0 -1.7em; opacity: 0; filter: blur(3px) grayscale(1); } }
 #overlay { display: grid; place-items: center; z-index: 3; background: radial-gradient(ellipse at center,#10122475,#060812ee); font-size: 1.32cqw; }
@@ -83,7 +158,6 @@ kbd { color: var(--gold); min-width: 5em; font: inherit; }
 #actions.choices strong, #actions.choices small { display: block; }
 #actions.choices small { color: var(--rarity); margin: .35em 0; }
 @media (prefers-reduced-motion: reduce) { .card.deal, .ghost.card { animation-duration: .1s; animation-delay: 0s; } }
-.card[data-element="1"] .element { font-size: 0; display: block; width: .85cqw; height: .85cqw; margin-top: .25cqw; border-radius: 64% 50% 60% 0; background: var(--element); transform: rotate(45deg); }
 
 #joystick {
   display: none;
@@ -110,8 +184,7 @@ kbd { color: var(--gold); min-width: 5em; font: inherit; }
 .touch-device #joystick { display: block; }
 .touch-device #hud { font-size: max(12px, 1.25cqw); }
 .touch-device #cards { width: 49%; }
-.touch-device #hand { min-height: 48px; padding-inline: .2em; }
-.touch-device .card { height: max(40px, 3.32em); }
+.touch-device #hand { --face: clamp(38px, 7.8cqw, 62px); }
 .touch-device #cancel { min-width: 33px; min-height: 30px; }
 .touch-device .top-controls button { width: max(34px, 2em); height: max(34px, 2em); }
 .touch-device #wave { font-size: max(10px, 1.1cqw); }
@@ -124,7 +197,7 @@ kbd { color: var(--gold); min-width: 5em; font: inherit; }
 .touch-help, .pad-help { display: none; }
 .touch-device .keyboard-help, .using-gamepad .keyboard-help, .using-gamepad .touch-help { display: none; }
 .touch-device:not(.using-gamepad) .touch-help, .using-gamepad .pad-help { display: grid; }
-.using-gamepad .pad-cursor, .using-gamepad #actions button:focus { outline: 2px solid #a2eeff; outline-offset: 2px; }
+.using-gamepad .pad-cursor .card-face, .using-gamepad #actions button:focus { outline: 2px solid #a2eeff; outline-offset: 2px; }
 #rotate-screen {
   position: fixed;
   inset: 0;
@@ -157,3 +230,29 @@ kbd { color: var(--gold); min-width: 5em; font: inherit; }
     calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)
   );
 }
+
+#training:not(:empty) {
+  top: 15%;
+  width: max-content;
+  max-width: 70%;
+  padding: .38em .8em;
+  color: #e3f9f7;
+  background: #0e182ada;
+  border: 1px solid #7fa7b557;
+  border-radius: .45em;
+  font-size: .74em;
+}
+.panel { position: relative; }
+#apprentice-portrait {
+  position: absolute;
+  right: -6.1em;
+  bottom: -.6em;
+  width: 9.6em;
+  height: 13.5em;
+  object-fit: contain;
+  object-position: bottom;
+  filter: drop-shadow(0 1.1em 1.2em #030610c0);
+  pointer-events: none;
+}
+.touch-device #apprentice-portrait { width: 7em; height: 9em; right: -4.4em; }
+.touch-device #selection { margin-inline-start: 2.6em; }

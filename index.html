@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.1b</title>
-  <link rel="stylesheet" href="game.css?v=0.1b">
+  <title>鋤DEE魔法守城 · 0.1c</title>
+  <link rel="stylesheet" href="game.css?v=0.1c">
   <script defer src="audio.js"></script>
-  <script defer src="game.js?v=0.1b"></script>
+  <script defer src="game.js?v=0.1c"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -20,6 +20,7 @@
     <div id="wave" aria-live="off"></div>
     <aside id="combo"><strong id="hit">0</strong><span>HIT</span><b id="mult">×1.00</b></aside>
     <div id="notice" role="status"></div>
+    <div id="training"></div>
     <div id="skills" aria-label="主動技能欄">
       <button type="button" disabled aria-label="主動技能欄一，原型尚未解鎖">✧</button>
       <button type="button" disabled aria-label="主動技能欄二，原型尚未解鎖">✧</button>
@@ -39,9 +40,10 @@
   </div>
   <section id="overlay" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.1b</div>
+      <div class="eyebrow" id="version">原型 · 0.1c</div>
+      <img id="apprentice-portrait" src="assets/apprentice.webp" alt="" width="92" height="110">
       <h1 id="heading">鋤DEE魔法守城</h1>
-      <p id="subheading">用元素牌組成魔法，守住城門。</p>
+      <p id="subheading">菜鳥法師第一次守城。用元素牌迎戰裂縫來敵。</p>
       <div id="instructions">
         <div class="controls keyboard-help">
           <div><kbd>W A S D</kbd><span>城牆走位</span></div>
