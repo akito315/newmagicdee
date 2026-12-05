@@ -9,12 +9,18 @@ const cancelButton = byId('cancel');
 const ghosts = byId('ghosts');
 const apprentice = new Image();
 apprentice.src = 'assets/apprentice-eight.webp';
+const specialistSprites = ['puppeteer', 'trap-mage', 'artificer'].map(name => {
+  const sprite = new Image();
+  sprite.src = 'assets/' + name + '-walk.webp';
+  return sprite;
+});
 const W = canvas.width;
 const H = canvas.height;
 const LEFT = W * .1;
 const RIGHT = W * .9;
 const WALL_TOP = 493;
 const WALL_BOTTOM = 605;
+const walkableWall = {left: LEFT + 24, right: RIGHT - 24, top: WALL_TOP + 18, bottom: WALL_BOTTOM - 14};
 const CAST_LIMIT = 685;
 const TAU = Math.PI * 2;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
@@ -245,8 +251,9 @@ function pollGamepad(dt) {
   if (pressed(2)) beginClone();
   if (game.siege.placing) {
     const cursor = game.siege.cursor;
-    cursor.x=clamp(cursor.x+right.x*500*dt,LEFT,RIGHT);
-    cursor.y=clamp(cursor.y+right.y*500*dt,24,WALL_BOTTOM);
+    const bounds = game.siege.role === 1 ? walkableWall : {left: LEFT, right: RIGHT, top: 24, bottom: WALL_BOTTOM};
+    cursor.x = clamp(cursor.x + right.x*500*dt, bounds.left, bounds.right);
+    cursor.y = clamp(cursor.y + right.y*500*dt, bounds.top, bounds.bottom);
     if (pressed(7)) summon(cursor);
     if (pressed(0)) game.siege.placing=false;
     return;
@@ -334,7 +341,7 @@ function drawHand(delay = 0) {
 
 function startGame(role = 0) {
   game = {
-    player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0 },
+    player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
     siege: freshSiege(role), gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
     time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0,
@@ -376,8 +383,14 @@ function refreshHud() {
   const s = game.siege;
   byId('clone').textContent = s.placing ? '指定' : s.cloneReady > game.time ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
   byId('clone').classList.toggle('armed',s.placing);
-  byId('weapon-slot').textContent = s.weapon?.icon || '杖';
-  byId('weapon-slot').title = s.weapon?.effect || '無屬性單體普攻';
+  for (const [slot,label] of Object.entries(slotLabels)) {
+    const item = s[slot], el = byId(slot+'-slot');
+    el.textContent = item?.icon || {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
+    el.title = item ? label+' · '+item.rarity+' '+item.name+' · '+item.effect : label+'欄 · 空';
+    el.style.color = item ? gearColors[item.rarity] : '';
+    el.setAttribute('aria-label',el.title);
+  }
+  stat('loot-toast',s.lootUntil > game.time ? s.lootName : '');
   stat('field-state', s.fields.map(f => fieldStyles[f.kind][0] + ' ' + Math.ceil(f.end-game.time) + 's').join('　'));
   const elapsed = Math.floor(game.time);
   const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
@@ -592,9 +605,9 @@ stage.addEventListener('contextmenu', event => {
 
 function aiming(spell, point) {
   const origin = { x: game.player.x, y: game.player.y };
-  const reach = Math.min(CAST_LIMIT, spell.reach + game.rangeBonus);
+  const reach = Math.min(CAST_LIMIT, spell.reach + game.rangeBonus + (game.siege.charm?.reach || 0));
   return {
-    origin, point, reach, size: spell.size * (1 + game.areaBonus + (game.siege.weapon === weapons[2] ? .15 : 0)), spell,
+    origin, point, reach, size: spell.size * (1 + game.areaBonus + (game.siege.charm?.area || 0) + (game.siege.weapon?.name === weapons[2].name ? .15 : 0)), spell,
     angle: Math.atan2(point.y - origin.y, point.x - origin.x),
     legal: point.x >= LEFT && point.x <= RIGHT && point.y >= 24 && point.y <= WALL_BOTTOM && distance(point, origin) <= reach,
   };
@@ -720,7 +733,7 @@ function attack(enemy) {
 function defeat(enemy) {
   game.defeated++;
   game.drops.push({
-    x: enemy.x, y: enemy.y, age: 0, weapon:game.defeated === 3 || enemy.rare || enemy.captain || enemy.boss, xp: enemy.boss ? 75 : enemy.captain ? 55 : enemy.rare ? 45 : 24,
+    x: enemy.x, y: enemy.y, age: 0, gear:rollEquipment(enemy,game.defeated), xp: enemy.boss ? 75 : enemy.captain ? 55 : enemy.rare ? 45 : 24,
     gold: enemy.boss ? 28 : enemy.captain ? 17 : enemy.rare ? 9 : 2,
     reward: enemy.boss ? 'boss' : enemy.captain ? 'captain' : enemy.rare ? 'rare' : null,
   });
@@ -728,11 +741,7 @@ function defeat(enemy) {
 }
 
 function collect(drop) {
-  if (drop.weapon) {
-    const s = game.siege;
-    const chance = {rare:.0005, captain:.0001, boss:.001}[drop.reward] || 0;
-    s.weaponQueue.push(Math.random()<chance ? legendaryWeapon : weapons[s.weaponIndex++ % weapons.length]);
-  }
+  if (drop.gear) game.siege.gearQueue.push(drop.gear);
   game.gold += drop.gold;
   game.xp += drop.xp;
   while (game.xp >= game.xpNeeded) {
@@ -755,8 +764,8 @@ function collect(drop) {
 function damagePlayer(amount) {
   const player = game.player;
   if (player.invulnerable > 0) return;
-  player.hp = Math.max(0, player.hp - amount);
-  player.invulnerable = .65;
+  player.hp = Math.max(0, player.hp - Math.max(1, amount - (game.siege.armor?.guard || 0)));
+  player.invulnerable = .65 + (game.siege.armor?.grace || 0);
   if (game.hurtPenalty <= 0) {
     game.hit *= .9;
     game.hurtPenalty = 2;
@@ -772,8 +781,14 @@ function movePlayer(dt) {
   const x = keyboardX + touchMove.x + padMove.x;
   const y = keyboardY + touchMove.y + padMove.y;
   const length = Math.max(Math.hypot(x, y), 1);
-  player.x = clamp(player.x + x / length * player.speed * dt, LEFT + 24, RIGHT - 24);
-  player.y = clamp(player.y + y / length * player.speed * dt, WALL_TOP + 18, WALL_BOTTOM - 14);
+  const speed = player.speed * (1 + (game.siege.armor?.stride || 0));
+  const previousX = player.x;
+  const previousY = player.y;
+  player.x = clamp(player.x + x / length * speed * dt, walkableWall.left, walkableWall.right);
+  player.y = clamp(player.y + y / length * speed * dt, walkableWall.top, walkableWall.bottom);
+  const travelled = Math.hypot(player.x - previousX, player.y - previousY);
+  player.moving = travelled > 0;
+  if (player.moving) player.walkPhase = (player.walkPhase + travelled / 42) % 1;
   const aim = padAim || (pointer?.cancel || pointer?.tray ? null : pointer?.point);
   if (aim) faceDirection(player, aim.x - player.x, aim.y - player.y);
   else faceDirection(player, x, y);
@@ -792,7 +807,7 @@ function update(dt) {
   game.cooldown -= dt;
   movePlayer(dt);
   if (player.mana < player.maxMana) {
-    game.manaTimer += dt;
+    game.manaTimer += dt * (1 + (game.siege.charm?.regen || 0));
     if (game.manaTimer >= .92) {
       player.mana++;
       game.manaTimer -= .92;
@@ -835,7 +850,12 @@ function update(dt) {
       if(enemy.siegeTime===null) enemy.siegeTime=game.time+1.6;
       if(game.time>=enemy.siegeTime) {
         const damage=enemy.boss?7:enemy.captain?4:game.wave===0?1:2;
-        if(s.fence>0) s.fence=Math.max(0,s.fence-damage);
+        if(s.fence>0) {
+          s.fence=Math.max(0,s.fence-damage);
+          s.fenceHitAt=game.time;
+          s.fenceHitX=enemy.x;
+          if (!s.fence) s.fenceFellAt=game.time;
+        }
         else game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
         enemy.siegeTime=game.time+2.7;
         addSparks(enemy.x,enemy.y+10,'#ffba6d',8);
@@ -883,7 +903,7 @@ function update(dt) {
   }
   game.particles = game.particles.filter(particle => particle.life > 0);
   if (!player.hp || !game.gate) return finish(false);
-  if (game.siege.weaponQueue.length) { weaponLoot(); if(mode!=='playing') return; }
+  if (game.siege.gearQueue.length) { equipLoot(); if(mode!=='playing') return; }
   if (game.rewards.length) return displayReward();
   if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length) {
     if (game.intermission === null) {
@@ -955,7 +975,7 @@ function displayReward() {
       option.apply(potency);
       if (game.rewards.length) displayReward();
       else {
-        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+'，點戰場部署' : '已獲得 · ' + option.name);
+        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '，點牆頂部署' : '，點戰場部署') : '已獲得 · ' + option.name);
         setMode('playing');
       }
     };
@@ -1118,44 +1138,13 @@ function drawRift(time) {
   ctx.globalAlpha = 1;
 }
 
-// Draw the deployed specialist with a directional silhouette and signature tool.
-function drawSpecialist(role, facing, time) {
-  const angle = facing * Math.PI / 4;
-  const side = Math.sin(angle);
-  const front = -Math.cos(angle);
-  const palettes = [null, ['#31495d','#91ddd5','#c4dde3'], ['#492d58','#e2a0ee','#493047'],
-    ['#664734','#ffcc74','#846044']];
-  const [coat, trim, hair] = palettes[role];
-  const toolX = 16 * (side < 0 ? -1 : 1);
-  ctx.translate(0, Math.sin(time * 6) * .8);
-  ellipse(-5, 9, 4, 5, '#28232c');
-  ellipse(5, 9, 4, 5, '#28232c');
-  polygon([[-8,-16],[7,-16],[14,7],[5,11],[-13,8]],coat,trim);
-  ellipse(0,-19,9,10,hair);
-  if (front >= 0) {
-    ellipse(side*3,-17,6,6,'#e5b797');
-    ellipse(side*3+2,-18,1,1.2,'#423343');
-  }
-  if (role === 1) {
-    ellipse(-6,-16,4,12,hair);
-    ctx.strokeStyle=trim;
-    ctx.beginPath();
-    for (const offset of [-4,4]) {
-      ctx.moveTo(toolX+offset,-14);
-      ctx.lineTo(toolX+offset*1.6,-1+Math.sin(time*4+offset)*2);
-    }
-    ctx.stroke();
-    ctx.fillStyle='#c6a16c';
-    ctx.fillRect(toolX-6,-16,12,3);
-  } else if (role === 2) {
-    polygon([[-13,-20],[-4,-37],[11,-24],[14,-19]],coat,trim);
-    polygon([[toolX,-19],[toolX+5,-11],[toolX,-3],[toolX-5,-11]],coat,trim);
-  } else {
-    ctx.fillStyle=trim;
-    ctx.fillRect(-8,-23,16,3);
-    ellipse(toolX,-8,7,8,'#8c7148');
-    ellipse(toolX,-9,4,5,'#79ded6');
-  }
+function drawSpecialist(sprite, player, time) {
+  const cell = sprite.naturalWidth / 8;
+  const frame = player.moving ? Math.floor(player.walkPhase * 2) : 0;
+  const lift = player.moving ? Math.abs(Math.sin(player.walkPhase * TAU)) * 1.6 : 0;
+  const breath = player.moving ? 0 : .6 * Math.sin(time * 3);
+  ctx.drawImage(sprite, player.facing * cell, frame * cell, cell, cell,
+    -35, -56 - lift - breath, 70, 70 + breath);
 }
 
 function drawMage(player, time) {
@@ -1164,8 +1153,9 @@ function drawMage(player, time) {
   ctx.translate(player.x, player.y);
   ellipse(0, 12, 17, 6, '#090a13a0');
   const sway = Math.sin(time * 8) * 1.5;
-  if (game.siege.role) {
-    drawSpecialist(game.siege.role, player.facing, time);
+  const specialist = specialistSprites[game.siege.role - 1];
+  if (specialist?.naturalWidth) {
+    drawSpecialist(specialist, player, time);
   } else if (apprentice.complete && apprentice.naturalWidth) {
     const cell = apprentice.naturalWidth / 4;
     const sx = (player.facing % 4) * cell;
@@ -1273,6 +1263,17 @@ function render(time) {
   drawSiege(time);
   drawAim();
   for (const drop of game.drops) {
+    if (drop.gear) {
+      const color = gearColors[drop.gear.rarity];
+      ellipse(drop.x,drop.y,12,12,'#201b2b');
+      ctx.save();
+      ctx.strokeStyle=color;
+      ctx.strokeRect(drop.x-10,drop.y-10,20,20);
+      ctx.fillStyle=color; ctx.font='bold 14px sans-serif'; ctx.textAlign='center';
+      ctx.fillText(drop.gear.icon,drop.x,drop.y+5);
+      ctx.restore();
+      continue;
+    }
     const color = drop.reward ? '#ffa8ff' : '#ffde80';
     ellipse(drop.x, drop.y, 7, 7, color + '29');
     polygon([[drop.x, drop.y - 5], [drop.x + 4, drop.y], [drop.x, drop.y + 5], [drop.x - 4, drop.y]], color);
@@ -1310,6 +1311,15 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
+for (const [slot,label] of Object.entries(slotLabels)) {
+  byId(slot+'-slot').onclick = () => {
+    if (mode !== 'playing') return;
+    const item = game.siege[slot];
+    setMode('paused');
+    showPanel(item?.name || label+'欄',item?.effect || '拾取後自動裝備',false,item ? item.rarity+' · '+label : label);
+    showActions('繼續守城');
+  };
+}
 byId('clone').onclick = beginClone;
 stage.addEventListener('pointermove', event=>{
   if(game?.siege.placing && mode==='playing') game.siege.cursor=pointFromEvent(event);

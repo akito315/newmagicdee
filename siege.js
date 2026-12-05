@@ -2,9 +2,9 @@
 
 const roster = [
   ['主角', '元素法師', '自行走位的幻影分身，跟隨出牌同步施法。'],
-  ['女主角', '傀儡召喚師', '指定據點部署傀儡，以對應元素牌強化傀儡。'],
+  ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，以對應元素牌強化。'],
   ['宿敵', '陷阱法師', '佈陣拘束敵群，近牆觸發可打斷攻城。'],
-  ['跟班', '魔導器工匠', '建造元素炮台，魔法在敵群之間彈跳衰減。'],
+  ['跟班', '魔導器工匠', '建造元素箭塔，魔箭在敵群之間彈跳衰減。'],
 ];
 
 function chooseCharacter() {
@@ -31,10 +31,41 @@ const weapons = [
 ];
 
 const legendaryWeapon = {name:'AK-47', rarity:'傳說', icon:'銃', effect:'連續三發無屬性攻擊 · 選牌時仍會射擊', element:null, burst:true};
+const slotLabels = {weapon:'武器', armor:'防具', charm:'飾品'};
+const gearColors = {普通:'#e9dfce', 精良:'#8aebae', 稀有:'#82c8ff', 史詩:'#dfacff', 傳說:'#ffd16b'};
+const gearCatalog = [
+  ...weapons.map(item => ({...item, slot:'weapon'})),
+  {slot:'weapon',name:'見習短杖',rarity:'普通',icon:'杖',element:null,damage:5,effect:'每次自動發射一枚無屬性魔彈，基礎傷害 5'},
+  {slot:'weapon',name:'霜晶權杖',rarity:'史詩',icon:'霜',element:1,damage:9,effect:'水彈基礎傷害 9，命中定身 0.6 秒'},
+  {slot:'armor',name:'守衛皮甲',rarity:'普通',icon:'甲',guard:1,effect:'每次受擊減少 1 點傷害'},
+  {slot:'armor',name:'遊俠輕靴',rarity:'精良',icon:'靴',stride:.16,effect:'牆頂移動速度 +16%'},
+  {slot:'armor',name:'守夜鎖甲',rarity:'稀有',icon:'鎧',guard:3,effect:'每次受擊減少 3 點傷害'},
+  {slot:'armor',name:'幻影斗篷',rarity:'史詩',icon:'影',guard:2,grace:.45,effect:'受擊傷害 −2，受擊後無敵延長 0.45 秒'},
+  {slot:'charm',name:'銅星指環',rarity:'普通',icon:'環',reach:24,effect:'手牌施法射程 +24，受最大射程限制'},
+  {slot:'charm',name:'潮汐吊墜',rarity:'精良',icon:'潮',regen:.20,effect:'MP 自然回復速度 +20%'},
+  {slot:'charm',name:'擴散稜鏡',rarity:'稀有',icon:'晶',area:.22,effect:'手牌法術作用範圍 +22%'},
+  {slot:'charm',name:'星潮之印',rarity:'史詩',icon:'印',regen:.30,area:.12,effect:'MP 回復速度 +30%，法術作用範圍 +12%'},
+];
+legendaryWeapon.slot = 'weapon';
+
+function rollEquipment(enemy, defeats) {
+  const starterSlot = {1:'weapon',3:'armor',6:'charm'}[defeats];
+  const elite = enemy.rare || enemy.captain || enemy.boss;
+  if (!starterSlot && !elite && Math.random() >= .08) return null;
+  const legendaryChance = enemy.boss ? .001 : enemy.captain ? .0001 : enemy.rare ? .0005 : 0;
+  if (Math.random() < legendaryChance) return legendaryWeapon;
+  const slot = starterSlot || Object.keys(slotLabels)[Math.floor(Math.random()*3)];
+  const rank = Math.random();
+  const rarity = rank < (elite ? .22 : .04) ? '史詩' : rank < (elite ? .68 : .20) ? '稀有'
+    : rank < .86 ? '精良' : '普通';
+  const pool = gearCatalog.filter(item => item.slot === slot && item.rarity === rarity);
+  return pool[Math.floor(Math.random()*pool.length)];
+}
+
 function freshSiege(role) {
   return { role, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, placing:false, cursor:null, shots:[], fields:[],
     nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, wallArmor:0, weapon:null,
-    nextWeapon:0, weaponQueue:[], weaponIndex:0 };
+    nextWeapon:0, gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
 }
 
 function nearest(origin, candidates, maxDistance = Infinity) {
@@ -60,14 +91,16 @@ function beginClone() {
   const s = game.siege;
   if (s.cloneReady > game.time || s.clones.length >= 1 + s.tier) return reject(kitNames[s.role]+'尚未就緒');
   s.placing = !s.placing;
-  s.cursor = {x:game.player.x, y:game.player.y - 90};
-  showNotice(s.placing ? '指定'+kitNames[s.role]+'位置 · 手柄用右搖桿及扳機' : '已取消部署');
+  s.cursor = {x:game.player.x, y:s.role === 1 ? game.player.y : game.player.y - 90};
+  showNotice(s.placing ? '指定'+kitNames[s.role]+(s.role === 1 ? '的牆頂位置' : '位置')+' · 手柄用右搖桿及扳機' : '已取消部署');
 }
 
 function summon(point) {
   const s = game.siege;
   if (!s.placing || mode !== 'playing') return;
   if (point.x < LEFT || point.x > RIGHT || point.y < 24 || point.y > WALL_BOTTOM) return reject('請指定戰場位置');
+  if (s.role === 1 && (point.x < walkableWall.left || point.x > walkableWall.right ||
+      point.y < walkableWall.top || point.y > walkableWall.bottom)) return reject('請點城牆頂部署傀儡');
   if (s.role) deployReserve(point);
   else s.clones.push({...point, hp:56 + 16*s.tier, end:game.time+11+s.tier, facing:0, shot:game.time+.4});
   s.cloneReady = game.time + 3;
@@ -110,7 +143,8 @@ const autoRange = 280;
 
 function weaponFire(weapon, origin, enemy) {
   const power = game.power * multiplier();
-  bolt(origin, enemy, (weapon.element === null ? 10 : 6)*power, weapon.element ?? 2, weapon.element);
+  bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element);
+  if (weapon.element === 1) enemy.rootUntil = Math.max(enemy.rootUntil || 0,game.time+.6);
   if (weapon.burst) {
     for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies,autoRange); if(next) bolt(origin,next,4*power,7); }
   } else if (weapon.element === 3) {
@@ -193,23 +227,33 @@ function tickSiege(dt) {
     const e = nearest(t,game.enemies,t.kind==='cannon'?260:320);
     if(!e || time<t.next) continue;
     const cannon=t.kind==='cannon';
-    bolt(t,e,cannon?10:6,cannon?0:7);
+    const origin = cannon ? aimTurret(t,e) : t;
+    bolt(origin,e,cannon?10:6,cannon?0:7);
     if(cannon) for(const other of game.enemies) if(other!==e && distance(e,other)<45) strike(other,4,'#ffbc80');
     t.next=time+(cannon?4.4:2.6);
   }
 }
 
-function weaponLoot() {
-  const s=game.siege, next=s.weaponQueue.shift();
-  if (!s.weapon) { s.weapon=next; showNotice('取得武器 · '+next.name); return; }
+function equipLoot() {
+  const s = game.siege;
+  const next = s.gearQueue.shift();
+  const current = s[next.slot];
+  function equip(item) {
+    s[item.slot] = item;
+    s.lootName = '已裝備 · ' + item.rarity + ' ' + item.name;
+    s.lootUntil = game.time + 5;
+    refreshHud();
+  }
+  if (!current) { equip(next); return; }
   setMode('equipment');
-  showPanel('比較武器','保留其中一件，另一件分解為 8 金幣。',false,'武器附加攻擊與開局普攻並行');
-  const actions=byId('actions');
-  actions.className='choices';
-  actions.replaceChildren(...[s.weapon,next].map((w,i)=>{
-    const button=document.createElement('button');
-    button.innerHTML='<strong>'+w.name+'</strong><small>'+(i?'新取得':'已裝備')+' · '+w.rarity+'</small><span>'+w.effect+'</span>';
-    button.onclick=()=>{s.weapon=w; game.gold+=8; setMode('playing');};
+  showPanel('比較'+slotLabels[next.slot], '選一件保留，另一件分解為 8 金幣',false,'裝備效果僅在穿戴期間生效');
+  const actions = byId('actions');
+  actions.className = 'choices';
+  actions.replaceChildren(...[current,next].map((item,i)=>{
+    const button = document.createElement('button');
+    button.style.setProperty('--rarity',gearColors[item.rarity]);
+    button.innerHTML = '<strong>'+item.name+'</strong><small>'+(i?'新拾取':'已裝備')+' · '+item.rarity+'</small><span>'+item.effect+'</span>';
+    button.onclick = () => { equip(item); game.gold+=8; setMode('playing'); };
     return button;
   }));
   actions.firstElementChild.focus();
@@ -219,6 +263,72 @@ const creatureArt = new Image();
 creatureArt.src='assets/siege-units.webp';
 const magicArt = new Image();
 magicArt.src='assets/spell-art.webp';
+
+const palisade = new Image();
+palisade.src = 'assets/palisade.webp';
+
+function drawPalisade(s, time) {
+  const fall = s.fence > 0 ? 0 : (time - (s.fenceFellAt ?? -2)) / .65;
+  if (fall >= 1 || !palisade.naturalWidth) return;
+  const count = Math.ceil((RIGHT - LEFT) / 96);
+  const width = (RIGHT - LEFT) / count;
+  const height = width * palisade.naturalHeight / palisade.naturalWidth;
+  const age = time - (s.fenceHitAt ?? -2);
+  for (let i = 0; i < count; i++) {
+    const x = LEFT + width * (i + .5);
+    const shake = age < .3 && Math.abs(s.fenceHitX-x) < width ? 3*Math.sin(age*75)*(1-age/.3) : 0;
+    ctx.save();
+    ctx.translate(x+shake,WALL_TOP-35);
+    if (fall > 0) {
+      ctx.globalAlpha = 1-fall;
+      ctx.rotate((i%2 ? .28 : -.28)*fall);
+      ctx.scale(1,1-.84*fall);
+    }
+    ctx.drawImage(palisade,-width/2,-height,width+1,height);
+    ctx.restore();
+  }
+}
+
+const turretHeads = new Image();
+turretHeads.src = 'assets/turret-heads.webp';
+const muzzleLength = 28;
+
+function aimTurret(unit, enemy) {
+  const dx = enemy.x - unit.x;
+  const dy = enemy.y - (unit.y - 9);
+  const gap = Math.hypot(dx, dy);
+  unit.bearing = Math.atan2(dx, -dy);
+  unit.firedAt = game.time;
+  const reach = Math.min(gap, muzzleLength);
+  return {x: unit.x + Math.sin(unit.bearing) * reach,
+    y: unit.y - 9 - Math.cos(unit.bearing) * reach};
+}
+
+function drawTurret(unit, cannon, time) {
+  const x = unit.x, y = unit.y;
+  ellipse(x,y+5,24,9,'#121118a8');
+  polygon([[x-19,y-6],[x-11,y-16],[x+12,y-16],[x+20,y-6],
+    [x+17,y+4],[x+7,y+9],[x-12,y+7],[x-19,y+2]], '#544c46','#b49b79');
+  ellipse(x,y-7,16,11,'#292834');
+  ellipse(x,y-8,13,8,'#8c775c');
+  ctx.save();
+  ctx.translate(x,y-9);
+  ctx.rotate(unit.bearing || 0);
+  const age = time - (unit.firedAt ?? -10);
+  const recoil = age < .23 ? Math.sin(Math.PI * age / .23) * 4 : 0;
+  const cell = turretHeads.naturalHeight;
+  if (cell) ctx.drawImage(turretHeads,cannon ? cell : 0,0,cell,cell,-28,-muzzleLength+recoil,56,56);
+  if (!cannon) {
+    ctx.shadowBlur = 7;
+    ctx.shadowColor = elements[unit.element].light;
+    ellipse(0,recoil,3.4,4.5,ctx.shadowColor);
+  }
+  if (age < .10) {
+    ctx.globalAlpha = 1-age/.10;
+    polygon([[-4,-25],[0,-40],[4,-25]],cannon ? '#ffe4a3' : elements[unit.element].light);
+  }
+  ctx.restore();
+}
 
 function atlasStamp(image, id, x,y,size, rotation=0) {
   if (!image.naturalWidth) return;
@@ -292,14 +402,15 @@ function drawSiege(time) {
     }
     ctx.restore();
   }
-  for(const u of s.units) atlasStamp(s.role===3 ? creatureArt : magicArt,s.role===3 ? 7 : s.role===2 ? 5 : u.element,u.x,u.y,45);
-  for(const t of s.towers) atlasStamp(creatureArt,t.kind==='cannon'?7:6,t.x,t.y-11,52);
-  if(s.fence>0){
-    const y=WALL_TOP-44;
-    ctx.fillStyle='#39291f';ctx.fillRect(LEFT,y-7,RIGHT-LEFT,5);ctx.fillRect(LEFT,y+2,RIGHT-LEFT,4);
-    for(let x=LEFT;x<RIGHT;x+=19)
-      polygon([[x,y+8],[x,y-10],[x+3,y-17],[x+7,y-10],[x+7,y+8]],'#996d47','#372823');
+  for (const unit of s.units) {
+    if (s.role === 3) drawTurret(unit,false,time);
+    else atlasStamp(magicArt,s.role === 2 ? 5 : unit.element,unit.x,unit.y,45);
   }
+  for (const tower of s.towers) {
+    if (tower.kind === 'cannon') drawTurret(tower,true,time);
+    else atlasStamp(creatureArt,6,tower.x,tower.y-11,52);
+  }
+  drawPalisade(s,time);
   for(const c of s.clones){
     ctx.save();ctx.globalAlpha=.68;ctx.filter='hue-rotate(150deg) saturate(1.3)';
     drawMage(c,time);ctx.restore();
@@ -319,11 +430,11 @@ function drawSiege(time) {
 }
 
 // All deployable kits use the same milestone capacity.
-const kitNames = ['分身','傀儡','陷阱','魔炮'];
+const kitNames = ['分身','傀儡','陷阱','箭塔'];
 function deployReserve(point) {
   const s=game.siege;
   if (s.units.length >= s.tier+1) s.units.shift();
-  s.units.push({...point,anchor:{...point},element:s.unitsPlaced++%4,next:game.time+.7,
+  s.units.push({...point,element:s.unitsPlaced++%4,next:game.time+.7,
     placed:game.time,size:46,boost:1});
 }
 function triggerTrap(unit) {
@@ -362,15 +473,21 @@ function tickReserve(dt) {
       continue;
     }
     if(s.role===1) {
-      const phase=game.time+u.placed;
-      u.x=u.anchor.x+Math.cos(phase)*22;
-      u.y=u.anchor.y+Math.sin(phase)*14;
+      const slot = s.units.indexOf(u);
+      const centerX = clamp(game.player.x, walkableWall.left + 28, walkableWall.right - 28);
+      const centerY = clamp(game.player.y, walkableWall.top + 16, walkableWall.bottom - 16);
+      const dx = centerX + (slot % 2 ? 28 : -28) - u.x;
+      const dy = centerY + (slot < 2 ? 16 : -16) - u.y;
+      const step = Math.min(1, game.player.speed * 1.2 * dt / (Math.hypot(dx, dy) || 1));
+      u.x += dx * step;
+      u.y += dy * step;
     }
     if(game.time<u.next) continue;
     const e=nearest(u,game.enemies,310);
     if(!e) continue;
     const power=(13+4*s.tier)*u.boost;
-    bolt(u,e,power,u.element,u.element);
+    const origin = s.role === 3 ? aimTurret(u,e) : u;
+    bolt(origin,e,power,u.element,u.element);
     if(s.role===3) {
       const struck=new Set([e]);
       let last=e;

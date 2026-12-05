@@ -470,3 +470,4 @@ html.touch-device body {
 #clone.armed { box-shadow:0 0 .9em #79e7e8; }
 #skills #clone { padding:0; white-space:nowrap; font-weight:700; }
 #field-state:not(:empty) { position:absolute; top:8%; left:50%; translate:-50% 0; font-size:max(10px,.9cqw); color:#e3edff; background:#171421be; border-radius:.3em; padding:.18em .6em; white-space:nowrap; }
+#loot-toast { position:absolute; bottom:115%; left:0; white-space:nowrap; color:#ffe6ad; background:#161520df; border-radius:.3em; } #loot-toast:not(:empty) { padding:.25em .5em; }
