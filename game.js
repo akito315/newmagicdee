@@ -8,7 +8,7 @@ const handElement = byId('hand');
 const cancelButton = byId('cancel');
 const ghosts = byId('ghosts');
 const apprentice = new Image();
-apprentice.src = 'assets/apprentice.webp';
+apprentice.src = 'assets/apprentice-overhead.webp';
 const W = canvas.width;
 const H = canvas.height;
 const LEFT = W * .1;
@@ -30,14 +30,14 @@ const elements = [
 
 // TEST: shape, cost, reach, radius or beam half-width, damage, pulse count.
 const spells = {
-  single:   { name: '單張',   cost: 1, shape: 'line', reach: 370, size: 17, power: 22, pulses: 1 },
-  pair:     { name: 'Pair',  cost: 2, shape: 'area', reach: 365, size: 59, power: 24, pulses: 2 },
-  triple:   { name: '三條',   cost: 2, shape: 'cone', reach: 405, size: .32, power: 22, pulses: 3 },
-  straight: { name: '蛇',     cost: 3, shape: 'line', reach: 500, size: 34, power: 41, pulses: 2 },
-  flush:    { name: '同花',   cost: 3, shape: 'area', reach: 425, size: 104, power: 31, pulses: 3 },
-  house:    { name: '骷髏',   cost: 3, shape: 'cone', reach: 470, size: .51, power: 41, pulses: 3 },
-  four:     { name: '四條',   cost: 4, shape: 'area', reach: 465, size: 115, power: 52, pulses: 3 },
-  royal:    { name: '同花順', cost: 5, shape: 'area', reach: 500, size: 152, power: 63, pulses: 4 },
+  single:   { name: '單張',   cost: 1, shape: 'line', reach: 370, size: 20, power: 22, pulses: 1 },
+  pair:     { name: 'Pair',  cost: 2, shape: 'area', reach: 365, size: 66, power: 24, pulses: 2 },
+  triple:   { name: '三條',   cost: 2, shape: 'cone', reach: 405, size: .36, power: 22, pulses: 3 },
+  straight: { name: '蛇',     cost: 3, shape: 'line', reach: 500, size: 38, power: 41, pulses: 2 },
+  flush:    { name: '同花',   cost: 3, shape: 'area', reach: 425, size: 116, power: 31, pulses: 3 },
+  house:    { name: '骷髏',   cost: 3, shape: 'cone', reach: 470, size: .56, power: 41, pulses: 3 },
+  four:     { name: '四條',   cost: 4, shape: 'area', reach: 465, size: 128, power: 52, pulses: 3 },
+  royal:    { name: '同花順', cost: 5, shape: 'area', reach: 500, size: 169, power: 63, pulses: 4 },
 };
 const waves = [
   { count: 8, delay: 2.7, speed: [24, 32], kind: 'normal' },
@@ -62,13 +62,16 @@ let selected = new Set();
 let pointer = null;
 let lastTime = performance.now();
 
-const joystick = byId('joystick');
+const joystick = byId('joystick-zone');
+const stickVisual = byId('joystick');
 const rotateScreen = byId('rotate-screen');
 const coarsePointer = matchMedia('(pointer: coarse)');
 const portrait = matchMedia('(orientation: portrait)');
+const matchReducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 let touchDevice = coarsePointer.matches;
 let orientationBlocked = false;
 let joystickPointer = null;
+let joystickOrigin = null;
 let touchMove = { x: 0, y: 0 };
 let padMove = { x: 0, y: 0 };
 let padAim = null;
@@ -80,14 +83,14 @@ let padActive = false;
 function clearJoystick() {
   const id = joystickPointer;
   joystickPointer = null;
+  joystickOrigin = null;
   if (id !== null && joystick.hasPointerCapture(id)) joystick.releasePointerCapture(id);
   touchMove = { x: 0, y: 0 };
-  joystick.style.removeProperty('--stick-x');
-  joystick.style.removeProperty('--stick-y');
+  stickVisual.classList.remove('active');
 }
 
 function syncOrientation() {
-  document.body.classList.toggle('touch-device', touchDevice);
+  document.documentElement.classList.toggle('touch-device', touchDevice);
   const blocked = touchDevice && portrait.matches;
   if (blocked === orientationBlocked) return;
   orientationBlocked = blocked;
@@ -103,14 +106,12 @@ function syncOrientation() {
 }
 
 function updateJoystick(event) {
-  const bounds = joystick.getBoundingClientRect();
-  const radius = bounds.width * .34;
-  const x = (event.clientX - bounds.left - bounds.width / 2) / radius;
-  const y = (event.clientY - bounds.top - bounds.height / 2) / radius;
-  const length = Math.max(Math.hypot(x, y), 1);
-  touchMove = { x: x / length, y: y / length };
-  joystick.style.setProperty('--stick-x', touchMove.x * radius + 'px');
-  joystick.style.setProperty('--stick-y', touchMove.y * radius + 'px');
+  const radius = stickVisual.offsetWidth * .34;
+  const x = (event.clientX - joystickOrigin.x) / radius;
+  const y = (event.clientY - joystickOrigin.y) / radius;
+  touchMove = stick(x, y, .10);
+  stickVisual.style.setProperty('--stick-x', touchMove.x * radius + 'px');
+  stickVisual.style.setProperty('--stick-y', touchMove.y * radius + 'px');
 }
 
 function useGamepad(active) {
@@ -134,9 +135,20 @@ document.addEventListener('pointerdown', event => {
   useGamepad(false);
 }, true);
 
+for (const name of ['gesturestart', 'gesturechange', 'dblclick']) {
+  document.addEventListener(name, event => {
+    if (touchDevice && event.cancelable) event.preventDefault();
+  }, { passive: false });
+}
+
 joystick.addEventListener('pointerdown', event => {
   if (orientationBlocked || mode !== 'playing' || event.button !== 0 || joystickPointer !== null) return;
   joystickPointer = event.pointerId;
+  joystickOrigin = { x: event.clientX, y: event.clientY };
+  const bounds = joystick.getBoundingClientRect();
+  stickVisual.style.left = (joystickOrigin.x - bounds.left) + 'px';
+  stickVisual.style.top = (joystickOrigin.y - bounds.top) + 'px';
+  stickVisual.classList.add('active');
   joystick.setPointerCapture(event.pointerId);
   updateJoystick(event);
 });
@@ -149,8 +161,7 @@ for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
   });
 }
 
-function stick(x = 0, y = 0) {
-  const deadzone = .19;
+function stick(x = 0, y = 0, deadzone = .19) {
   const length = Math.hypot(x, y);
   const strength = clamp((length - deadzone) / (1 - deadzone), 0, 1);
   return length > deadzone ? { x: x / length * strength, y: y / length * strength } : { x: 0, y: 0 };
@@ -289,7 +300,7 @@ function handType(cards) {
   return straight ? 'straight' : null;
 }
 
-function drawHand() {
+function drawHand(delay = 0) {
   padCursor = 0;
   while (game.hand.length < game.handLimit) {
     if (!game.deck.length) {
@@ -299,7 +310,7 @@ function drawHand() {
     game.hand.push(game.deck.pop());
   }
   game.hand.sort((a, b) => a.id - b.id);
-  renderHand(true);
+  renderHand(true, delay);
 }
 
 function startGame() {
@@ -379,7 +390,7 @@ function cardNode(card, interactive = false) {
   return node;
 }
 
-function renderHand(deal = false) {
+function renderHand(deal = false, delay = 0) {
   const cards = game.hand.map((card, index) => {
     const node = cardNode(card, true);
     const offset = index - (game.hand.length - 1) / 2;
@@ -387,7 +398,10 @@ function renderHand(deal = false) {
     node.style.setProperty('--arc', (position ** 2 * .7) + 'em');
     node.style.setProperty('--angle', (position * 12) + 'deg');
     node.style.setProperty('--index', index);
-    if (deal) node.classList.add('deal');
+    if (deal) {
+      node.style.setProperty('--deal-delay', delay + 'ms');
+      node.classList.add('deal');
+    }
     return node;
   });
   handElement.replaceChildren(...cards);
@@ -509,7 +523,8 @@ function aiming(spell, point) {
 
 function castAt(point) {
   const cards = chosenCards();
-  const spell = spells[handType(cards)];
+  const type = handType(cards);
+  const spell = spells[type];
   if (!spell) return reject('牌型未成立');
   const aim = aiming(spell, point);
   if (!aim.legal) return reject('超出施法範圍');
@@ -521,7 +536,8 @@ function castAt(point) {
   const hitRate = weights.reduce((rate, weight, index) => rate + weight * fatigueHit[game.fatigue[index]], 0);
   const damageRate = weights.reduce((rate, weight, index) => rate + weight * fatigueDamage[game.fatigue[index]], 0);
   const element = weights.indexOf(Math.max(...weights));
-  game.casts.push({ ...aim, element, weights, damageRate, hitRate, pulse: 0, next: game.time, totalHits: 0, start: game.time });
+  const elementMask = cards.reduce((mask, card) => mask | 1 << card.element, 0);
+  game.casts.push({ ...aim, element, elementMask, weights, damageRate, hitRate, pulse: 0, next: game.time, totalHits: 0, start: game.time });
   if (!game.firstCast) {
     game.firstCast = true;
     showNotice('施法成功 · 手牌已刷新', 1.8);
@@ -530,35 +546,17 @@ function castAt(point) {
   game.cooldown = .23;
   game.fatigue = game.fatigue.map((layer, index) => clamp(layer + (weights[index] ? 1 : -1), 0, 5));
   soundscape.play('cast', element);
-  dissociateCards(aim);
+  animateCastCards(type, cards, aim);
+  animateDiscard(cards);
   game.discard.push(...game.hand.splice(0));
   selected.clear();
-  drawHand();
+  drawHand(85);
   soundscape.play('draw');
 }
 
 function reject(message) {
   showNotice(message);
   soundscape.play('cancel');
-}
-
-function dissociateCards(aim) {
-  const bounds = stage.getBoundingClientRect();
-  for (const node of handElement.children) {
-    const card = game.hand.find(item => item.id === Number(node.dataset.card));
-    if (selected.has(card.id)) {
-      castSparks(aim.point.x, aim.point.y, card.element, 14);
-    } else {
-      const rect = node.querySelector('.card-face').getBoundingClientRect();
-      const ghost = cardNode(card);
-      ghost.classList.add('ghost');
-      ghost.style.left = ((rect.left - bounds.left) / bounds.width * 100) + '%';
-      ghost.style.top = ((rect.top - bounds.top) / bounds.height * 100) + '%';
-      ghosts.append(ghost);
-      ghost.addEventListener('animationend', () => ghost.remove(), { once: true });
-    }
-  }
-  for (let index = 0; index < game.handLimit; index++) addSparks(W * .81 + random(-145, 145), H * .91 + random(-12, 12), '#ffe4ac', 2, 'star');
 }
 
 function spellOverlaps(cast, enemy) {
@@ -1092,9 +1090,10 @@ function render(time) {
   drawRift(time);
   if (!game) return;
   for (const cast of game.casts) {
-    traceShape(cast);
     const color = elements[cast.element].light;
     const age = clamp((game.time - cast.start) / .69, 0, 1);
+    drawFusion(cast, age);
+    traceShape(cast);
     ctx.globalAlpha = (1 - age) * .19;
     ctx.fillStyle = color;
     ctx.fill();
