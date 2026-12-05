@@ -122,7 +122,7 @@ function beginClone() {
   }
   s.placing = !s.placing;
   s.cursor = {x:game.player.x, y:game.player.y - 90};
-  showNotice(s.placing ? '指定'+kitNames[s.role]+'位置'+(padActive ? ' · 右搖桿瞄準，扳機部署' : touchDevice ? ' · 滑右下瞄準盤，放手部署' : ' · 點地圖部署') : '已取消部署');
+  showNotice(s.placing ? '指定'+kitNames[s.role]+'位置'+(padActive ? ' · 右搖桿瞄準，扳機部署' : touchDevice ? ' · 喺手牌上滑動，放手部署' : ' · 點地圖部署') : '已取消部署');
 }
 
 function summon(point) {
