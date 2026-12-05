@@ -9,15 +9,14 @@ const roster = [
 
 function chooseCharacter() {
   setMode('roster');
-  showPanel('選擇守城法師', '四人守護最後的城門', false, '選擇主角後挑選開局增幅');
+  showPanel('選擇守城法師', '四人守護最後的城門', false, '選擇角色，再挑選開局增幅');
   const actions = byId('actions');
   actions.className = 'roster';
   actions.replaceChildren(...roster.map(([name, role, detail], i) => {
     const button = document.createElement('button');
     button.className = 'hero-card hero-' + i;
-    button.disabled = i !== 0;
     button.innerHTML = '<i></i><strong>' + name + '</strong><span>' + role + '</span><small>' +
-      (i ? '尚未開放' : '選擇主角') + '</small>';
+      detail + '</small>';
     button.title = detail;
     button.onclick = () => { actions.className = ''; startGame(i); };
     return button;
@@ -107,16 +106,18 @@ function bolt(origin, enemy, damage, art, element = null) {
   strike(enemy, damage * factor, elements[element]?.light || '#c9deef');
 }
 
+const autoRange = 280;
+
 function weaponFire(weapon, origin, enemy) {
   const power = game.power * multiplier();
-  bolt(origin, enemy, (weapon.element === null ? 18 : 10)*power, weapon.element ?? 2, weapon.element);
+  bolt(origin, enemy, (weapon.element === null ? 10 : 6)*power, weapon.element ?? 2, weapon.element);
   if (weapon.burst) {
-    for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies); if(next) bolt(origin,next,7*power,7); }
+    for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies,autoRange); if(next) bolt(origin,next,4*power,7); }
   } else if (weapon.element === 3) {
-    const other = nearest(enemy,game.enemies.filter(e => e !== enemy),240);
-    if (other) bolt(origin,other,9*power,3,3);
+    const other = nearest(enemy,game.enemies.filter(e => e !== enemy && distance(origin,e)<=autoRange),240);
+    if (other) bolt(origin,other,5*power,3,3);
   } else if (weapon.element === 0) {
-    for (const other of game.enemies) if (other !== enemy && distance(enemy,other)<68) strike(other,6*power,'#ffa46d');
+    for (const other of game.enemies) if (other !== enemy && distance(enemy,other)<68) strike(other,3*power,'#ffa46d');
   }
 }
 
@@ -171,9 +172,9 @@ function tickSiege(dt) {
   s.shots = s.shots.filter(shot=>time-shot.start<.32);
   s.clones = s.clones.filter(c=>c.hp>0 && time<c.end);
   tickReserve(dt);
-  const enemy = nearest(game.player,game.enemies);
+  const enemy = nearest(game.player,game.enemies,autoRange);
   if (enemy && time>=s.nextAuto) {
-    bolt(game.player,enemy,7*game.power*multiplier(),7);
+    bolt(game.player,enemy,4*game.power*multiplier(),7);
     s.nextAuto=time+3.4/(s.attackSpeed+(s.weapon?.element === 3 ? .2 : 0));
   }
   if (enemy && s.weapon && time>=s.nextWeapon) {
@@ -186,15 +187,15 @@ function tickSiege(dt) {
     const dx=e.x-c.x, dy=e.y-c.y, d=Math.max(1,Math.hypot(dx,dy));
     if(d>105) { c.x+=dx/d*83*dt; c.y+=dy/d*83*dt; }
     faceDirection(c,dx,dy);
-    if(time>=c.shot) { bolt(c,e,5+2*s.tier,7); c.shot=time+2.8; }
+    if(d<=autoRange && time>=c.shot) { bolt(c,e,3+s.tier,7); c.shot=time+2.8; }
   }
   for (const t of s.towers) {
-    const e = nearest(t,game.enemies,t.kind==='cannon'?350:435);
+    const e = nearest(t,game.enemies,t.kind==='cannon'?260:320);
     if(!e || time<t.next) continue;
     const cannon=t.kind==='cannon';
-    bolt(t,e,cannon?16:9,cannon?0:7);
-    if(cannon) for(const other of game.enemies) if(other!==e && distance(e,other)<65) strike(other,8,'#ffbc80');
-    t.next=time+(cannon?3.3:1.9);
+    bolt(t,e,cannon?10:6,cannon?0:7);
+    if(cannon) for(const other of game.enemies) if(other!==e && distance(e,other)<45) strike(other,4,'#ffbc80');
+    t.next=time+(cannon?4.4:2.6);
   }
 }
 
@@ -317,8 +318,7 @@ function drawSiege(time) {
   }
 }
 
-// Shared skill limits also apply to the three reserve kits. Their roster cards
-// stay locked; tuning their abilities does not change public availability.
+// All deployable kits use the same milestone capacity.
 const kitNames = ['分身','傀儡','陷阱','魔炮'];
 function deployReserve(point) {
   const s=game.siege;

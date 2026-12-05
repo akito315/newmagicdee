@@ -39,11 +39,15 @@ const spells = {
   four:     { name: '四條',   cost: 4, shape: 'area', reach: 465, size: 128, power: 52, pulses: 3 },
   royal:    { name: '同花順', cost: 5, shape: 'area', reach: 500, size: 169, power: 63, pulses: 4 },
 };
-const waves = [
-  { count: 8, delay: 2.7, speed: [24, 32], kind: 'normal' },
-  { count: 15, delay: 1.4, speed: [35, 48], kind: 'captain' },
-  { count: 22, delay: .95, speed: [45, 65], kind: 'boss' },
-];
+const waves = Array.from({ length: 20 }, (_, index) => {
+  const number = index + 1;
+  return {
+    count: 12 + index * 2,
+    delay: index === 0 ? 2.4 : Math.max(.62, 1.65 - index * .065),
+    speed: [24 + Math.min(28, index * 3), 32 + Math.min(42, index * 4)],
+    kind: number % 10 === 0 ? 'boss' : number % 5 === 0 ? 'captain' : 'normal',
+  };
+});
 const rarities = [
   ['普通', '#cbd3cf'], ['精良', '#92eab2'], ['稀有', '#8dcfff'], ['史詩', '#d8a7ff'], ['傳說', '#ffd28e'],
 ];
@@ -339,6 +343,9 @@ function startGame(role = 0) {
     gold: 0, rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
+  const skillLabel = roster[role][0] + ' · ' + kitNames[role];
+  byId('clone').title = skillLabel + ' [Q]';
+  byId('clone').setAttribute('aria-label', skillLabel);
   selected.clear();
   ghosts.replaceChildren();
   setMode('playing');
@@ -602,6 +609,10 @@ function castAt(point) {
   if (!aim.legal) return reject('超出施法範圍');
   if (game.player.mana < spell.cost) return reject('Mana 不足');
   if (game.cooldown > 0) return reject('等候施法間距');
+  const siege = game.siege;
+  if ((siege.role === 1 || siege.role === 3) && !siege.units.length && !fieldType(type, cards)) {
+    return reject('請先用技 1 部署' + kitNames[siege.role]);
+  }
   faceDirection(game.player, point.x - game.player.x, point.y - game.player.y);
   const fatigueHit = [1, .9, .7, .5, .3, .2];
   const fatigueDamage = [1, 1, .95, .9, .85, .8];
@@ -678,8 +689,8 @@ function spawnEnemy() {
   const training = game.wave === 0;
   const rare = !last && game.spawned === (training ? 6 : 7);
   const shooter = boss || captain || rare || (training ? game.spawned === 4 : game.spawned % 3 === 1);
-  const normalHp = (training ? 16 : 20 + game.wave * 9) + (shooter ? 8 : 0);
-  const hp = boss ? 425 : captain ? 185 : rare ? (training ? 53 : 78) : normalHp;
+  const normalHp = (training ? 24 : 34 + game.wave * 5) + (shooter ? 12 : 0);
+  const hp = boss ? 630 + game.wave * 25 : captain ? 215 + game.wave * 16 : rare ? normalHp * 2.5 : normalHp;
   const x = training && game.spawned < 3 ? W / 2 + [0, -110, 120][game.spawned] : random(LEFT + 40, RIGHT - 40);
   game.enemies.push({
     x: boss || captain ? W / 2 : x, y: 26,
@@ -944,7 +955,7 @@ function displayReward() {
       option.apply(potency);
       if (game.rewards.length) displayReward();
       else {
-        showNotice('已獲得 · ' + option.name);
+        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+'，點戰場部署' : '已獲得 · ' + option.name);
         setMode('playing');
       }
     };
@@ -1107,13 +1118,55 @@ function drawRift(time) {
   ctx.globalAlpha = 1;
 }
 
+// Draw the deployed specialist with a directional silhouette and signature tool.
+function drawSpecialist(role, facing, time) {
+  const angle = facing * Math.PI / 4;
+  const side = Math.sin(angle);
+  const front = -Math.cos(angle);
+  const palettes = [null, ['#31495d','#91ddd5','#c4dde3'], ['#492d58','#e2a0ee','#493047'],
+    ['#664734','#ffcc74','#846044']];
+  const [coat, trim, hair] = palettes[role];
+  const toolX = 16 * (side < 0 ? -1 : 1);
+  ctx.translate(0, Math.sin(time * 6) * .8);
+  ellipse(-5, 9, 4, 5, '#28232c');
+  ellipse(5, 9, 4, 5, '#28232c');
+  polygon([[-8,-16],[7,-16],[14,7],[5,11],[-13,8]],coat,trim);
+  ellipse(0,-19,9,10,hair);
+  if (front >= 0) {
+    ellipse(side*3,-17,6,6,'#e5b797');
+    ellipse(side*3+2,-18,1,1.2,'#423343');
+  }
+  if (role === 1) {
+    ellipse(-6,-16,4,12,hair);
+    ctx.strokeStyle=trim;
+    ctx.beginPath();
+    for (const offset of [-4,4]) {
+      ctx.moveTo(toolX+offset,-14);
+      ctx.lineTo(toolX+offset*1.6,-1+Math.sin(time*4+offset)*2);
+    }
+    ctx.stroke();
+    ctx.fillStyle='#c6a16c';
+    ctx.fillRect(toolX-6,-16,12,3);
+  } else if (role === 2) {
+    polygon([[-13,-20],[-4,-37],[11,-24],[14,-19]],coat,trim);
+    polygon([[toolX,-19],[toolX+5,-11],[toolX,-3],[toolX-5,-11]],coat,trim);
+  } else {
+    ctx.fillStyle=trim;
+    ctx.fillRect(-8,-23,16,3);
+    ellipse(toolX,-8,7,8,'#8c7148');
+    ellipse(toolX,-9,4,5,'#79ded6');
+  }
+}
+
 function drawMage(player, time) {
   if (player.invulnerable > 0 && Math.floor(player.invulnerable * 19) % 2) ctx.globalAlpha = .55;
   ctx.save();
   ctx.translate(player.x, player.y);
   ellipse(0, 12, 17, 6, '#090a13a0');
   const sway = Math.sin(time * 8) * 1.5;
-  if (apprentice.complete && apprentice.naturalWidth) {
+  if (game.siege.role) {
+    drawSpecialist(game.siege.role, player.facing, time);
+  } else if (apprentice.complete && apprentice.naturalWidth) {
     const cell = apprentice.naturalWidth / 4;
     const sx = (player.facing % 4) * cell;
     const sy = Math.floor(player.facing / 4) * cell;
