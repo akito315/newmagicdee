@@ -63,7 +63,7 @@ function rollEquipment(enemy, defeats) {
 }
 
 function freshSiege(role) {
-  return { role, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, placing:false, cursor:null, shots:[], fields:[],
+  return { role, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, placing:false, cursor:null, shots:[], spellShows:[], fields:[],
     nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, wallArmor:0, weapon:null,
     nextWeapon:0, gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
 }
@@ -96,21 +96,30 @@ function beginClone() {
       s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:game.time+5+s.tier,
         facing:p.facing,shot:game.time+.4,side:i%2 ? 1 : -1});
     }
+    p.castAt=game.time;
     s.cloneReady = game.time+15;
     addSparks(p.x,p.y,'#a5f7ff',18,'star');
     return;
   }
+  if (s.role === 1) {
+    const {x,y} = game.player;
+    game.player.castAt=game.time;
+    deployReserve({x,y});
+    s.cloneReady = game.time + 3;
+    addSparks(x,y,'#f1cd80',18,'star');
+    showNotice('已召喚隨行傀儡');
+    return;
+  }
   s.placing = !s.placing;
-  s.cursor = {x:game.player.x, y:s.role === 1 ? game.player.y : game.player.y - 90};
-  showNotice(s.placing ? '指定'+kitNames[s.role]+(s.role === 1 ? '的牆頂位置' : '位置')+' · 手柄用右搖桿及扳機' : '已取消部署');
+  s.cursor = {x:game.player.x, y:game.player.y - 90};
+  showNotice(s.placing ? '指定'+kitNames[s.role]+'位置'+' · 手柄用右搖桿及扳機' : '已取消部署');
 }
 
 function summon(point) {
   const s = game.siege;
   if (!s.placing || mode !== 'playing') return;
   if (point.x < LEFT || point.x > RIGHT || point.y < 24 || point.y > WALL_BOTTOM) return reject('請指定戰場位置');
-  if (s.role === 1 && (point.x < walkableWall.left || point.x > walkableWall.right ||
-      point.y < walkableWall.top || point.y > walkableWall.bottom)) return reject('請點城牆頂部署傀儡');
+  game.player.castAt=game.time;
   deployReserve(point);
   s.cloneReady = game.time + 3;
   s.placing = false;
@@ -178,6 +187,9 @@ function pulseField(field) {
 function launchMagic(cast, type, cards) {
   const kind = fieldType(type,cards);
   const s = game.siege;
+  if ((s.role===1 || s.role===3) && s.units.length && !kind) {
+    for(const unit of s.units) queueBattleSpell(cast.origin,unit,type,cast.element,cast.elementMask);
+  } else queueBattleSpell(cast.origin,cast.point,type,cast.element,cast.elementMask);
   if (s.role) reserveCast(cast,type,cards);
   if (kind) {
     // Weather control uses one shared expiry; echoes add damage, never multiply slow.
@@ -194,8 +206,10 @@ function launchMagic(cast, type, cards) {
   if (s.role) return;
   game.casts.push(cast);
   for (const clone of s.clones) {
+    clone.castAt=game.time;
     const target = nearest(clone,game.enemies,cast.reach) || cast.point;
     const point = {x:target.x,y:target.y};
+    queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true);
     game.casts.push({...cast,origin:{x:clone.x,y:clone.y},point,angle:Math.atan2(point.y-clone.y,point.x-clone.x),
       damageRate:cast.damageRate*.9, echo:true});
   }
@@ -216,7 +230,7 @@ function nearestFort(enemy, reach) {
 function damageFort(fort, power) {
   const s = game.siege;
   if (fort.kind === 'fence') {
-    s.fence = Math.max(0,s.fence-power);
+    s.fence = Math.max(0,s.fence-Math.max(1,Math.ceil(power*.65)));
     s.fenceHitAt = game.time;
     s.fenceHitX = fort.x;
     if (!s.fence) s.fenceFellAt = game.time;
@@ -237,6 +251,7 @@ function tickSiege(dt) {
   for (const f of s.fields) {
     if (time>=f.next) { pulseField(f); f.next+=1; }
   }
+  s.spellShows = s.spellShows.filter(effect=>time-effect.start<.96);
   s.shots = s.shots.filter(shot=>time-shot.start<.32);
   s.clones = s.clones.filter(c=>c.hp>0 && time<c.end);
   tickReserve(dt);
@@ -399,9 +414,50 @@ function spellTrail(cast,age) {
   } else atlasStamp(magicArt,cast.element,x,y,Math.max(25,cast.size*1.9*progress),age*1.8);
   ctx.restore();
 }
+const puppetSprites = ['fire','water','earth','wind'].map(element=>{
+  const image = new Image();
+  image.src='assets/puppet-'+element+'.webp';
+  return image;
+});
+
+function drawPuppet(u,time) {
+  const sprite=puppetSprites[u.element];
+  if (!sprite.naturalWidth) return;
+  const cell=sprite.naturalWidth/4;
+  const age=time-(u.firedAt ?? -10);
+  const walking=u.moving;
+  let frame=walking ? Math.floor(u.stride)%4 : 4;
+  if(age<.15) frame=6;
+  else if(age<.34) frame=7;
+  else if(u.charging) frame=5;
+  const material=elements[u.element].light;
+  const breath=Math.sin(time*3+u.element)*.65;
+  const lift=walking ? Math.abs(Math.sin(u.stride*Math.PI/2))*1.7 : breath;
+  ctx.save();
+  ctx.translate(u.x,u.y);
+  ellipse(0,5,12,4,'#100e1888');
+  ctx.scale(u.lookRight ? -1 : 1,1);
+  ctx.drawImage(sprite,frame%4*cell,Math.floor(frame/4)*cell,cell,cell,-26,-46-lift,52,52);
+  if(age<.32) {
+    ctx.globalAlpha*=1-age/.32;
+    ctx.strokeStyle=material;ctx.fillStyle=material;ctx.lineWidth=1.5;
+    ctx.translate(-13,-25);ctx.rotate(age*3);
+    for(let i=0;i<4;i++) {
+      ctx.rotate(TAU/4);
+      const r=4+age*24;
+      if(u.element===1) ellipse(r,0,2,3,material);
+      else if(u.element===2) ctx.fillRect(r,-2,3,3);
+      else if(u.element===0) polygon([[r,-2],[r+6,0],[r,2]],material);
+      else {ctx.beginPath();ctx.arc(0,0,r,0,1);ctx.stroke();}
+    }
+  }
+  ctx.restore();
+}
+
 function drawSiege(time) {
   const s=game.siege;
   for(const f of s.fields){
+    drawWeatherFront(f,time);
     const [,art,duration]=fieldStyles[f.kind];
     const age=time-f.start;
     ctx.save();
@@ -438,7 +494,8 @@ function drawSiege(time) {
   }
   for (const unit of s.units) {
     if (s.role === 3) drawTurret(unit,false,time);
-    else atlasStamp(magicArt,s.role === 2 ? 5 : unit.element,unit.x,unit.y,45);
+    else if (s.role === 1) drawPuppet(unit,time);
+    else atlasStamp(magicArt,5,unit.x,unit.y,45);
   }
   for (const tower of s.towers) {
     if (tower.kind === 'cannon') drawTurret(tower,true,time);
@@ -481,6 +538,7 @@ function deployReserve(point) {
 }
 function triggerTrap(unit) {
   const charged=game.time-unit.placed>=1.5;
+  queueBattleSpell(unit,unit,unit.spellType || 'single',unit.element,unit.spellMask || (1<<unit.element));
   for(const e of game.enemies) {
     if(e.hp<=0 || distance(unit,e)>unit.size+e.radius) continue;
     strike(e,(22+5*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier(),elements[unit.element].light);
@@ -497,6 +555,7 @@ function reserveCast(cast,type,cards) {
     for(const u of s.units) {
       const matches = cards.filter(c=>c.element===u.element).length;
       u.boost += matches*.18/u.boost;
+      u.spellType=type;u.spellMask=cast.elementMask;
       u.castPower = charge*(matches ? .85 : .4);
       u.next=game.time;
     }
@@ -505,10 +564,11 @@ function reserveCast(cast,type,cards) {
     if(!u) { deployReserve(cast.point); u=s.units.at(-1); }
     else { u.boost+=.35; if(type==='pair') u.size+=20; }
     u.element=cast.element;
+    u.spellType=type;u.spellMask=cast.elementMask;
     u.castPower=charge;
     if(nearest(u,game.enemies,u.size)) triggerTrap(u);
   } else {
-    for(const u of s.units) { u.element=cast.element; u.castPower=charge*.65; u.next=game.time; }
+    for(const u of s.units) { u.element=cast.element; u.spellType=type; u.spellMask=cast.elementMask; u.castPower=charge*.65; u.next=game.time; }
   }
 }
 function tickReserve(dt) {
@@ -525,6 +585,11 @@ function tickReserve(dt) {
       const dx = centerX + (slot % 2 ? 28 : -28) - u.x;
       const dy = centerY + (slot < 2 ? 16 : -16) - u.y;
       const step = Math.min(1, game.player.speed * 1.2 * dt / (Math.hypot(dx, dy) || 1));
+      const travelled = Math.hypot(dx,dy)*step;
+      u.moving=travelled>.02;
+      u.stride=((u.stride || 0)+travelled/8)%4;
+      if(Math.abs(dx)>1) u.lookRight=dx>0;
+      u.charging=u.next>game.time && u.next-game.time<.20 && !!nearest(u,game.enemies,310);
       u.x += dx * step;
       u.y += dy * step;
     }
@@ -532,7 +597,9 @@ function tickReserve(dt) {
     const e=nearest(u,game.enemies,310);
     if(!e) continue;
     const power=(13+4*s.tier+(u.castPower || 0))*u.boost*game.power*multiplier();
+    if(u.castPower) queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
     u.castPower=0;
+    if(s.role===1) {u.firedAt=game.time;u.lookRight=e.x>u.x;}
     const origin = s.role === 3 ? aimTurret(u,e) : u;
     bolt(origin,e,power,u.element,u.element);
     if(s.role===3) {

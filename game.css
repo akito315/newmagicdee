@@ -462,12 +462,24 @@ html.touch-device body {
 .hero-card strong { margin:.34em 0 .1em; font-size:1.25em; }
 .hero-card small { margin-top:.45em; color:#ffdb90; }
 .hero-card:disabled { filter:grayscale(1); opacity:.65; }
-.hero-0 i { background-image:url('assets/hero-0.webp'); }
-.hero-1 i { background-image:url('assets/hero-1.webp'); }
-.hero-2 i { background-image:url('assets/hero-2.webp'); }
-.hero-3 i { background-image:url('assets/hero-3.webp'); }
+.hero-0 i { background-image:url('assets/hero-0.webp?v=0.2e'); }
+.hero-1 i { background-image:url('assets/hero-1.webp?v=0.2e'); }
+.hero-2 i { background-image:url('assets/hero-2.webp?v=0.2e'); }
+.hero-3 i { background-image:url('assets/hero-3.webp?v=0.2e'); }
 #skills #clone { color:#d8f9ff; border-color:#93e2eee3; background:#182939d9; font-size:1em; cursor:pointer; }
 #clone.armed { box-shadow:0 0 .9em #79e7e8; }
 #skills #clone { padding:0; white-space:nowrap; font-weight:700; }
 #field-state:not(:empty) { position:absolute; top:8%; left:50%; translate:-50% 0; font-size:max(10px,.9cqw); color:#e3edff; background:#171421be; border-radius:.3em; padding:.18em .6em; white-space:nowrap; }
 #loot-toast { position:absolute; bottom:115%; left:0; white-space:nowrap; color:#ffe6ad; background:#161520df; border-radius:.3em; } #loot-toast:not(:empty) { padding:.25em .5em; }
+
+#hand .card:disabled { pointer-events:none; }
+
+@media (prefers-reduced-motion:no-preference) {
+  #actions.roster .hero-card { animation: roster-arrival .32s ease-out backwards; }
+  #actions.roster .hero-1 { animation-delay:.04s; }
+  #actions.roster .hero-2 { animation-delay:.08s; }
+  #actions.roster .hero-3 { animation-delay:.12s; }
+  .hero-card i { transition:transform .22s ease-out; }
+  .hero-card:is(:hover,:focus-visible) i { transform:scale(1.035); }
+}
+@keyframes roster-arrival { from { opacity:.2; transform:translateY(.55em); } }

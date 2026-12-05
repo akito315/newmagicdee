@@ -9,9 +9,9 @@ const cancelButton = byId('cancel');
 const ghosts = byId('ghosts');
 const apprentice = new Image();
 apprentice.src = 'assets/apprentice-eight.webp';
-const specialistSprites = ['puppeteer', 'trap-mage', 'artificer'].map(name => {
+const heroSprites = ['apprentice', 'puppeteer', 'trap-mage', 'artificer'].map(name => {
   const sprite = new Image();
-  sprite.src = 'assets/' + name + '-walk.webp';
+  sprite.src = 'assets/' + name + '-action.webp';
   return sprite;
 });
 const W = canvas.width;
@@ -344,9 +344,9 @@ function startGame(role = 0) {
     player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
     siege: freshSiege(role), gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
-    time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0,
+    manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0,
     enemies: [], bullets: [], particles: [], casts: [], drops: [],
-    xp: 0, level: 1, xpNeeded: 20, levelsSinceHandGrowth: 0,
+    xp: 0, level: 1, xpNeeded: 120, levelsSinceHandGrowth: 0,
     gold: 0, rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
@@ -531,24 +531,28 @@ function changeSelection(cardId) {
 
 stage.addEventListener('pointerdown', event => {
   const card = event.target.closest('[data-card]');
-  if (orientationBlocked || mode !== 'playing' || !card || card.disabled || event.button !== 0 || pointer) return;
-  const cardId = Number(card.dataset.card);
-  pointer = { id: event.pointerId, prepared:selected.has(cardId), maxTravel:0, start: pointFromEvent(event), cardId, dragging: false };
+  if (orientationBlocked || mode !== 'playing' || !handElement.contains(event.target) || event.button !== 0 || pointer) return;
+  const prepared = !!spells[handType(chosenCards())];
+  const cardId = card && !card.disabled ? Number(card.dataset.card) : null;
+  if (cardId === null && !prepared) return;
+  pointer = {id:event.pointerId, prepared, maxTravel:0, start:pointFromEvent(event),
+    clientX:event.clientX, clientY:event.clientY, cardId, dragging:false};
   stage.setPointerCapture(event.pointerId);
 });
 stage.addEventListener('pointermove', event => {
   if (!pointer || event.pointerId !== pointer.id) return;
   const point = pointFromEvent(event);
-  pointer.maxTravel = Math.max(pointer.maxTravel,distance(point,pointer.start));
+  pointer.maxTravel = Math.max(pointer.maxTravel,Math.hypot(event.clientX-pointer.clientX,event.clientY-pointer.clientY));
   if (!pointer.dragging && distance(point, pointer.start) >= 8) {
     const cards = chosenCards();
-    if (!selected.has(pointer.cardId)) cards.push(game.hand.find(card => card.id === pointer.cardId));
+    if (!pointer.prepared && !selected.has(pointer.cardId)) cards.push(game.hand.find(card => card.id === pointer.cardId));
     const spell = spells[handType(cards)];
     if (!spell || spell.cost > game.player.mana) {
+      reject(spell ? 'MP 不足' : '請先砌好合法牌型');
       clearPointer();
       return;
     }
-    selected.add(pointer.cardId);
+    if (!pointer.prepared) selected.add(pointer.cardId);
     refreshSelection();
     const preview = document.createElement('div');
     preview.className = 'drag-cards';
@@ -568,14 +572,20 @@ stage.addEventListener('pointermove', event => {
 });
 stage.addEventListener('pointerup', event => {
   if (!pointer || event.pointerId !== pointer.id) return;
-  const { dragging, cardId, start, prepared, maxTravel } = pointer;
+  const { dragging, cardId, prepared, maxTravel } = pointer;
+  const rise = pointer.clientY-event.clientY;
+  const side = Math.abs(pointer.clientX-event.clientX);
+  const shortPush = rise >= 7 && side <= rise*1.3 && Math.max(maxTravel,Math.hypot(rise,side)) <= Math.max(70,stage.clientHeight*.19);
   const cancel = overElement(event, cancelButton);
   const tray = overElement(event, handElement);
   const point = pointFromEvent(event);
   clearPointer();
   if (mode !== 'playing') return;
-  if (!dragging) changeSelection(cardId);
-  else if (prepared && !cancel && maxTravel < 95 && start.y-point.y >= 18 && Math.abs(point.x-start.x) < (start.y-point.y)*.8) autoCast();
+  if (!cancel && shortPush) {
+    if (!prepared && cardId !== null && !selected.has(cardId)) changeSelection(cardId);
+    autoCast();
+  } else if (!dragging && cardId !== null) changeSelection(cardId);
+  else if (!dragging) return;
   else if (cancel || tray) {
     if (cancel) showNotice('已取消 · 保留已選牌');
     soundscape.play('cancel');
@@ -583,7 +593,7 @@ stage.addEventListener('pointerup', event => {
 });
 for (const name of ['pointercancel', 'lostpointercapture']) {
   stage.addEventListener(name, event => {
-    if (pointer?.id === event.pointerId) clearPointer();
+    if (pointer?.id === event.pointerId && (name === 'pointercancel' || event.target === stage)) clearPointer();
   });
 }
 handElement.addEventListener('click', event => {
@@ -639,9 +649,10 @@ function castAt(point) {
     game.firstCast = true;
     showNotice('施法成功 · 手牌已刷新', 1.8);
   } else game.messageUntil = game.time;
+  game.player.castAt = game.time;
   launchMagic(cast,type,cards);
   game.player.mana -= spell.cost;
-  game.cooldown = .23;
+  game.cooldown = .23/(1+game.castSpeed);
   game.fatigue = game.fatigue.map((layer, index) => clamp(layer + (weights[index] ? 1 : -1), 0, 5));
   soundscape.play('cast', element);
   animateCastCards(type, cards, aim);
@@ -747,13 +758,16 @@ function defeat(enemy) {
 }
 
 function collect(drop) {
-  if (drop.gear) game.siege.gearQueue.push(drop.gear);
+  if (drop.gear) {
+    game.siege.gearQueue.push(drop.gear);
+    game.player.hp = Math.min(100,game.player.hp+game.pickupHeal);
+  }
   game.gold += drop.gold;
   game.xp += drop.xp;
   while (game.xp >= game.xpNeeded) {
     game.xp -= game.xpNeeded;
     game.level++;
-    game.xpNeeded += game.level < 5 ? 12 : 32;
+    game.xpNeeded += game.level < 5 ? 24 : 32;
     if (game.handLimit < 13) {
       game.levelsSinceHandGrowth++;
       if (Math.random() < game.levelsSinceHandGrowth / 4) {
@@ -771,7 +785,7 @@ function damagePlayer(amount) {
   const player = game.player;
   if (player.invulnerable > 0) return;
   player.hp = Math.max(0, player.hp - Math.max(1, amount - (game.siege.armor?.guard || 0)));
-  player.invulnerable = .65 + (game.siege.armor?.grace || 0);
+  player.invulnerable = .65 + game.ward + (game.siege.armor?.grace || 0);
   if (game.hurtPenalty <= 0) {
     game.hit *= .9;
     game.hurtPenalty = 2;
@@ -813,7 +827,7 @@ function update(dt) {
   game.cooldown -= dt;
   movePlayer(dt);
   if (player.mana < player.maxMana) {
-    game.manaTimer += dt * (1 + (game.siege.charm?.regen || 0));
+    game.manaTimer += dt * (1 + game.manaRegen + (game.siege.charm?.regen || 0));
     if (game.manaTimer >= .92) {
       player.mana++;
       game.manaTimer -= .92;
@@ -920,7 +934,8 @@ function update(dt) {
     }
     if (game.time >= game.intermission) {
       if (game.wave === waves.length - 1) return finish(true);
-      if (game.wave < 4) player.hp = Math.min(100,player.hp+12);
+      player.hp = Math.min(100,player.hp+game.waveHeal+(game.wave < 4 ? 12 : 0));
+      game.gate = Math.min(100,game.gate+game.gateRepair);
       game.wave++;
       if ((game.wave+1)%3===0) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
       game.nextSpawn = game.time + .4;
@@ -931,9 +946,15 @@ function update(dt) {
 }
 
 const rewards = [
+  {name:'引流符',describe:n=>'MP 自然回復速度 +'+n*10+'%',apply:n=>game.manaRegen+=n*.1},
+  {name:'疾詠刻印',describe:n=>'出牌冷卻回復速度 +'+n*15+'%',apply:n=>game.castSpeed+=n*.15},
+  {name:'護身結界',describe:n=>'受擊無敵時間 +'+(n*.12).toFixed(2)+' 秒',apply:n=>game.ward+=n*.12},
+  {name:'篝火休整',describe:n=>'每波結束時回復 '+n*4+' HP',apply:n=>game.waveHeal+=n*4},
+  {name:'城門工坊',describe:n=>'每波結束時修復 '+n*3+' 點城門耐久',apply:n=>game.gateRepair+=n*3},
+  {name:'拾荒藥囊',describe:n=>'每次拾取裝備時回復 '+n*2+' HP',apply:n=>game.pickupHeal+=n*2},
   {name:'疾射',describe:n=>'普攻及武器攻速 +'+n*20+'%',apply:n=>game.siege.attackSpeed+=.2*n},
   {name:'冰之書',describe:()=>'水同花施放全場暴風雪',available:()=>!game.siege.ice,apply:()=>game.siege.ice=true},
-  {name:'修築柵欄',describe:n=>'城牆前增加 '+n*18+' 點柵欄耐久',apply:n=>game.siege.fence+=18*n},
+  {name:'修築柵欄',describe:n=>'城牆前增加 '+n*32+' 點柵欄耐久',apply:n=>game.siege.fence+=32*n},
   {name:'戰塔',describe:()=>'城牆部署連射弩塔',apply:()=>addTower('tower')},
   {name:'炮塔',describe:()=>'部署範圍轟擊炮塔',apply:()=>addTower('cannon')},
   {name:'加固城牆',describe:()=>'修復 20 耐久，攻城傷害減 1（最低 1）',apply:()=>{game.gate=Math.min(100,game.gate+20);game.siege.wallArmor++;}},
@@ -984,7 +1005,7 @@ function displayReward() {
       option.apply(potency);
       if (game.rewards.length) displayReward();
       else {
-        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '，點牆頂部署' : '，點戰場部署') : '已獲得 · ' + option.name);
+        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '，按一下即召喚' : '，點戰場部署') : '已獲得 · ' + option.name);
         setMode('playing');
       }
     };
@@ -1147,11 +1168,34 @@ function drawRift(time) {
   ctx.globalAlpha = 1;
 }
 
-function drawSpecialist(sprite, player, time) {
+function drawHeroAction(sprite, player, time) {
   const cell = sprite.naturalWidth / 8;
-  const frame = player.moving ? Math.floor(player.walkPhase * 2) : 0;
+  const age = time - (player.castAt ?? -1);
+  const acting = age < .36;
+  const frame = acting ? (age < .085 ? 2 : 3) : player.moving ? Math.floor(player.walkPhase * 2) : 0;
   const lift = player.moving ? Math.abs(Math.sin(player.walkPhase * TAU)) * 1.6 : 0;
   const breath = player.moving ? 0 : .6 * Math.sin(time * 3);
+  if (acting) {
+    const role = game.siege.role;
+    const colors = ['#ffad65','#ffd486','#9dbbff','#80e8ce'];
+    ctx.save();
+    ctx.globalAlpha *= (1-age/.36)*.8;
+    ctx.strokeStyle=colors[role];
+    ctx.translate(0,5);
+    ctx.scale(1,.45);
+    ctx.rotate(age*(role===2 ? -4 : 4));
+    const radius = 16+age*30;
+    ctx.lineWidth=2;
+    ctx.beginPath();
+    if (role===1) {
+      for (const x of [-12,0,12]) {ctx.moveTo(x,-50);ctx.lineTo(x+5,6);}
+    } else if (role===2) {
+      for(let i=0;i<=4;i++){const a=i*Math.PI/2;ctx.lineTo(radius*Math.cos(a),radius*Math.sin(a));}
+    } else {
+      for(let i=0;i<3;i++){const a=i*TAU/3;ctx.moveTo(radius*Math.cos(a),radius*Math.sin(a));ctx.arc(0,0,radius,a,a+1.55);}
+    }
+    ctx.stroke();ctx.restore();
+  }
   ctx.drawImage(sprite, player.facing * cell, frame * cell, cell, cell,
     -35, -56 - lift - breath, 70, 70 + breath);
 }
@@ -1162,9 +1206,9 @@ function drawMage(player, time) {
   ctx.translate(player.x, player.y);
   ellipse(0, 12, 17, 6, '#090a13a0');
   const sway = Math.sin(time * 8) * 1.5;
-  const specialist = specialistSprites[game.siege.role - 1];
+  const specialist = heroSprites[game.siege.role];
   if (specialist?.naturalWidth) {
-    drawSpecialist(specialist, player, time);
+    drawHeroAction(specialist, player, time);
   } else if (apprentice.complete && apprentice.naturalWidth) {
     const cell = apprentice.naturalWidth / 4;
     const sx = (player.facing % 4) * cell;
@@ -1302,6 +1346,7 @@ function render(time) {
     polygon([[drop.x, drop.y - 5], [drop.x + 4, drop.y], [drop.x, drop.y + 5], [drop.x - 4, drop.y]], color);
   }
   for (const enemy of game.enemies) drawEnemy(enemy, time);
+  for (const effect of game.siege.spellShows) drawBattleSpell(effect,time);
   for (const particle of game.particles) drawParticle(particle);
   drawMage(game.player, time);
   for (const bullet of game.bullets) {
