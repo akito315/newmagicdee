@@ -703,11 +703,13 @@ function spawnEnemy() {
   const rare = !last && game.spawned === (training ? 6 : 7);
   const shooter = boss || captain || rare || (training ? game.spawned === 4 : game.spawned % 3 === 1);
   const normalHp = (training ? 24 : 34 + game.wave * 5) + (shooter ? 12 : 0);
-  const hp = boss ? 630 + game.wave * 25 : captain ? 215 + game.wave * 16 : rare ? normalHp * 2.5 : normalHp;
+  const siegeTier = Math.floor((game.wave+1)/3);
+  const baseHp = boss ? 630 + game.wave * 25 : captain ? 215 + game.wave * 16 : rare ? normalHp * 2.5 : normalHp;
+  const hp = Math.round(baseHp * (1 + siegeTier*.20));
   const x = training && game.spawned < 3 ? W / 2 + [0, -110, 120][game.spawned] : random(LEFT + 40, RIGHT - 40);
   game.enemies.push({
     x: boss || captain ? W / 2 : x, y: 26,
-    speed: boss ? 34 : random(...wave.speed),
+    speed: (boss ? 34 : random(...wave.speed)) * (1+siegeTier*.025), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
     skin: boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
     element: game.spawned % 4, phase: random(0, TAU), flash: 0,
@@ -717,15 +719,19 @@ function spawnEnemy() {
   game.spawned++;
 }
 
+function enemyAim(enemy) {
+  const target = nearestFort(enemy,250) || nearest(enemy, game.siege.clones) || game.player;
+  return Math.atan2(target.y - enemy.y, target.x - enemy.x);
+}
+
 function attack(enemy) {
-  const target = nearest(enemy, game.siege.clones) || game.player;
-  const angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
+  const angle = enemy.aimAngle ?? enemyAim(enemy);
   const angles = enemy.boss ? [-.20, -.10, 0, .10, .20] : enemy.captain || enemy.rare ? [-.13, 0, .13] : [0];
   for (const offset of angles) {
     const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
     game.bullets.push({
       x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
-      r: enemy.boss ? 5 : 4, damage: enemy.boss ? 16 : game.wave === 0 ? 7 : 11,
+      r: enemy.boss ? 5 : 4, damage: (enemy.boss ? 16 : game.wave < 3 ? 6 : 10) + (enemy.siegeTier || 0),
     });
   }
 }
@@ -747,7 +753,7 @@ function collect(drop) {
   while (game.xp >= game.xpNeeded) {
     game.xp -= game.xpNeeded;
     game.level++;
-    game.xpNeeded += 5;
+    game.xpNeeded += game.level < 5 ? 12 : 32;
     if (game.handLimit < 13) {
       game.levelsSinceHandGrowth++;
       if (Math.random() < game.levelsSinceHandGrowth / 4) {
@@ -826,36 +832,35 @@ function update(dt) {
     if (enemy.hp<=0) continue;
     const s = game.siege;
     const barrier = s.fence>0 ? WALL_TOP-47 : WALL_TOP-9;
-    if (enemy.y < barrier && !(enemy.rootUntil > game.time)) {
+    if (enemy.y < barrier && !(enemy.rootUntil > game.time) && !nearestFort(enemy,enemy.radius+30)) {
       const inward = clamp((W/2-enemy.x)*.037,-15,15);
       enemy.x=clamp(enemy.x+(inward+12*Math.sin(game.time*2+enemy.phase))*dt*moveScale,LEFT+enemy.radius,RIGHT-enemy.radius);
       enemy.y=Math.min(barrier,enemy.y+enemy.speed*dt*moveScale);
       enemy.siegeTime=null;
     }
     enemy.flash -= dt;
+    if (blind) enemy.aimAngle = null;
     if (!blind && enemy.shooter && enemy.y>105) {
       enemy.shot-=dt;
+      if (enemy.shot <= .55 && enemy.aimAngle == null) enemy.aimAngle = enemyAim(enemy);
       if(enemy.shot<=0) {
         attack(enemy);
-        enemy.shot = enemy.boss ? .95 : game.wave === 0 ? random(2.5, 3.3) : random(1.3, 2.1);
+        enemy.aimAngle = null;
+        enemy.shot = enemy.boss ? 1.2 : game.wave < 3 ? random(2.5,3.3) : random(1.6,2.4);
       }
     }
-    const decoy = nearest(enemy,s.clones,enemy.radius+30);
+    const fort = nearestFort(enemy,enemy.radius+30);
+    const decoy = !fort && nearest(enemy,s.clones,enemy.radius+30);
     if (decoy && !blind && (enemy.nextMelee ?? 0)<=game.time) {
       decoy.hp -= enemy.boss ? 12 : 4;
       enemy.nextMelee=game.time+1.8;
       addSparks(decoy.x,decoy.y,'#b3e8fd',6);
     }
-    if(enemy.y>=barrier && !blind && !decoy) {
+    if((fort || enemy.y>=barrier) && !blind && !decoy) {
       if(enemy.siegeTime===null) enemy.siegeTime=game.time+1.6;
       if(game.time>=enemy.siegeTime) {
-        const damage=enemy.boss?7:enemy.captain?4:game.wave===0?1:2;
-        if(s.fence>0) {
-          s.fence=Math.max(0,s.fence-damage);
-          s.fenceHitAt=game.time;
-          s.fenceHitX=enemy.x;
-          if (!s.fence) s.fenceFellAt=game.time;
-        }
+        const damage=(enemy.boss?7:enemy.captain?4:game.wave===0?1:2)+Math.floor((enemy.siegeTier || 0)/2);
+        if(fort) damageFort(fort,damage);
         else game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
         enemy.siegeTime=game.time+2.7;
         addSparks(enemy.x,enemy.y+10,'#ffba6d',8);
@@ -875,6 +880,8 @@ function update(dt) {
   for (const bullet of game.bullets) {
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
+    const fort = nearestFort(bullet,bullet.r+11);
+    if (fort) { damageFort(fort,bullet.damage); bullet.spent=true; continue; }
     const clone = nearest(bullet,game.siege.clones,bullet.r+13);
     if (clone) { bullet.spent=true; clone.hp-=bullet.damage; }
     else if (distance(bullet, player) < bullet.r + 12) {
@@ -913,7 +920,9 @@ function update(dt) {
     }
     if (game.time >= game.intermission) {
       if (game.wave === waves.length - 1) return finish(true);
+      if (game.wave < 4) player.hp = Math.min(100,player.hp+12);
       game.wave++;
+      if ((game.wave+1)%3===0) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
       game.nextSpawn = game.time + .4;
       game.intermission = null;
       game.spawned = 0;
@@ -1183,6 +1192,20 @@ function drawEnemy(enemy, time) {
   if (enemy.flash>0) ctx.filter='brightness(1.55)';
   atlasStamp(creatureArt,enemy.skin ?? 0,0,-radius*.35+step*1.8,size);
   ctx.restore();
+  if (enemy.aimAngle != null) {
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(enemy.aimAngle);
+    ctx.strokeStyle = '#ffce85';
+    ctx.globalAlpha = .45+.5*(1-clamp(enemy.shot/.55,0,1));
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(radius,0);
+    ctx.lineTo(radius+19,0);
+    ctx.stroke();
+    ellipse(radius,0,3,3,'#fff1c8');
+    ctx.restore();
+  }
   if (boss || captain || rare || enemy.hp < enemy.maxHp) {
     ctx.fillStyle = '#090e17';
     ctx.fillRect(x - radius, y - radius - 11, radius * 2, 4);

@@ -51,7 +51,7 @@ legendaryWeapon.slot = 'weapon';
 function rollEquipment(enemy, defeats) {
   const starterSlot = {1:'weapon',3:'armor',6:'charm'}[defeats];
   const elite = enemy.rare || enemy.captain || enemy.boss;
-  if (!starterSlot && !elite && Math.random() >= .08) return null;
+  if (!starterSlot && !elite && Math.random() >= (defeats <= 6 ? .08 : .025)) return null;
   const legendaryChance = enemy.boss ? .001 : enemy.captain ? .0001 : enemy.rare ? .0005 : 0;
   if (Math.random() < legendaryChance) return legendaryWeapon;
   const slot = starterSlot || Object.keys(slotLabels)[Math.floor(Math.random()*3)];
@@ -90,6 +90,16 @@ function beginClone() {
   if (mode !== 'playing' || orientationBlocked) return;
   const s = game.siege;
   if (s.cloneReady > game.time || s.clones.length >= 1 + s.tier) return reject(kitNames[s.role]+'尚未就緒');
+  if (s.role === 0) {
+    const p = game.player;
+    for (let i = 0; i <= s.tier; i++) {
+      s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:game.time+5+s.tier,
+        facing:p.facing,shot:game.time+.4,side:i%2 ? 1 : -1});
+    }
+    s.cloneReady = game.time+15;
+    addSparks(p.x,p.y,'#a5f7ff',18,'star');
+    return;
+  }
   s.placing = !s.placing;
   s.cursor = {x:game.player.x, y:s.role === 1 ? game.player.y : game.player.y - 90};
   showNotice(s.placing ? '指定'+kitNames[s.role]+(s.role === 1 ? '的牆頂位置' : '位置')+' · 手柄用右搖桿及扳機' : '已取消部署');
@@ -101,8 +111,7 @@ function summon(point) {
   if (point.x < LEFT || point.x > RIGHT || point.y < 24 || point.y > WALL_BOTTOM) return reject('請指定戰場位置');
   if (s.role === 1 && (point.x < walkableWall.left || point.x > walkableWall.right ||
       point.y < walkableWall.top || point.y > walkableWall.bottom)) return reject('請點城牆頂部署傀儡');
-  if (s.role) deployReserve(point);
-  else s.clones.push({...point, hp:56 + 16*s.tier, end:game.time+11+s.tier, facing:0, shot:game.time+.4});
+  deployReserve(point);
   s.cloneReady = game.time + 3;
   s.placing = false;
   addSparks(point.x,point.y,'#a5f7ff',18,'star');
@@ -136,7 +145,7 @@ function bolt(origin, enemy, damage, art, element = null) {
   game.siege.shots.push({from:{x:origin.x,y:origin.y},to:{x:enemy.x,y:enemy.y},start:game.time,art});
   const factor = element === null ? 1 : [3,0,1,2][element] === enemy.element ? 1.26 :
     [3,0,1,2][enemy.element] === element ? .84 : 1;
-  strike(enemy, damage * factor, elements[element]?.light || '#c9deef');
+  strike(enemy, damage * factor, elements[element]?.light || '#c9deef',.35);
 }
 
 const autoRange = 280;
@@ -173,7 +182,7 @@ function launchMagic(cast, type, cards) {
   if (kind) {
     // Weather control uses one shared expiry; echoes add damage, never multiply slow.
     s.fields = s.fields.filter(f => f.kind !== kind);
-    const echo = s.clones.length * (.45+.08*s.tier);
+    const echo = s.clones.length * .9;
     const field = {kind,start:game.time,end:game.time+fieldStyles[kind][2],next:game.time+1,
       power:game.power*cast.damageRate*multiplier()*(1+echo),hit:cast.hitRate};
     s.fields.push(field);
@@ -188,15 +197,40 @@ function launchMagic(cast, type, cards) {
     const target = nearest(clone,game.enemies,cast.reach) || cast.point;
     const point = {x:target.x,y:target.y};
     game.casts.push({...cast,origin:{x:clone.x,y:clone.y},point,angle:Math.atan2(point.y-clone.y,point.x-clone.x),
-      damageRate:cast.damageRate*(.45+.08*s.tier), echo:true});
+      damageRate:cast.damageRate*.9, echo:true});
   }
 }
 function addTower(kind) {
   const towers = game.siege.towers;
   const i = towers.length;
   const x = [390,890,490,790,565,715][i % 6];
-  towers.push({kind,x,y:WALL_TOP+6+Math.floor(i/6)*10,next:game.time});
+  towers.push({kind,x,hp:kind==='cannon'?24:18,maxHp:kind==='cannon'?24:18,y:WALL_TOP+6+Math.floor(i/6)*10,next:game.time});
 }
+function nearestFort(enemy, reach) {
+  const s = game.siege;
+  const targets = s.role === 3 ? s.towers.concat(s.units) : s.towers.slice();
+  if (s.fence > 0) targets.push({kind:'fence',hp:s.fence,x:enemy.x,y:WALL_TOP-47});
+  return nearest(enemy,targets,reach);
+}
+
+function damageFort(fort, power) {
+  const s = game.siege;
+  if (fort.kind === 'fence') {
+    s.fence = Math.max(0,s.fence-power);
+    s.fenceHitAt = game.time;
+    s.fenceHitX = fort.x;
+    if (!s.fence) s.fenceFellAt = game.time;
+  } else {
+    fort.hp -= power;
+    fort.hitAt = game.time;
+    if (fort.hp <= 0) {
+      s.towers = s.towers.filter(t=>t!==fort);
+      s.units = s.units.filter(u=>u!==fort);
+    }
+  }
+  addSparks(fort.x,fort.y,'#dfb184',8,'shard');
+}
+
 function tickSiege(dt) {
   const s = game.siege, time = game.time;
   s.fields = s.fields.filter(f=>time<f.end);
@@ -219,9 +253,9 @@ function tickSiege(dt) {
     const e = nearest(c,game.enemies);
     if (!e) continue;
     const dx=e.x-c.x, dy=e.y-c.y, d=Math.max(1,Math.hypot(dx,dy));
-    if(d>105) { c.x+=dx/d*83*dt; c.y+=dy/d*83*dt; }
+    if(d>105) { c.x=clamp(c.x+(dx/d*83+c.side*8)*dt,walkableWall.left,walkableWall.right); c.y=clamp(c.y+dy/d*83*dt,walkableWall.top,walkableWall.bottom); }
     faceDirection(c,dx,dy);
-    if(d<=autoRange && time>=c.shot) { bolt(c,e,3+s.tier,7); c.shot=time+2.8; }
+    if(d<=autoRange && time>=c.shot) { bolt(c,e,3.6*game.power*multiplier(),7); c.shot=time+3.4/s.attackSpeed; }
   }
   for (const t of s.towers) {
     const e = nearest(t,game.enemies,t.kind==='cannon'?260:320);
@@ -410,6 +444,14 @@ function drawSiege(time) {
     if (tower.kind === 'cannon') drawTurret(tower,true,time);
     else atlasStamp(creatureArt,6,tower.x,tower.y-11,52);
   }
+  const forts = s.role === 3 ? s.towers.concat(s.units) : s.towers;
+  for (const fort of forts) {
+    if (fort.hp >= fort.maxHp) continue;
+    ctx.fillStyle='#211c25';
+    ctx.fillRect(fort.x-14,fort.y+9,28,3);
+    ctx.fillStyle=time-fort.hitAt<.18 ? '#fff3d4' : '#e4a967';
+    ctx.fillRect(fort.x-14,fort.y+9,28*fort.hp/fort.maxHp,3);
+  }
   drawPalisade(s,time);
   for(const c of s.clones){
     ctx.save();ctx.globalAlpha=.68;ctx.filter='hue-rotate(150deg) saturate(1.3)';
@@ -435,13 +477,13 @@ function deployReserve(point) {
   const s=game.siege;
   if (s.units.length >= s.tier+1) s.units.shift();
   s.units.push({...point,element:s.unitsPlaced++%4,next:game.time+.7,
-    placed:game.time,size:46,boost:1});
+    placed:game.time,size:46,boost:1,hp:s.role===3 ? 16 : undefined,maxHp:s.role===3 ? 16 : undefined});
 }
 function triggerTrap(unit) {
   const charged=game.time-unit.placed>=1.5;
   for(const e of game.enemies) {
     if(e.hp<=0 || distance(unit,e)>unit.size+e.radius) continue;
-    strike(e,(22+5*game.siege.tier)*unit.boost,elements[unit.element].light);
+    strike(e,(22+5*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier(),elements[unit.element].light);
     if(charged) e.rootUntil=game.time+2;
     e.siegeTime=game.time+2.7;
     e.shot=Math.max(e.shot,1.3);
@@ -450,9 +492,12 @@ function triggerTrap(unit) {
 }
 function reserveCast(cast,type,cards) {
   const s=game.siege;
+  const charge = cast.spell.power * (1 + .3*(cards.length-1)) * cast.damageRate;
   if(s.role===1) {
     for(const u of s.units) {
-      u.boost+=cards.filter(c=>c.element===u.element).length*.18;
+      const matches = cards.filter(c=>c.element===u.element).length;
+      u.boost += matches*.18/u.boost;
+      u.castPower = charge*(matches ? .85 : .4);
       u.next=game.time;
     }
   } else if(s.role===2) {
@@ -460,9 +505,10 @@ function reserveCast(cast,type,cards) {
     if(!u) { deployReserve(cast.point); u=s.units.at(-1); }
     else { u.boost+=.35; if(type==='pair') u.size+=20; }
     u.element=cast.element;
+    u.castPower=charge;
     if(nearest(u,game.enemies,u.size)) triggerTrap(u);
   } else {
-    for(const u of s.units) { u.element=cast.element; u.next=game.time; }
+    for(const u of s.units) { u.element=cast.element; u.castPower=charge*.65; u.next=game.time; }
   }
 }
 function tickReserve(dt) {
@@ -485,7 +531,8 @@ function tickReserve(dt) {
     if(game.time<u.next) continue;
     const e=nearest(u,game.enemies,310);
     if(!e) continue;
-    const power=(13+4*s.tier)*u.boost;
+    const power=(13+4*s.tier+(u.castPower || 0))*u.boost*game.power*multiplier();
+    u.castPower=0;
     const origin = s.role === 3 ? aimTurret(u,e) : u;
     bolt(origin,e,power,u.element,u.element);
     if(s.role===3) {
