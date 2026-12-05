@@ -484,7 +484,7 @@ html.touch-device body {
 }
 @keyframes roster-arrival { from { opacity:.2; transform:translateY(.55em); } }
 
-.gear-art { background-image:url('assets/loot-relics.webp'); background-size:400% 400%; background-repeat:no-repeat; }
+.gear-art { background-image:url('assets/loot-relics.webp?v=0.2h'); background-size:400% 400%; background-repeat:no-repeat; }
 #loot button.gear-art { width:1.85em; height:1.85em; border-color:currentColor; }
 #actions.choices .gear-art { display:block; width:2.9em; height:2.9em; margin:.1em auto .35em; }
 

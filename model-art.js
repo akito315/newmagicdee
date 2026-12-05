@@ -2,7 +2,7 @@
 
 function loadModel(name) {
   const image = new Image();
-  image.src = 'assets/'+name+'.webp';
+  image.src = 'assets/'+name+'.webp?v=0.2h';
   return image;
 }
 
@@ -34,15 +34,24 @@ function drawEnemyBody(enemy,time) {
   if (preparing) frame=4;
   if (attackAge<.3) frame=5;
   if (enemy.flash>.045) frame=6;
-  const kick = attackAge<.3 ? Math.sin(Math.PI*attackAge/.3) : 0;
-  const bob = hovering ? 2.8*Math.sin(cycle*Math.PI*2) : 0;
+  const reduced=matchReducedMotion.matches;
+  const thrust=attackAge>=0 && attackAge<.3 ? Math.sin(Math.PI*attackAge/.3) : 0;
+  const lift=hovering ? 2.5*Math.sin(cycle*Math.PI*2) : 0;
+  const radius=enemy.radius;
   ctx.save();
   ctx.translate(enemy.x,enemy.y);
-  ellipse(0,enemy.radius*.7,enemy.radius*1.05,enemy.radius*.44,'#0008');
-  ctx.translate(0,bob+kick*2);
-  const model = enemyModels[enemy.skin ?? 0];
-  if (model.naturalWidth) atlasStamp(model,frame,0,-enemy.radius*.35,enemy.radius*3.7);
-  else atlasStamp(creatureArt,enemy.skin ?? 0,0,-enemy.radius*.35,enemy.radius*3.5);
+  ellipse(0,radius*.7,radius*(hovering ? .78 : 1.05),radius*.36,'#09071198');
+  ctx.translate(0,radius*.7);
+  if (!reduced) {
+    ctx.translate(0,lift+thrust*radius*.13);
+    const compress=preparing ? .045 : -thrust*.04;
+    ctx.scale(1+compress,1-compress);
+    if(enemy.flash>.045) ctx.rotate((enemy.flash/.13)*-.07);
+  }
+  const size=radius*4.15;
+  const model=enemyModels[enemy.skin ?? 0];
+  if (model.naturalWidth) atlasStamp(model,frame,0,-size*.47,size);
+  else atlasStamp(creatureArt,enemy.skin ?? 0,0,-radius, radius*3.5);
   ctx.restore();
 }
 
@@ -69,7 +78,7 @@ function drawFalls(time) {
     ctx.globalAlpha=1-Math.pow(t,2);
     if(fall.kind==='enemy') {
       const frame=t<.18 ? 6 : 7;
-      atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*.35+t*5,u.radius*3.7,t*.12);
+      atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*1.25+t*3,u.radius*4.15,t*.06);
     } else if(fall.kind==='trap') {
       atlasStamp(trapModel,t<.32?6:7,u.x,u.y,45+t*24);
     } else if(fall.kind==='tower') {

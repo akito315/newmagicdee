@@ -965,7 +965,7 @@ const rewards = [
   {name:'拾荒藥囊',describe:n=>'每次拾取裝備時回復 '+n*2+' HP',apply:n=>game.pickupHeal+=n*2},
   {name:'疾射',describe:n=>'普攻及武器攻速 +'+n*20+'%',apply:n=>game.siege.attackSpeed+=.2*n},
   {name:'冰之書',describe:()=>'水同花施放全場暴風雪',available:()=>!game.siege.ice,apply:()=>game.siege.ice=true},
-  {name:'修築柵欄',describe:n=>'城牆前增加 '+n*32+' 點柵欄耐久',apply:n=>game.siege.fence+=32*n},
+  {name:'修築柵欄',describe:n=>'城牆前增加 '+n*32+' 點柵欄耐久',apply:n=>{game.siege.fence+=32*n;game.siege.chippedFence.clear();}},
   {name:'戰塔',describe:()=>'城牆部署連射弩塔',apply:()=>addTower('tower')},
   {name:'炮塔',describe:()=>'部署範圍轟擊炮塔',apply:()=>addTower('cannon')},
   {name:'加固城牆',describe:()=>'修復 20 耐久，攻城傷害減 1（最低 1）',apply:()=>{game.gate=Math.min(100,game.gate+20);game.siege.wallArmor++;}},
@@ -1257,9 +1257,9 @@ function drawEnemy(enemy, time) {
   }
   if (boss || captain || rare || enemy.hp < enemy.maxHp) {
     ctx.fillStyle = '#090e17';
-    ctx.fillRect(x - radius, y - radius - 11, radius * 2, 4);
+    ctx.fillRect(x - radius, y - radius*3.5 - 3, radius * 2, 4);
     ctx.fillStyle = boss ? '#da90fa' : color;
-    ctx.fillRect(x - radius, y - radius - 11, radius * 2 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
+    ctx.fillRect(x - radius, y - radius*3.5 - 3, radius * 2 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
   }
 }
 
@@ -1336,7 +1336,7 @@ function render(time) {
   drawAim();
   drawFalls(time);
   for (const drop of game.drops) drawLoot(drop,time);
-  for (const enemy of game.enemies) drawEnemy(enemy, time);
+  for (const enemy of game.enemies.slice().sort((a,b)=>a.y-b.y)) drawEnemy(enemy, time);
   for (const effect of game.siege.spellShows) drawBattleSpell(effect,time);
   for (const particle of game.particles) drawParticle(particle);
   drawMage(game.player, time);

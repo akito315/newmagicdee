@@ -64,7 +64,7 @@ function rollEquipment(enemy, defeats) {
 
 function freshSiege(role) {
   return { role, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, placing:false, cursor:null, shots:[], falls:[], spellShows:[], fields:[],
-    nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, wallArmor:0, weapon:null,
+    nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, chippedFence:new Set(), wallArmor:0, weapon:null,
     nextWeapon:0, gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
 }
 
@@ -233,6 +233,8 @@ function damageFort(fort, power) {
     s.fence = Math.max(0,s.fence-Math.max(1,Math.ceil(power*.65)));
     s.fenceHitAt = game.time;
     s.fenceHitX = fort.x;
+    const count=Math.ceil((RIGHT-LEFT)/96);
+    s.chippedFence.add(clamp(Math.floor((fort.x-LEFT)*count/(RIGHT-LEFT)),0,count-1));
     if (!s.fence) s.fenceFellAt = game.time;
   } else {
     fort.hp -= power;
@@ -324,14 +326,15 @@ const magicArt = new Image();
 magicArt.src='assets/spell-art.webp';
 
 const palisade = new Image();
-palisade.src = 'assets/palisade.webp';
+palisade.src = 'assets/palisade.webp?v=0.2h';
 
 function drawPalisade(s, time) {
   const fall = s.fence > 0 ? 0 : (time - (s.fenceFellAt ?? -2)) / .65;
   if (fall >= 1 || !palisade.naturalWidth) return;
   const count = Math.ceil((RIGHT - LEFT) / 96);
   const width = (RIGHT - LEFT) / count;
-  const height = width * palisade.naturalHeight / palisade.naturalWidth;
+  const cellHeight=palisade.naturalHeight/3;
+  const height=width*cellHeight/palisade.naturalWidth;
   const age = time - (s.fenceHitAt ?? -2);
   for (let i = 0; i < count; i++) {
     const x = LEFT + width * (i + .5);
@@ -341,15 +344,16 @@ function drawPalisade(s, time) {
     if (fall > 0) {
       ctx.globalAlpha = 1-fall;
       ctx.rotate((i%2 ? .28 : -.28)*fall);
-      ctx.scale(1,1-.84*fall);
+      if(fall<.4) ctx.scale(1,1-fall);
     }
-    ctx.drawImage(palisade,-width/2,-height,width+1,height);
+    const state=fall>=.4 ? 2 : s.chippedFence.has(i) || fall>0 ? 1 : 0;
+    ctx.drawImage(palisade,0,state*cellHeight,palisade.naturalWidth,cellHeight,-width/2,-height,width+1,height);
     ctx.restore();
   }
 }
 
 const turretHeads = new Image();
-turretHeads.src = 'assets/turret-heads.webp';
+turretHeads.src = 'assets/turret-heads.webp?v=0.2h';
 const muzzleLength = 28;
 
 function aimTurret(unit, enemy) {
