@@ -13,8 +13,8 @@ const W = canvas.width;
 const H = canvas.height;
 const LEFT = W * .1;
 const RIGHT = W * .9;
-const WALL_TOP = 524;
-const WALL_BOTTOM = 625;
+const WALL_TOP = 493;
+const WALL_BOTTOM = 605;
 const CAST_LIMIT = 685;
 const TAU = Math.PI * 2;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
@@ -53,7 +53,7 @@ const rarityWeights = {
   rare: [5, 20, 30, 30, 15],
   boss: [0, 0, 30, 45, 25],
 };
-const rewardSources = { level: '升級', captain: '擊倒小王', rare: '擊倒稀有怪', boss: '擊倒 Boss' };
+const rewardSources = { opening:'開局', milestone:'固定技能強化門檻', level: '升級', captain: '擊倒小王', rare: '擊倒稀有怪', boss: '擊倒 Boss' };
 
 const keys = new Set();
 let game;
@@ -100,6 +100,7 @@ function syncOrientation() {
   rotateScreen.hidden = !blocked;
   stage.inert = blocked;
   if (blocked) {
+    if (game) game.siege.placing=false;
     clearPointer();
     clearJoystick();
     keys.clear();
@@ -237,6 +238,16 @@ function pollGamepad(dt) {
     y: left.y + Number(Boolean(buttons[13])) - Number(Boolean(buttons[12])),
   };
   if (pointer) return;
+  if (pressed(2)) beginClone();
+  if (game.siege.placing) {
+    const cursor = game.siege.cursor;
+    cursor.x=clamp(cursor.x+right.x*500*dt,LEFT,RIGHT);
+    cursor.y=clamp(cursor.y+right.y*500*dt,24,WALL_BOTTOM);
+    if (pressed(7)) summon(cursor);
+    if (pressed(0)) game.siege.placing=false;
+    return;
+  }
+  if (pressed(3) && !padAim) return autoCast();
   if (pressed(0)) {
     if (padAim) {
       padAim = null;
@@ -317,10 +328,10 @@ function drawHand(delay = 0) {
   renderHand(true, delay);
 }
 
-function startGame() {
+function startGame(role = 0) {
   game = {
-    player: { x: W / 2, y: 574, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0 },
-    gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
+    player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0 },
+    siege: freshSiege(role), gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
     time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0,
     enemies: [], bullets: [], particles: [], casts: [], drops: [],
@@ -336,6 +347,8 @@ function startGame() {
   soundscape.play('draw');
   showNotice('練習波 · 裂縫開啟', 2.6);
   refreshHud();
+  game.rewards.push('opening');
+  displayReward();
 }
 
 function stat(name, value) {
@@ -353,6 +366,12 @@ function refreshHud() {
   if (!game) return;
   const { player } = game;
   if (player.mana !== selectionMana) refreshSelection();
+  const s = game.siege;
+  byId('clone').textContent = s.placing ? '指定' : s.cloneReady > game.time ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
+  byId('clone').classList.toggle('armed',s.placing);
+  byId('weapon-slot').textContent = s.weapon?.icon || '杖';
+  byId('weapon-slot').title = s.weapon?.effect || '無屬性單體普攻';
+  stat('field-state', s.fields.map(f => fieldStyles[f.kind][0] + ' ' + Math.ceil(f.end-game.time) + 's').join('　'));
   const elapsed = Math.floor(game.time);
   const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
   const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
@@ -360,7 +379,7 @@ function refreshHud() {
   const notice = game.messageUntil > game.time ? game.message : '';
   stat('notice', notice);
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
-  const tip = padActive ? 'L3 選一張牌，按住扳機瞄準，放開施法' : '拖一張牌向敵人，準星變青色就放手';
+  const tip = touchDevice && !padActive ? '點牌砌好牌型，向上短推自動揀敵；長拖手動瞄準' : padActive ? 'L3 選一張牌，按住扳機瞄準，放開施法' : '拖一張牌向敵人，準星變青色就放手';
   stat('training', training ? tip : '');
   stat('hit', Math.floor(game.hit + 1e-9));
   stat('mult', '×' + multiplier().toFixed(2));
@@ -455,11 +474,11 @@ function refreshSelection() {
     else delete node.dataset.hint;
   }
   const label = byId('selection');
-  const action = padActive ? '扳機施法' : '拖出施法';
+  const action = padActive ? '扳機／Y' : '拖出／短推';
   const hintSpell = hint && spells[hint.type];
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
   label.dataset.hint = hint?.type || '';
-  label.textContent = ready ? ready.name + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
+  label.textContent = ready ? (fieldStyles[fieldType(handType(chosenCards()),chosenCards())]?.[0] || ready.name) + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
     : guide || '等候 MP 回復';
 }
 
@@ -494,12 +513,13 @@ stage.addEventListener('pointerdown', event => {
   const card = event.target.closest('[data-card]');
   if (orientationBlocked || mode !== 'playing' || !card || card.disabled || event.button !== 0 || pointer) return;
   const cardId = Number(card.dataset.card);
-  pointer = { id: event.pointerId, start: pointFromEvent(event), cardId, dragging: false };
+  pointer = { id: event.pointerId, prepared:selected.has(cardId), maxTravel:0, start: pointFromEvent(event), cardId, dragging: false };
   stage.setPointerCapture(event.pointerId);
 });
 stage.addEventListener('pointermove', event => {
   if (!pointer || event.pointerId !== pointer.id) return;
   const point = pointFromEvent(event);
+  pointer.maxTravel = Math.max(pointer.maxTravel,distance(point,pointer.start));
   if (!pointer.dragging && distance(point, pointer.start) >= 8) {
     const cards = chosenCards();
     if (!selected.has(pointer.cardId)) cards.push(game.hand.find(card => card.id === pointer.cardId));
@@ -528,13 +548,14 @@ stage.addEventListener('pointermove', event => {
 });
 stage.addEventListener('pointerup', event => {
   if (!pointer || event.pointerId !== pointer.id) return;
-  const { dragging, cardId } = pointer;
+  const { dragging, cardId, start, prepared, maxTravel } = pointer;
   const cancel = overElement(event, cancelButton);
   const tray = overElement(event, handElement);
   const point = pointFromEvent(event);
   clearPointer();
   if (mode !== 'playing') return;
   if (!dragging) changeSelection(cardId);
+  else if (prepared && !cancel && maxTravel < 95 && start.y-point.y >= 18 && Math.abs(point.x-start.x) < (start.y-point.y)*.8) autoCast();
   else if (cancel || tray) {
     if (cancel) showNotice('已取消 · 保留已選牌');
     soundscape.play('cancel');
@@ -566,7 +587,7 @@ function aiming(spell, point) {
   const origin = { x: game.player.x, y: game.player.y };
   const reach = Math.min(CAST_LIMIT, spell.reach + game.rangeBonus);
   return {
-    origin, point, reach, size: spell.size * (1 + game.areaBonus), spell,
+    origin, point, reach, size: spell.size * (1 + game.areaBonus + (game.siege.weapon === weapons[2] ? .15 : 0)), spell,
     angle: Math.atan2(point.y - origin.y, point.x - origin.x),
     legal: point.x >= LEFT && point.x <= RIGHT && point.y >= 24 && point.y <= WALL_BOTTOM && distance(point, origin) <= reach,
   };
@@ -589,11 +610,12 @@ function castAt(point) {
   const damageRate = weights.reduce((rate, weight, index) => rate + weight * fatigueDamage[game.fatigue[index]], 0);
   const element = weights.indexOf(Math.max(...weights));
   const elementMask = cards.reduce((mask, card) => mask | 1 << card.element, 0);
-  game.casts.push({ ...aim, element, elementMask, weights, damageRate, hitRate, pulse: 0, next: game.time, totalHits: 0, start: game.time });
+  const cast = {...aim,element,elementMask,weights,damageRate:damageRate*(1+(game.siege.weapon?.element===0 ? .15*weights[0] : 0)),hitRate,pulse:0,next:game.time,totalHits:0,start:game.time};
   if (!game.firstCast) {
     game.firstCast = true;
     showNotice('施法成功 · 手牌已刷新', 1.8);
   } else game.messageUntil = game.time;
+  launchMagic(cast,type,cards);
   game.player.mana -= spell.cost;
   game.cooldown = .23;
   game.fatigue = game.fatigue.map((layer, index) => clamp(layer + (weights[index] ? 1 : -1), 0, 5));
@@ -643,7 +665,7 @@ function advanceCasts() {
     if (cast.totalHits) soundscape.play('hit');
     cast.pulse++;
     cast.next = game.time + .14;
-    if (cast.pulse === cast.spell.pulses && !cast.totalHits) game.hit *= .95;
+    if (!cast.echo && cast.pulse === cast.spell.pulses && !cast.totalHits) game.hit *= .95;
   }
   game.casts = game.casts.filter(cast => cast.pulse < cast.spell.pulses || game.time - cast.start < .69);
 }
@@ -663,7 +685,7 @@ function spawnEnemy() {
     x: boss || captain ? W / 2 : x, y: 26,
     speed: boss ? 34 : random(...wave.speed),
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
-    hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
+    skin: boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
     element: game.spawned % 4, phase: random(0, TAU), flash: 0,
   });
   if (boss) showNotice('裂縫領主 · Boss', 3);
@@ -672,7 +694,8 @@ function spawnEnemy() {
 }
 
 function attack(enemy) {
-  const angle = Math.atan2(game.player.y - enemy.y, game.player.x - enemy.x);
+  const target = nearest(enemy, game.siege.clones) || game.player;
+  const angle = Math.atan2(target.y - enemy.y, target.x - enemy.x);
   const angles = enemy.boss ? [-.20, -.10, 0, .10, .20] : enemy.captain || enemy.rare ? [-.13, 0, .13] : [0];
   for (const offset of angles) {
     const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
@@ -686,7 +709,7 @@ function attack(enemy) {
 function defeat(enemy) {
   game.defeated++;
   game.drops.push({
-    x: enemy.x, y: enemy.y, age: 0, xp: enemy.boss ? 24 : enemy.captain ? 15 : enemy.rare ? 11 : 5,
+    x: enemy.x, y: enemy.y, age: 0, weapon:game.defeated === 3 || enemy.rare || enemy.captain || enemy.boss, xp: enemy.boss ? 75 : enemy.captain ? 55 : enemy.rare ? 45 : 24,
     gold: enemy.boss ? 28 : enemy.captain ? 17 : enemy.rare ? 9 : 2,
     reward: enemy.boss ? 'boss' : enemy.captain ? 'captain' : enemy.rare ? 'rare' : null,
   });
@@ -694,12 +717,17 @@ function defeat(enemy) {
 }
 
 function collect(drop) {
+  if (drop.weapon) {
+    const s = game.siege;
+    const chance = {rare:.0005, captain:.0001, boss:.001}[drop.reward] || 0;
+    s.weaponQueue.push(Math.random()<chance ? legendaryWeapon : weapons[s.weaponIndex++ % weapons.length]);
+  }
   game.gold += drop.gold;
   game.xp += drop.xp;
   while (game.xp >= game.xpNeeded) {
     game.xp -= game.xpNeeded;
     game.level++;
-    game.xpNeeded += 10;
+    game.xpNeeded += 5;
     if (game.handLimit < 13) {
       game.levelsSinceHandGrowth++;
       if (Math.random() < game.levelsSinceHandGrowth / 4) {
@@ -707,7 +735,7 @@ function collect(drop) {
         game.levelsSinceHandGrowth = 0;
       }
     }
-    game.rewards.push('level');
+    game.rewards.push([6,12,18].includes(game.level) ? 'milestone' : 'level');
   }
   if (drop.reward) game.rewards.push(drop.reward);
   soundscape.play('drop');
@@ -764,25 +792,43 @@ function update(dt) {
     spawnEnemy();
     game.nextSpawn = game.time + waves[game.wave].delay;
   }
+  tickSiege(dt);
+  const storm = kind => game.siege.fields.some(f=>f.kind===kind);
+  const blind = storm('sand');
+  const moveScale = storm('frost') ? .5 : blind ? .8 : 1;
   for (const enemy of game.enemies) {
-    const towardGate = clamp((W / 2 - enemy.x) * .037, -15, 15);
-    enemy.x = clamp(enemy.x + (towardGate + 12 * Math.sin(game.time * 2 + enemy.phase)) * dt,
-      LEFT + enemy.radius, RIGHT - enemy.radius);
-    enemy.y += enemy.speed * dt;
+    if (enemy.hp<=0) continue;
+    const s = game.siege;
+    const barrier = s.fence>0 ? WALL_TOP-47 : WALL_TOP-9;
+    if (enemy.y < barrier && !(enemy.rootUntil > game.time)) {
+      const inward = clamp((W/2-enemy.x)*.037,-15,15);
+      enemy.x=clamp(enemy.x+(inward+12*Math.sin(game.time*2+enemy.phase))*dt*moveScale,LEFT+enemy.radius,RIGHT-enemy.radius);
+      enemy.y=Math.min(barrier,enemy.y+enemy.speed*dt*moveScale);
+      enemy.siegeTime=null;
+    }
     enemy.flash -= dt;
-    if (enemy.shooter && enemy.y > 105) {
-      enemy.shot -= dt;
-      if (enemy.shot <= 0) {
+    if (!blind && enemy.shooter && enemy.y>105) {
+      enemy.shot-=dt;
+      if(enemy.shot<=0) {
         attack(enemy);
         enemy.shot = enemy.boss ? .95 : game.wave === 0 ? random(2.5, 3.3) : random(1.3, 2.1);
       }
     }
-    if (enemy.y >= WALL_TOP - 9) {
-      game.gate = Math.max(0, game.gate - (enemy.boss ? 40 : enemy.captain ? 18 : game.wave === 0 ? 3 : 5));
-      enemy.hp = 0;
-      game.impact = .27;
-      addSparks(enemy.x, enemy.y, '#ffa66d', 17);
-      soundscape.play('hurt');
+    const decoy = nearest(enemy,s.clones,enemy.radius+30);
+    if (decoy && !blind && (enemy.nextMelee ?? 0)<=game.time) {
+      decoy.hp -= enemy.boss ? 12 : 4;
+      enemy.nextMelee=game.time+1.8;
+      addSparks(decoy.x,decoy.y,'#b3e8fd',6);
+    }
+    if(enemy.y>=barrier && !blind && !decoy) {
+      if(enemy.siegeTime===null) enemy.siegeTime=game.time+1.6;
+      if(game.time>=enemy.siegeTime) {
+        const damage=enemy.boss?7:enemy.captain?4:game.wave===0?1:2;
+        if(s.fence>0) s.fence=Math.max(0,s.fence-damage);
+        else game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
+        enemy.siegeTime=game.time+2.7;
+        addSparks(enemy.x,enemy.y+10,'#ffba6d',8);
+      }
     }
   }
   game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
@@ -798,7 +844,9 @@ function update(dt) {
   for (const bullet of game.bullets) {
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
-    if (distance(bullet, player) < bullet.r + 12) {
+    const clone = nearest(bullet,game.siege.clones,bullet.r+13);
+    if (clone) { bullet.spent=true; clone.hp-=bullet.damage; }
+    else if (distance(bullet, player) < bullet.r + 12) {
       bullet.spent = true;
       damagePlayer(bullet.damage);
     }
@@ -824,6 +872,7 @@ function update(dt) {
   }
   game.particles = game.particles.filter(particle => particle.life > 0);
   if (!player.hp || !game.gate) return finish(false);
+  if (game.siege.weaponQueue.length) { weaponLoot(); if(mode!=='playing') return; }
   if (game.rewards.length) return displayReward();
   if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length) {
     if (game.intermission === null) {
@@ -842,6 +891,12 @@ function update(dt) {
 }
 
 const rewards = [
+  {name:'疾射',describe:n=>'普攻及武器攻速 +'+n*20+'%',apply:n=>game.siege.attackSpeed+=.2*n},
+  {name:'冰之書',describe:()=>'水同花施放全場暴風雪',available:()=>!game.siege.ice,apply:()=>game.siege.ice=true},
+  {name:'修築柵欄',describe:n=>'城牆前增加 '+n*18+' 點柵欄耐久',apply:n=>game.siege.fence+=18*n},
+  {name:'戰塔',describe:()=>'城牆部署連射弩塔',apply:()=>addTower('tower')},
+  {name:'炮塔',describe:()=>'部署範圍轟擊炮塔',apply:()=>addTower('cannon')},
+  {name:'加固城牆',describe:()=>'修復 20 耐久，攻城傷害減 1（最低 1）',apply:()=>{game.gate=Math.min(100,game.gate+20);game.siege.wallArmor++;}},
   { name: '迅步', describe: n => '移速 +' + n * 7 + '%', apply: n => game.player.speed *= 1 + n * .07 },
   { name: '擴源', describe: n => 'Mana 上限 +' + n, apply: n => { game.player.maxMana += n; game.player.mana += n; } },
   { name: '遠視', describe: n => '最大施法距離 +' + n * 14, apply: n => game.rangeBonus += n * 14 },
@@ -852,13 +907,14 @@ const rewards = [
 
 function rollRarity(source) {
   let roll = Math.random() * 100;
-  return rarityWeights[source].findIndex(weight => (roll -= weight) < 0);
+  return (rarityWeights[source] || rarityWeights.level).findIndex(weight => (roll -= weight) < 0);
 }
 
 function setMode(next) {
   mode = next;
   byId('overlay').classList.toggle('title-screen', next === 'title');
   if (mode !== 'playing') {
+    if (game) game.siege.placing=false;
     clearPointer();
     clearJoystick();
     padAim = null;
@@ -872,9 +928,10 @@ function displayReward() {
   setMode('reward');
   soundscape.play('level');
   const source = game.rewards.shift();
-  showPanel('三選一增幅', rewardSources[source] + ' · 選擇一項增幅', false, '手牌上限 ' + game.handLimit + ' 張');
-  const options = [...rewards];
+  showPanel(source==='opening' ? '開局三選一' : '三選一增幅', rewardSources[source] + ' · 選擇一項增幅', false, '手牌上限 ' + game.handLimit + ' 張');
+  const options = rewards.filter(r=>!r.available || r.available());
   shuffle(options);
+  if (source==='milestone') options.unshift({name:kitNames[game.siege.role]+'強化',describe:()=> kitNames[game.siege.role]+'上限 +1，提升技能威力',apply:()=>game.siege.tier++});
   const buttons = options.slice(0, 3).map(option => {
     const rarity = rollRarity(source);
     const [label, color] = rarities[rarity];
@@ -947,9 +1004,9 @@ startButton.onclick = () => {
   if (orientationBlocked) return;
   if (mode === 'paused') return pause();
   void soundscape.start();
-  startGame();
+  chooseCharacter();
 };
-restartButton.onclick = startGame;
+restartButton.onclick = chooseCharacter;
 byId('pause').onclick = pause;
 byId('sound').onclick = toggleSound;
 window.addEventListener('keydown', event => {
@@ -959,9 +1016,14 @@ window.addEventListener('keydown', event => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
-    if (pointer) clearPointer();
+    if(game?.siege.placing) game.siege.placing=false;
+    else if (pointer) clearPointer();
     else if (padAim) padAim = null;
     else pause();
+  }
+  if(mode==='playing' && !event.repeat && !pointer && !padAim) {
+    if(code==='KeyQ') beginClone();
+    if(code==='Space') { event.preventDefault(); if (!game.siege.placing) autoCast(); }
   }
   if (mode === 'playing') keys.add(code);
 });
@@ -1072,21 +1134,11 @@ function drawEnemy(enemy, time) {
   ctx.save();
   ctx.translate(x, y);
   ellipse(0, radius * .7, radius * 1.05, radius * .44, '#0008');
-  ctx.scale(radius / 15, radius / 15);
-  const step = Math.sin(time * 13 + enemy.phase) * 3;
-  const skin = enemy.flash > 0 ? '#fff1da' : '#272337';
-  if (shooter) {
-    const flap = Math.cos(time * 12 + enemy.phase) * 4;
-    polygon([[-25, -7 - flap], [-18, 9], [-9, 5], [0, 14], [9, 5], [18, 9], [25, -7 - flap], [7, -4], [0, -11], [-7, -4]], skin, color);
-    polygon([[-8, -2], [-6, -13], [-1, -8], [1, -8], [6, -13], [8, -2], [0, 7]], '#4c405b', '#ac95bb');
-  } else {
-    ellipse(-5, 9 + step, 3, 6, '#121421');
-    ellipse(5, 9 - step, 3, 6, '#121421');
-    polygon([[-10, -4], [-5, -12], [5, -12], [10, -4], [8, 10], [-8, 10]], skin, color);
-    polygon([[-7, -5], [0, -11], [7, -5], [3, 4], [-3, 4]], '#a49ab5');
-  }
-  ellipse(-3.4, -2, 1.6, 1.5, color);
-  ellipse(3.4, -2, 1.6, 1.5, color);
+  const size = radius*3.5;
+  const step = Math.sin(time*8+enemy.phase);
+  ctx.rotate(step*.036);
+  if (enemy.flash>0) ctx.filter='brightness(1.55)';
+  atlasStamp(creatureArt,enemy.skin ?? 0,0,-radius*.35+step*1.8,size);
   ctx.restore();
   if (boss || captain || rare || enemy.hp < enemy.maxHp) {
     ctx.fillStyle = '#090e17';
@@ -1154,6 +1206,7 @@ function render(time) {
     const color = elements[cast.element].light;
     const age = clamp((game.time - cast.start) / .69, 0, 1);
     drawFusion(cast, age);
+    spellTrail(cast,age);
     traceShape(cast);
     ctx.globalAlpha = (1 - age) * .19;
     ctx.fillStyle = color;
@@ -1164,6 +1217,7 @@ function render(time) {
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
+  drawSiege(time);
   drawAim();
   for (const drop of game.drops) {
     const color = drop.reward ? '#ffa8ff' : '#ffde80';
@@ -1174,6 +1228,7 @@ function render(time) {
   for (const particle of game.particles) drawParticle(particle);
   drawMage(game.player, time);
   for (const bullet of game.bullets) {
+    atlasStamp(magicArt,0,bullet.x,bullet.y,bullet.r*5);
     ellipse(bullet.x, bullet.y, bullet.r + 4, bullet.r + 4, '#ff5a2349');
     ellipse(bullet.x, bullet.y, bullet.r + 1, bullet.r + 1, '#ff803e');
     ellipse(bullet.x, bullet.y, bullet.r * .55, bullet.r * .55, '#fff5b6');
@@ -1201,3 +1256,13 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+
+byId('clone').onclick = beginClone;
+stage.addEventListener('pointermove', event=>{
+  if(game?.siege.placing && mode==='playing') game.siege.cursor=pointFromEvent(event);
+});
+stage.addEventListener('pointerdown', event=>{
+  if(!game?.siege.placing || mode!=='playing' || event.target.closest('button')) return;
+  event.stopPropagation();
+  summon(pointFromEvent(event));
+},true);

@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.1e</title>
-  <link rel="stylesheet" href="game.css?v=0.1e">
+  <title>鋤DEE魔法守城 · 0.2a</title>
+  <link rel="stylesheet" href="game.css?v=0.2a">
   <script defer src="audio.js"></script>
-  <script defer src="card-effects.js?v=0.1e"></script>
-  <script defer src="game.js?v=0.1e"></script>
+  <script defer src="card-effects.js?v=0.2a"></script>
+  <script defer src="siege.js?v=0.2a"></script>
+  <script defer src="game.js?v=0.2a"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -22,13 +23,14 @@
     <aside id="combo"><strong id="hit">0</strong><span>HIT</span><b id="mult">×1.00</b></aside>
     <div id="notice" role="status"></div>
     <div id="training"></div>
+    <div id="field-state"></div>
     <div id="skills" aria-label="主動技能欄">
-      <button type="button" disabled aria-label="主動技能欄一，原型尚未解鎖">✧</button>
+      <button id="clone" type="button" title="幻影分身 [Q]，再指定位置" aria-label="部署幻影分身">分身</button>
       <button type="button" disabled aria-label="主動技能欄二，原型尚未解鎖">✧</button>
       <button type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
     </div>
     <div id="joystick-zone" aria-label="觸控移動區"><div id="joystick" aria-hidden="true"><i></i></div></div>
-    <div id="loot"><span class="coin" title="金幣">◈ <b id="gold">0</b></span><span class="equipment" title="武器欄">⚔</span><span class="equipment" title="防具欄">⬡</span><span class="equipment" title="飾品欄">◇</span></div>
+    <div id="loot"><span class="coin" title="金幣">◈ <b id="gold">0</b></span><span class="equipment" id="weapon-slot" title="武器欄">⚔</span><span class="equipment" title="防具欄">⬡</span><span class="equipment" title="飾品欄">◇</span></div>
     <div id="vitals">
       <div class="orb life"><i id="hp-fill"></i><strong id="hp"></strong><small>HP</small></div>
       <div class="center-stats"><span id="level"></span><div class="xp" title="EXP"><i id="xp-fill"></i></div><small id="gate"></small></div>
@@ -41,25 +43,25 @@
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.1e</div>
+      <div class="eyebrow" id="version">原型 · 0.2a</div>
       <h1 id="heading"><span>鋤<b>DEE</b></span>魔法守城</h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
       <div id="instructions">
         <div class="controls keyboard-help">
           <div><kbd>W A S D</kbd><span>城牆走位</span></div>
           <div><kbd>左鍵</kbd><span>點牌選擇，拖牌瞄準</span></div>
-          <div><kbd>右鍵</kbd><span>清除選牌</span></div>
+          <div><kbd>空白／Q</kbd><span>自動瞄準／部署分身</span></div>
           <div><kbd>Esc</kbd><span>取消拖曳／暫停</span></div>
         </div>
         <div class="controls touch-help">
           <div><kbd>左手</kbd><span>按住畫面左側，再推動搖桿</span></div>
-          <div><kbd>右手</kbd><span>點牌組牌，拖到戰場放手</span></div>
+          <div><kbd>右手</kbd><span>選牌後短推自動施法，長拖瞄準</span></div>
         </div>
         <div class="controls pad-help">
           <div><kbd>左搖桿</kbd><span>走位</span></div>
           <div><kbd>L1／R1</kbd><span>揀牌位置，按 L3 切換選牌</span></div>
           <div><kbd>右搖桿</kbd><span>按住 R2／ZR／RT 瞄準，放開施法</span></div>
-          <div><kbd>Start／+</kbd><span>暫停</span></div>
+          <div><kbd>Start／+</kbd><span>暫停；Y 輔助施法，X 分身</span></div>
         </div>
       </div>
       <div id="actions"><button class="primary" id="start">開始守城</button><button id="restart" hidden>重新開始</button></div>
