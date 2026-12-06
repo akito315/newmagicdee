@@ -931,11 +931,11 @@ html.touch-device, #training:not(:empty) {
 /* Keep all tilted card corners visible at the bottom of the safe viewport. */
 #hud #cards {
   --previous-face:clamp(46px,6.3cqw,90px);
-  --battle-face:calc(var(--previous-face)*.85);
-  --fan-clearance:calc(.87em + var(--battle-face)*.28 + 2px);
+  --battle-face:calc(var(--previous-face)*.78);
+  --fan-clearance:calc(.48em + var(--battle-face)*.25 + 1px);
   --card-height: calc(var(--battle-face) * 1.28);
   width: min(calc(98.9% - var(--hand-start)), 37%, 680px);
-  bottom:max(var(--fan-clearance),calc(2.05% - var(--card-height)*.45));
+  bottom:var(--fan-clearance);
 }
 #hud #hand { --face: var(--battle-face); }
 @container (max-width:680px) {
@@ -1045,10 +1045,6 @@ html.touch-device, #training:not(:empty) {
 #test-gate button { min-height:44px; padding:0 .9em; }
 #test-message { color:#ffd096; }
 
-/* Keep the lowest touch target clear of the home gesture even on a two-row deal. */
-.touch-device #hud #cards {
-  bottom:max(var(--fan-clearance),calc(29px + .7em + var(--previous-face)*.11 - var(--previous-face)*1.28*.30));
-}
 #hand .card { transition:transform .14s ease-out,opacity .1s linear; }
 #hand .card.reveal-field { opacity:.55; }
 @media (prefers-reduced-motion:reduce) { #hand .card { transition:none; } }
@@ -1071,7 +1067,7 @@ html.touch-device, #training:not(:empty) {
   width:var(--rail-size);height:var(--rail-size);
 }
 #action-rail #skills #third-skill:disabled {display:none;}
-#hud #action-rail #hand-top button {display:block;opacity:.30;}
+#hud #action-rail #hand-top button {display:block;opacity:1;}
 #action-rail #hand-top button:is(:active,:focus-visible) {outline:2px solid #fff4c1;outline-offset:1px;}
 #action-rail #skills button {pointer-events:auto;}
 #hud #action-rail #skills {pointer-events:auto;}

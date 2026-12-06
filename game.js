@@ -814,8 +814,8 @@ function renderHand(deal = false, delay = 0) {
     const node = cardNode(card, true);
     const offset = index - (game.hand.length - 1) / 2;
     const position = offset * 2 / (game.hand.length - 1);
-    node.style.setProperty('--arc', (position ** 2 * .7) + 'em');
-    node.style.setProperty('--angle', (position * 12) + 'deg');
+    node.style.setProperty('--arc', (position ** 2 * .32) + 'em');
+    node.style.setProperty('--angle', (position * 9) + 'deg');
     node.style.setProperty('--index', index);
     if (deal) {
       node.style.setProperty('--deal-delay', delay + 'ms');
