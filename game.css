@@ -606,3 +606,27 @@ html.touch-device body {
 @media (prefers-reduced-motion:reduce) { #focus-veil { transition:none; } }
 
 .touch-device #skills #clone { min-width:44px; min-height:44px; touch-action:none; }
+
+#skills:has([data-stock]) { justify-items:end; }
+#skills #clone[data-stock] { width:auto; height:auto; min-width:4.4em; padding:.3em .42em; font-variant-numeric:tabular-nums; }
+#clone[data-stock]::before { content:attr(data-stock); display:block; font-size:max(10px,.74em); line-height:1.3; margin-bottom:.16em; color:#f2d29e; }
+#clone[data-stock]::after { font-size:max(10px,.76em); line-height:1.3; color:#d0ebe8; }
+
+#bestiary { width:min(86vw,42rem); max-height:92dvh; padding:clamp(12px,2.6vh,25px) clamp(16px,2.8vw,32px); color:#f4e9d5; background:linear-gradient(125deg,#242735,#111722 75%); border:1px solid #a48a63; border-radius:10px; box-shadow:0 16px 70px #05070c; }
+#bestiary::backdrop { background:#070912ce; }
+#bestiary header,#bestiary nav { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#bestiary h2 { margin:0; font:600 clamp(17px,2.1vw,26px)/1.3 Georgia,serif; color:#eac88b; }
+#bestiary button { min-height:44px; padding:0 1em; }
+#bestiary nav { border-top:1px solid #a48a6359; padding-top:8px; }
+#enemy-page { color:#cab898; font-variant-numeric:tabular-nums; }
+.enemy-entry { display:grid; grid-template-columns:34% 1fr; gap:4%; align-items:center; padding:8px 0 14px; }
+.enemy-plate { display:grid; place-items:center; background:radial-gradient(ellipse,color-mix(in srgb,var(--enemy-color) 20%,transparent),transparent 70%); }
+#enemy-portrait { width:min(100%,36dvh); aspect-ratio:1; background-size:400% 200%; background-repeat:no-repeat; }
+@media (prefers-reduced-motion:no-preference) { #bestiary[open] #enemy-portrait { animation:codex-stride .85s steps(1,end) infinite; } }
+@keyframes codex-stride { 0% {background-position:0 0} 25% {background-position:33.3333% 0} 50% {background-position:66.6667% 0} 75% {background-position:100% 0} }
+.enemy-entry h3 { margin:.2em 0 .45em; font-size:clamp(22px,3.1vw,36px); }
+.enemy-entry small { color:#cfbeaa; }
+.enemy-affinities { display:flex; flex-wrap:wrap; gap:.6em; }
+.enemy-affinities span { border:1px solid #88765d88; padding:.25em .65em; border-radius:3px; font-size:clamp(12px,1.7vw,15px); }
+.enemy-entry p { margin:.7em 0 0; font-size:clamp(13px,1.8vw,16px); line-height:1.55; }
+.title-screen #actions { flex-wrap:wrap; }

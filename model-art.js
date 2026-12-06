@@ -6,7 +6,15 @@ function loadModel(name) {
   return image;
 }
 
-const enemyModels = ['raider','archer','void-bat','void-wolf','siege-ogre','overlord'].map(loadModel);
+const enemySpecies = [
+  {art:'raider', name:'哥布林突襲兵', element:2, rank:'步兵', tactics:'貼近防線後持續劈砍。把地雷放在佢同柵欄之間，可以截住成排步兵。'},
+  {art:'archer', name:'骷髏弓手', element:0, rank:'射手', tactics:'瞄準後射出一箭。見到金色瞄準線先橫移，可以引佢射向舊位置。'},
+  {art:'void-bat', name:'裂縫翼獸', element:3, rank:'飛行近戰', tactics:'沿戰場飛近防線，貼身攻擊工事。趁佢同前排聚埋，用範圍牌型一齊打。'},
+  {art:'void-wolf', name:'霜脊魔狼', element:1, rank:'稀有敵人', tactics:'向目標散射三發，擊倒可揀增幅。拉開距離，從兩發之間穿過。'},
+  {art:'siege-ogre', name:'裂縫守衛', element:2, rank:'第 5、15 波小王', tactics:'以三發扇形彈幕掩護攻城。佢耐打，可以先清走兩翼敵人，留空位避彈。'},
+  {art:'overlord', name:'裂縫領主', element:3, rank:'第 10、20 波首領', tactics:'連成五線嘅彈幕覆蓋城牆。橫移避開正前方，再用弱點元素集中攻擊。'},
+];
+const enemyModels = enemySpecies.map(species => loadModel(species.art));
 const towerModel = loadModel('watchtower');
 const trapModel = loadModel('rune-snare');
 const lootModel = loadModel('loot-relics');

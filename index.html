@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.2n</title>
-  <link rel="stylesheet" href="game.css?v=0.2n">
+  <title>鋤DEE魔法守城 · 0.2o</title>
+  <link rel="stylesheet" href="game.css?v=0.2o">
   <script defer src="audio.js"></script>
   <script defer src="card-effects.js?v=0.2i"></script>
-  <script defer src="siege.js?v=0.2n"></script>
+  <script defer src="siege.js?v=0.2o"></script>
   <script defer src="battlefield-fx.js?v=0.2i"></script>
-  <script defer src="model-art.js?v=0.2n"></script>
-  <script defer src="game.js?v=0.2n"></script>
+  <script defer src="model-art.js?v=0.2o"></script>
+  <script defer src="game.js?v=0.2o"></script>
   <script defer src="shop.js?v=0.2n"></script>
 </head>
 <body>
@@ -48,7 +48,7 @@
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.2n</div>
+      <div class="eyebrow" id="version">原型 · 0.2o</div>
       <h1 id="heading"><span>鋤<b>DEE</b></span>魔法守城</h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
       <div id="instructions">
@@ -71,11 +71,19 @@
       </div>
       <section id="owned-augments" hidden aria-label="本局已選增幅"></section>
       <div id="shop-shelf" hidden></div>
-      <div id="actions"><button class="primary" id="start">開始守城</button><button id="restart" hidden>重新開始</button><button type="button" id="settings-open">設定</button></div>
+      <div id="actions"><button class="primary" id="start">開始守城</button><button id="restart" hidden>重新開始</button><button type="button" id="bestiary-open">敵人圖鑑</button><button type="button" id="settings-open">設定</button></div>
       <small id="footnote">20 波守城 · 支援鍵鼠、觸控同手柄</small>
     </div>
   </section>
   <div id="ghosts" aria-hidden="true"></div>
+  <dialog id="bestiary" aria-labelledby="bestiary-title">
+    <header><h2 id="bestiary-title">敵人圖鑑</h2><form method="dialog"><button aria-label="關閉圖鑑">✕</button></form></header>
+    <div class="enemy-entry" aria-live="polite">
+      <div class="enemy-plate"><i id="enemy-portrait" aria-hidden="true"></i></div>
+      <article><small id="enemy-rank"></small><h3 id="enemy-name"></h3><div class="enemy-affinities"><span>本身屬性 <b id="enemy-element"></b></span><span>弱點 <b id="enemy-weakness"></b></span></div><p id="enemy-tactics"></p></article>
+    </div>
+    <nav aria-label="翻閱圖鑑"><button id="prev-enemy">上一隻</button><span id="enemy-page"></span><button id="next-enemy">下一隻</button></nav>
+  </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog"><h2 id="settings-title">操作設定</h2>
       <label for="quick-pick"><input type="checkbox" id="quick-pick"> 自動揀牌型</label>

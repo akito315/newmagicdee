@@ -11,7 +11,7 @@ const apprentice = new Image();
 apprentice.src = 'assets/apprentice-eight.webp';
 const heroSprites = ['apprentice', 'puppeteer', 'trap-mage', 'artificer'].map(name => {
   const sprite = new Image();
-  sprite.src = 'assets/' + name + '-action.webp';
+  sprite.src = 'assets/' + name + '-action.webp' + (name === 'trap-mage' ? '?v=0.2o' : '');
   return sprite;
 });
 const W = canvas.width;
@@ -33,6 +33,19 @@ const elements = [
   { name: '土', ink: '#725024', light: '#edc180' },
   { name: '風', ink: '#216751', light: '#a1f2cf' },
 ];
+
+// Indexed by the attacking element. Fire beats wind, water beats fire, and so on.
+const strongAgainst = [3, 0, 1, 2];
+const weaknessOf = element => strongAgainst.indexOf(element);
+function affinityFor(attack, target) {
+  if (strongAgainst[attack] === target) return .26;
+  if (strongAgainst[target] === attack) return -.16;
+  return 0;
+}
+
+function spellAffinity(weights, target) {
+  return 1 + .26 * weights[weaknessOf(target)] - .16 * weights[strongAgainst[target]];
+}
 
 // TEST: shape, cost, reach, radius or beam half-width, damage, pulse count.
 const spells = {
@@ -113,6 +126,7 @@ function syncOrientation() {
   stage.inert = blocked;
   if (blocked) {
     if (settingsDialog.open) settingsDialog.close();
+    if (bestiary.open) bestiary.close();
     if (game) game.siege.placing=false;
     clearPointer();
     clearThumbAim();
@@ -194,6 +208,31 @@ focusSetting.onchange = () => {
 const assistSetting = byId('assist-mode');
 const assistButton = byId('assist-cast');
 const settingsDialog = byId('settings');
+const bestiary = byId('bestiary');
+let speciesIndex = 0;
+function displaySpecies(index) {
+  speciesIndex = (index + enemySpecies.length) % enemySpecies.length;
+  const species = enemySpecies[speciesIndex];
+  const own = elements[species.element], weak = elements[weaknessOf(species.element)];
+  byId('enemy-name').textContent = species.name;
+  byId('enemy-rank').textContent = species.rank;
+  byId('enemy-tactics').textContent = species.tactics;
+  byId('enemy-element').textContent = own.name;
+  byId('enemy-element').style.color = own.light;
+  byId('enemy-weakness').textContent = weak.name;
+  byId('enemy-weakness').style.color = weak.light;
+  byId('enemy-portrait').style.backgroundImage = 'url("' + enemyModels[speciesIndex].src + '")';
+  bestiary.style.setProperty('--enemy-color', own.light);
+  byId('enemy-page').textContent = (speciesIndex + 1) + ' / ' + enemySpecies.length;
+}
+byId('bestiary-open').onclick = () => { displaySpecies(speciesIndex); bestiary.showModal(); };
+byId('prev-enemy').onclick = () => displaySpecies(speciesIndex - 1);
+byId('next-enemy').onclick = () => displaySpecies(speciesIndex + 1);
+bestiary.addEventListener('keydown', event => {
+  if(event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  event.preventDefault();
+  displaySpecies(speciesIndex + (event.key === 'ArrowLeft' ? -1 : 1));
+});
 const settingsButton = byId('settings-open');
 settingsButton.onclick = () => settingsDialog.showModal();
 try {
@@ -274,6 +313,11 @@ function pollGamepad(dt) {
   if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
 
   const menuButton = pressed(9) || pressed(6);
+  if (bestiary.open) {
+    if (menuButton || pressed(0)) bestiary.close();
+    else if (pressed(14) || pressed(15) || pressed(1)) displaySpecies(speciesIndex + (pressed(14) ? -1 : 1));
+    return;
+  }
   if (settingsDialog.open) {
     if (menuButton || pressed(0)) settingsDialog.close();
     else if (pressed(12) || pressed(13)) {
@@ -442,11 +486,20 @@ function refreshHud() {
   const { player } = game;
   if (player.mana !== selectionMana) refreshSelection();
   const s = game.siege;
-  byId('clone').textContent = s.placing ? '指定' : s.cloneReady > game.time ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
-  const skillButton=byId('clone');
-  if (s.role===2) skillButton.dataset.count=s.units.length+'/'+trapLimit;
-  else delete skillButton.dataset.count;
-  byId('clone').classList.toggle('armed',s.placing);
+  const waiting = s.role === 3 ? s.turretKits === 0 : s.cloneReady > game.time;
+  fixedSkillButton.textContent = s.placing ? '指定' : waiting ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
+  if (s.role === 2 || s.role === 3) {
+    const count = s.units.length+'/'+reserveLimit(s);
+    fixedSkillButton.dataset.count = s.role === 3 ? '場上 '+count : count;
+  } else delete fixedSkillButton.dataset.count;
+  if (s.role === 3) {
+    const stock = '備用 '+s.turretKits+'/'+turretKitMax;
+    fixedSkillButton.dataset.stock = stock;
+    const label = '元素箭塔 · '+fixedSkillButton.dataset.count+' · '+stock;
+    fixedSkillButton.setAttribute('aria-label',label);
+    fixedSkillButton.title = label+' [Q]';
+  } else delete fixedSkillButton.dataset.stock;
+  fixedSkillButton.classList.toggle('armed',s.placing);
   for (const [slot,label] of Object.entries(slotLabels)) {
     const item = s[slot], el = byId(slot+'-slot');
     el.textContent = item ? '' : {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
@@ -902,10 +955,7 @@ function advanceCasts() {
     if (cast.pulse >= cast.spell.pulses || game.time < cast.next) continue;
     for (const enemy of game.enemies) {
       if (enemy.hp <= 0 || !spellOverlaps(cast, enemy)) continue;
-      const strong = [3, 0, 1, 2].indexOf(enemy.element);
-      const weakness = cast.weights[strong] || 0;
-      const resistance = cast.weights[[3, 0, 1, 2][enemy.element]] || 0;
-      const damage = Math.round(cast.spell.power * game.power * cast.damageRate * multiplier() * (1 + .26 * weakness - .16 * resistance));
+      const damage = Math.round(cast.spell.power * game.power * cast.damageRate * multiplier() * spellAffinity(cast.weights,enemy.element));
       enemy.hp -= damage;
       enemy.flash = .13;
       game.hit += cast.hitRate;
@@ -935,12 +985,13 @@ function spawnEnemy() {
   const baseHp = boss ? 630 + game.wave * 25 : captain ? 215 + game.wave * 16 : rare ? normalHp * 2.5 : normalHp;
   const hp = Math.round(baseHp * (1 + siegeTier*.20));
   const x = training && game.spawned < 3 ? W / 2 + [0, -110, 120][game.spawned] : random(LEFT + 40, RIGHT - 40);
+  const skin = boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0;
   game.enemies.push({
     x: boss || captain ? W / 2 : x, y: 26,
     speed: (boss ? 34 : random(...wave.speed)) * (1+siegeTier*.025), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
-    skin: boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
-    element: game.spawned % 4, phase: random(0, TAU), flash: 0,
+    skin, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
+    element: enemySpecies[skin].element, phase: random(0, TAU), flash: 0,
   });
   if (boss) showNotice('裂縫領主 · Boss', 3);
   else if (captain) showNotice('裂縫守衛 · 小王', 2);
@@ -1092,10 +1143,11 @@ function update(dt) {
   tickSiege(dt);
   const storm = kind => game.siege.fields.some(f=>f.kind===kind);
   const blind = storm('sand');
-  const moveScale = storm('frost') ? .5 : blind ? .8 : 1;
+  const fieldMoveScale = storm('frost') ? .5 : blind ? .8 : 1;
   for (const enemy of game.enemies) {
     if (enemy.hp<=0) continue;
     const s = game.siege;
+    const moveScale = Math.min(fieldMoveScale, enemy.mineSlowUntil > game.time ? .55 : 1);
     const barrier = s.fence>0 ? WALL_TOP-47 : WALL_TOP-9;
     if (enemy.y < barrier && !(enemy.rootUntil > game.time) && !nearestFort(enemy,enemy.radius+30)) {
       const inward = clamp((W/2-enemy.x)*.037,-15,15);
@@ -1384,7 +1436,7 @@ restartButton.onclick = chooseCharacter;
 byId('pause').onclick = pause;
 byId('sound').onclick = toggleSound;
 window.addEventListener('keydown', event => {
-  if (orientationBlocked || settingsDialog.open) return;
+  if (orientationBlocked || settingsDialog.open || bestiary.open) return;
   useGamepad(false);
   const code = event.code;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
