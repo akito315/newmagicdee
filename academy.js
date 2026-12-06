@@ -18,11 +18,14 @@ function roleAvailable(index) {
 }
 
 const studies = [
-  {id:'stride',name:'輕步',cost:80,detail:'所有角色移速 +7%。'},
-  {id:'mana',name:'魔力儲備',cost:150,detail:'開局 MP 及 MP 上限 +1。'},
-  {id:'masonry',name:'城牆修繕',cost:200,detail:'每守完一波，城門回復 2 點耐久。'},
-  {id:'ward',name:'星紋護盾',cost:300,cd:18,detail:'技 2 · 令自己無敵 2 秒。冷卻 18 秒。'},
-  {id:'frost',name:'霜鎖結界',cost:400,cd:16,detail:'技 2 · 定身自己周圍 250 距離內的敵人 2 秒。冷卻 16 秒。'},
+  {id:'stride',name:'輕步',cost:80,detail:'四名角色移速 +7%。',tactic:'遠攻波橫移避彈時，更快穿過兩輪射擊之間的空隙。'},
+  {id:'mana',name:'魔力儲備',cost:150,detail:'開局 MP 與上限各 +1。',tactic:'同花順消耗 5 MP。留多一點魔力，可以接出一手對子。'},
+  {id:'masonry',name:'城牆修繕',cost:200,detail:'每守完一波，城門回復 2 點耐久，最多回復至 100。',tactic:'適合守得住攻勢、但每波都有零星敵人摸到城門的打法。'},
+  {id:'ward',name:'星紋護盾',cost:300,cd:18,detail:'技 2 · 自身無敵 2 秒。冷卻 18 秒。',tactic:'敵彈交疊、退路被封時啟動。護盾只保護施術者。'},
+  {id:'frost',name:'霜鎖結界',cost:400,cd:16,detail:'技 2 · 定身身邊 250 單位內的敵人 2 秒。冷卻 16 秒。',tactic:'靠近正蓄力破門的敵人再開結界，可以打斷蓄力。'},
+  {id:'resonance',name:'異色共鳴',cost:240,detail:'連續兩手打出不同主元素，第二手回復 1 MP。每 8 秒可觸發一次。',tactic:'主元素取張數最多的元素，同數依火、水、土、風排序。第一手建立共鳴，免費追擊不會消耗共鳴。'},
+  {id:'surge',name:'退軍號角',cost:350,cd:22,detail:'技 2 · 城牆前方 120 單位、你左右各 180 單位內，敵軍被推後 80 單位，領主被推後 20。冷卻 22 秒。',tactic:'走到被包圍的城段吹響號角，替下一手牌爭取時間。'},
+  {id:'arc',name:'連星引雷',cost:420,cd:20,detail:'技 2 · 擊中最接近城牆的敵人，再跳向 160 單位內的敵人，最多共三擊。基礎傷害依次為 32、24、16。冷卻 20 秒。',tactic:'敵人排成隊時出手。閃電會跳向最近的新目標，每個目標最多受擊一次。'},
 ];
 
 let academyProfile={gold:0,owned:[],equipped:null,best:[0,0,0,0]};
@@ -97,9 +100,9 @@ async function vaultAction(action={}) {
   });
 }
 
-const academyItems=[...studies,...roster.map(([name,role,detail],i)=>({
+const academyItems=[...studies.slice(0,5),...roster.map(([name,role,detail],i)=>({
   id:'role-'+i,name,cost:i ? roleCost : 0,role:i,detail:role+'。'+detail
-}))];
+})),...studies.slice(5)];
 const academyDialog=document.getElementById('academy');
 const detailDialog=document.getElementById('academy-detail');
 const studyList=document.getElementById('study-list');
@@ -124,7 +127,7 @@ function academyArt(item) {
     return art;
   }
   const img=document.createElement('img');
-  img.src='assets/study-'+item.id+'.webp';img.alt='';
+  img.src='assets/academy-'+item.id+'.webp';img.alt='';
   return img;
 }
 function goldPrice(value) {
@@ -136,10 +139,13 @@ function goldPrice(value) {
 }
 function renderAcademy() {
   document.getElementById('vault-gold').textContent=academyProfile.gold;
+  const equipped=studies.find(s=>s.id===academyProfile.equipped);
+  document.getElementById('equipped-study').textContent='出陣技 2　'+(equipped ? equipped.name+'　·　冷卻 '+equipped.cd+' 秒' : '空置　·　學習技能後可裝備一招');
   const scroll=studyList.scrollTop;
   studyList.replaceChildren(...academyItems.map(item=>{
     const tile=document.createElement('button'),art=document.createElement('span'),name=document.createElement('strong');
     const state=academyState(item);
+    tile.dataset.kind=item.role!==undefined ? 'role' : item.cd ? 'skill' : 'talent';
     tile.className='academy-tile';tile.dataset.item=item.id;
     tile.setAttribute('aria-haspopup','dialog');
     tile.setAttribute('aria-label',[item.name,item.cost+' 金幣',state,'查看詳情'].filter(Boolean).join(' · '));
@@ -160,6 +166,7 @@ function renderItem(item,message='') {
   document.getElementById('detail-kind').textContent=item.role!==undefined ? '角色契約' : item.cd ? '固定技能 · 技 2' : '共用天賦';
   document.getElementById('detail-name').textContent=item.name;
   document.getElementById('detail-copy').textContent=item.detail;
+  document.getElementById('detail-tactic').textContent=item.tactic || ['分身跟牌施法。把大牌留到分身仍在場時打出。','走位和配牌交給你，傀儡自行選敵。適合專心熟習牌型。','先佈雷再用混合牌掃過地雷，準備迎擊密集敵群。','瞄準箭塔可單獨下令。瞄準敵人可一邊直擊，一邊指揮附近箭塔。'][item.role];
   document.getElementById('detail-art').replaceChildren(academyArt(item));
   document.getElementById('detail-price').replaceChildren(goldPrice(item.cost));
   action.textContent=equip ? '裝備到技 2' : state || (item.role!==undefined ? '解鎖角色' : '學習');
@@ -226,23 +233,54 @@ academyDialog.addEventListener('keydown',event=>{
 
 function applyStudies() {
   const owned=academyProfile.owned;
+  game.talents=studies.filter(item=>!item.cd && owned.includes(item.id)).map(item=>item.id);
   if(owned.includes('stride')) game.player.speed*=1.07;
   if(owned.includes('mana')){game.player.maxMana++;game.player.mana++;}
   if(owned.includes('masonry')) game.gateRepair+=2;
   game.extraSkill=studies.find(item=>item.cd && item.id===academyProfile.equipped);
   game.extraReady=0;
+  game.hasResonance=owned.includes('resonance');
+  game.lastHandElement=null;
+  game.resonanceReady=0;
 }
 
 function useExtraSkill() {
   if(mode!=='playing' || orientationBlocked || !game.extraSkill || game.extraReady>game.time) return;
   if (castStillCooling()) return;
-  startCastRecovery();
   const {player,extraSkill}=game;
+  let targets;
+  if(extraSkill.id==='surge'){
+    targets=game.enemies.filter(e=>e.hp>0 && e.y>=WALL_TOP-120 && e.y<=WALL_TOP && Math.abs(e.x-player.x)<=180);
+  } else if(extraSkill.id==='arc'){
+    const first=game.enemies.reduce((best,e)=>e.hp>0 && (!best || e.y>best.y) ? e : best,null);
+    targets=first ? [first] : [];
+    while(targets.length && targets.length<3){
+      const next=nearest(targets.at(-1),game.enemies.filter(e=>e.hp>0 && !targets.includes(e)),160);
+      if(!next)break;
+      targets.push(next);
+    }
+  }
+  if(targets && !targets.length)return reject(extraSkill.id==='surge' ? '這段城牆前方沒有敵人' : '場上沒有敵人');
+  startCastRecovery();
   if(extraSkill.id==='ward'){
     player.invulnerable=Math.max(player.invulnerable,2);
     game.wardUntil=game.time+2;
     addSparks(player.x,player.y,'#ffdfa0',18,'star');
-  } else {
+  } else if(extraSkill.id==='surge'){
+    for(const enemy of targets){
+      enemy.y=Math.max(24,enemy.y-(enemy.boss ? 20 : 80));
+      if(enemy.breachStart!=null) interruptBreach(enemy);
+      addSparks(enemy.x,enemy.y,'#91e7d6',6,'shard');
+    }
+    game.techEffect={kind:'surge',start:game.time,x:player.x,y:WALL_TOP};
+  } else if(extraSkill.id==='arc'){
+    const points=[{x:player.x,y:player.y-18}];
+    for(const [i,enemy] of targets.entries()){
+      points.push({x:enemy.x,y:enemy.y-10});
+      strike(enemy,[32,24,16][i]*game.power,'#dac1ff',1,extraSkill.name);
+    }
+    game.techEffect={kind:'arc',start:game.time,points};
+  } else if(extraSkill.id==='frost'){
     for(const enemy of game.enemies){
       if(enemy.hp<=0 || distance(player,enemy)>250)continue;
       enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+2);

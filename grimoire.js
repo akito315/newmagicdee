@@ -1,0 +1,139 @@
+'use strict';
+
+const grimoireDialog=byId('grimoire'), grimoireButton=byId('grimoire-open');
+const bookNav=[...grimoireDialog.querySelectorAll('nav button')];
+const bookContents=byId('grimoire-content');
+const handRecipes={
+  single:'任意一張', pair:'兩張同點', triple:'三張同點', straight:'五張連號',
+  flush:'五張同元素',house:'三張同點配一對',four:'四張同點，可加一張',royal:'同元素五張連號'
+};
+const handNames={pair:'對子',house:'骷髏（葫蘆）'};
+const fieldRecipes={
+  fire:['火同花','六秒火雨，愈落愈痛。'],frost:['水同花＋冰之書','持續低傷害，全軍移速減半。'],
+  quake:['土同花','震擊全軍，推遲射擊及攻城。'],gale:['風同花','起風一刻及其後每秒，清除場上敵彈。'],
+  tide:['水同花順','一波巨浪，將全軍推後最多 95 單位。'],sand:['土風蛇（兩土三風或三土兩風）','減速 20% 並致盲，全軍暫停攻擊。']
+};
+const bookRoles=[
+  '直接打出圖示的形狀。分身會各自朝目標跟牌施法。',
+  '牌會替對應元素的傀儡充能，由牠們的普攻打出效果。命中範圍與穿透取決於武器。',
+  '用牌型範圍掃過已有地雷可以注入元素，沒有命中地雷就於落點佈雷。敵人觸發後受到圓形爆風。',
+  '對敵可按圖示直擊，威力為標準的 65%。對塔出牌則指揮該塔；朝敵人出牌亦可指揮射程內的箭塔。'
+];
+function bookNode(tag,copy,cls=''){
+  const n=document.createElement(tag);n.textContent=copy;if(cls)n.className=cls;return n;
+}
+function shapeMeasure(spell){
+  if(spell.shape==='line')return '直線闊 '+spell.size*2;
+  if(spell.shape==='area')return '圓形半徑 '+spell.size;
+  return '扇形 '+Math.round(2*spell.size*180/Math.PI)+'°';
+}
+function drawRange(canvas,spell){
+  // All eight plates use the same world-to-canvas scale and the same example aim point.
+  const c=canvas.getContext('2d');
+  canvas.width=600;canvas.height=288;
+  c.scale(2,2);
+  const scale=.28,ox=66,oy=72;
+  const color={line:'#8adddd',area:'#ebbd73',cone:'#b6a2ef'}[spell.shape];
+  c.fillStyle='#111c25';c.fillRect(0,0,300,144);
+  c.strokeStyle='#31404a';c.lineWidth=.55;
+  for(let x=ox;x<300;x+=32*scale){c.beginPath();c.moveTo(x,0);c.lineTo(x,144);c.stroke();}
+  for(let y=oy% (32*scale);y<144;y+=32*scale){c.beginPath();c.moveTo(0,y);c.lineTo(300,y);c.stroke();}
+  // The long dimension is horizontal. A uniform scale preserves the fan angle and circle diameter.
+  c.setTransform(2*scale,0,0,2*scale,ox*2,oy*2);
+  const aim=300,reach=spell.reach;
+  c.strokeStyle='#7f9299';c.lineWidth=2;c.setLineDash([8,8]);
+  c.beginPath();c.moveTo(0,0);c.lineTo(reach,0);c.stroke();c.setLineDash([]);
+  c.beginPath();
+  if(spell.shape==='line')c.rect(0,-spell.size,reach,2*spell.size);
+  else if(spell.shape==='area')c.arc(aim,0,spell.size,0,Math.PI*2);
+  else {c.moveTo(0,0);c.arc(0,0,reach,-spell.size,spell.size);c.closePath();}
+  c.fillStyle=color+'42';c.fill();c.lineWidth=3.5;c.strokeStyle=color;c.stroke();
+  c.beginPath();c.moveTo(reach,-12);c.lineTo(reach,12);c.lineWidth=3;c.strokeStyle='#b1bec0';c.stroke();
+  c.beginPath();c.arc(0,0,7,0,2*Math.PI);c.fillStyle='#ffeed0';c.fill();
+  c.beginPath();c.moveTo(aim-9,0);c.lineTo(aim+9,0);c.moveTo(aim,-9);c.lineTo(aim,9);c.lineWidth=3;c.strokeStyle='#fff6da';c.stroke();
+}
+function handPlate([id,spell]){
+  const article=bookNode('article','','hand-plate');
+  const top=document.createElement('header');
+  top.append(bookNode('h3',handNames[id] || spell.name),bookNode('b',spell.cost+' MP','book-cost'));
+  const diagram=document.createElement('canvas');diagram.setAttribute('aria-hidden','true');
+  drawRange(diagram,spell);
+  article.append(top,bookNode('p',handRecipes[id],'book-recipe'),diagram,bookNode('strong',shapeMeasure(spell)),
+    bookNode('small','射程 '+spell.reach+'　·　'+spell.pulses+' 段'));
+  return article;
+}
+function reactionText(m){
+  const parts=[];
+  if(m.pull)parts.push('牽引最多 '+m.pull+' 單位');
+  if(m.push)parts.push('擊退最多 '+m.push+' 單位');
+  if(m.root)parts.push('定身 '+m.root+' 秒');
+  if(m.blind)parts.push('致盲 '+m.blind+' 秒');
+  if(m.slow)parts.push('減速 45%，持續 '+m.slow+' 秒');
+  if(m.scorch)parts.push('灼燒 '+m.scorch+' 秒');
+  if(m.delay)parts.push('射擊至少延遲 '+m.delay+' 秒');
+  return parts.join('，')+'。';
+}
+function bookEntry(name,recipe,detail,color){
+  const article=bookNode('article','','book-entry');article.style.setProperty('--accent',color);
+  article.append(bookNode('small',recipe),bookNode('h3',name),bookNode('p',detail));
+  return article;
+}
+function showChapter(chapter){
+  bookNav.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.chapter===chapter)));
+  const grid=bookNode('div','','book-grid '+chapter);
+  let note;
+  if(chapter==='hands'){
+    note='白點是施術者，十字是瞄準點，亮色是命中範圍。八圖比例相同，數字為未加成的戰場單位。';
+    grid.append(...Object.entries(spells).map(handPlate));
+  } else if(chapter==='weather'){
+    note='四個角色都可引發全場法術。落點仍須在合法射程內，同一種天候再次施放會刷新。';
+    for(const [id,[recipe,detail]] of Object.entries(fieldRecipes)){
+      const f=fieldStyles[id];
+      grid.append(bookEntry(f[0],recipe+'　·　'+f[2]+' 秒',detail,({fire:'#ed9970',frost:'#a1dff4',quake:'#d9b78d',gale:'#96d4b5',tide:'#90c7ed',sand:'#e9c488'})[id]));
+    }
+  } else if(chapter==='fusion'){
+    note='混合元素命中後追加反應。土風組成的普通沙塵只影響命中目標，指定土風蛇才會引發全場沙塵暴。';
+    for(const [mask,m] of Object.entries(spellMaterials).filter(([k])=>(k & (k-1))!==0)){
+      const recipe=elements.filter((_,i)=>mask & (1<<i)).map(e=>e.name).join('＋');
+      grid.append(bookEntry(m.name,recipe,reactionText(m),m.ink));
+    }
+  } else {
+    note='四人共用同一副牌，各自用不同方式將牌型送到戰場。';
+    roster.forEach(([name,role],i)=>grid.append(bookEntry(name,role,bookRoles[i],'#dbb981')));
+  }
+  const intro=bookNode('div','','book-intro');
+  intro.append(bookNode('p',note,'book-legend'));
+  if(chapter==='hands'){
+    const play=bookNode('button','觀看施法示範','book-preview');
+    play.type='button';
+    play.onclick=()=>{
+      const running=bookContents.querySelector('video');
+      if(running){running.pause();running.remove();play.textContent='觀看施法示範';return;}
+      const film=document.createElement('video');
+      film.src='design/0.3q-hand-spells.mp4';film.controls=true;film.playsInline=true;
+      film.setAttribute('aria-label','主角八種牌型的瞄準及施法實機畫面');
+      intro.after(film);play.textContent='收起示範';film.play().catch(()=>{});
+    };
+    intro.append(play);
+  }
+  bookContents.replaceChildren(intro,grid);
+  bookContents.scrollTop=0;
+}
+function openGrimoire(){
+  if(!grimoireDialog.open){showChapter('hands');grimoireDialog.showModal();bookNav[0].focus();}
+}
+bookNav.forEach(b=>b.onclick=()=>showChapter(b.dataset.chapter));
+grimoireButton.onclick=openGrimoire;
+grimoireDialog.addEventListener('close',()=>{if(!grimoireDialog.open)bookContents.replaceChildren();});
+function handleGrimoirePad(menu,pressed,right,dt){
+  if(!grimoireDialog.open)return false;
+  if(menu || pressed(0))grimoireDialog.close();
+  else if(pressed(1) && bookContents.querySelector('.book-preview'))bookContents.querySelector('.book-preview').click();
+  else if(pressed(14)||pressed(15)){
+    const current=bookNav.findIndex(b=>b.getAttribute('aria-pressed')==='true');
+    const b=bookNav[(current+(pressed(15)?1:-1)+bookNav.length)%bookNav.length];
+    b.click();b.focus();
+  } else bookContents.scrollTop+=right.y*320*dt+(pressed(13)?100:pressed(12)?-100:0);
+  return true;
+}
+if(new URLSearchParams(location.search).get('book')==='1')openGrimoire();

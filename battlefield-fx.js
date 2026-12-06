@@ -31,7 +31,7 @@ function cardElementMask(cards) {
   return cards.reduce((mask,card)=>mask | (1<<card.element),0);
 }
 
-function applyFusion(mask,enemy,center) {
+function applyFusion(mask,enemy,center,burnDamage) {
   if (!(mask & (mask-1)) || enemy.hp<=0) return;
   const m=spellMaterials[mask], now=game.time;
   if (m.blind) enemy.fusionBlindUntil=Math.max(enemy.fusionBlindUntil || 0,now+m.blind);
@@ -46,7 +46,7 @@ function applyFusion(mask,enemy,center) {
   }
   if (m.scorch) {
     const old=enemy.fusionBurn;
-    enemy.fusionBurn={next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name};
+    enemy.fusionBurn={next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name,damage:burnDamage};
   }
 }
 
@@ -381,6 +381,38 @@ function drawWeatherFront(field,time) {
           vortexBands(t,'#c4eedb',false);break;
       }
       ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function drawAcademyTechnique(time){
+  const fx=game.techEffect;
+  if(!fx)return;
+  const t=(time-fx.start)/.65;
+  if(t<0 || t>=1)return;
+  ctx.save();
+  ctx.globalCompositeOperation='screen';
+  ctx.globalAlpha=Math.min(1,(1-t)*2);
+  if(fx.kind==='surge'){
+    const depth=120*(1-(1-t)**2);
+    for(let i=0;i<3;i++){
+      const y=fx.y-depth+i*6;
+      const wave=ctx.createLinearGradient(fx.x-180,0,fx.x+180,0);
+      wave.addColorStop(0,'#80edd600');wave.addColorStop(.25,'#a6f1d9');wave.addColorStop(.75,'#a6f1d9');wave.addColorStop(1,'#80edd600');
+      ctx.strokeStyle=wave;ctx.lineWidth=4-i;ctx.beginPath();ctx.moveTo(fx.x-180,y+6);
+      ctx.bezierCurveTo(fx.x-95,y-12,fx.x+85,y-12,fx.x+180,y+6);ctx.stroke();
+    }
+  } else {
+    for(let j=1;j<fx.points.length;j++){
+      if(t<(j-1)*.10)continue;
+      const a=fx.points[j-1],b=fx.points[j],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
+      ctx.beginPath();ctx.moveTo(a.x,a.y);
+      for(let k=1;k<=12;k++){
+        const f=k/12,shift=matchReducedMotion.matches?0:Math.sin(f*Math.PI)*Math.sin(k*9+j+Math.floor(t*9))*8*(1-t);
+        ctx.lineTo(a.x+dx*f-dy/len*shift,a.y+dy*f+dx/len*shift);
+      }
+      ctx.strokeStyle='#9161f3';ctx.lineWidth=5;ctx.stroke();ctx.strokeStyle='#fff3ff';ctx.lineWidth=1.5;ctx.stroke();
     }
   }
   ctx.restore();

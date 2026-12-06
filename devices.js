@@ -80,7 +80,7 @@ function triggerSeals(cast,cards) {
     if(!sealFor(card)) continue;
     const level=levels[deviceDesigns[card.element][0]];
     if(card.element===1){
-      game.player.hp=Math.min(100,game.player.hp+2+level);
+      game.player.hp=Math.min(game.player.maxHp,game.player.hp+2+level);
       addSparks(game.player.x,game.player.y-16,'#8ee9ff',8,'star');
       continue;
     }

@@ -185,6 +185,24 @@ function onTowerEdge(point) {
   return point.x===edge.x && Math.abs(point.y-edge.y)<=14;
 }
 
+const cloneOutput = .9;
+const cloneVulnerability = 1.1;
+
+function summonClone(end, side) {
+  const s = game.siege;
+  return {
+    ...game.player, end, side, level:game.level, power:game.power, hitMultiplier:multiplier(),
+    attackSpeed:s.attackSpeed, nextAuto:s.nextAuto, nextWeapon:s.nextWeapon,
+    rangeBonus:game.rangeBonus, areaBonus:game.areaBonus, ward:game.ward,
+    pickupHeal:game.pickupHeal, waveHeal:game.waveHeal, manaRegen:game.manaRegen,
+    manaTimer:game.manaTimer, fatigue:game.fatigue.slice(), ice:s.ice, spellCombo:game.spellCombo,
+    castSpeed:game.castSpeed, hitDelay:game.hitDelay, skillTier:s.tier, skillCooldownScale:s.skillCooldownScale,
+    extraSkill:structuredClone(game.extraSkill), talents:game.talents.slice(), deviceLevels:{...game.devices.levels}, evolutions:new Set(game.devices.evolved),
+    weapon:structuredClone(s.weapon), armor:structuredClone(s.armor), charm:structuredClone(s.charm),
+    augments:structuredClone(game.augments)
+  };
+}
+
 function beginClone() {
   if (mode !== 'playing' || orientationBlocked || thumbAim) return;
   const s = game.siege;
@@ -200,8 +218,7 @@ function beginClone() {
     const recovery = Math.max(3, 6 - s.tier);
     s.clones.length = 0;
     for (let i = 0; i < (1+s.tier)*s.summonFactor; i++) {
-      s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:expiresAt,
-        facing:p.facing,shot:game.time+.4,side:i%2 ? 1 : -1});
+      s.clones.push(summonClone(expiresAt,i%2 ? 1 : -1));
     }
     p.castAt=game.time;
     startFixedCooldown(duration + recovery);
@@ -279,9 +296,9 @@ const fieldStyles = {
   frost:['暴風雪',4,8,3], sand:['沙塵暴',6,8,3], fire:['天火雨',0,6,7],
   tide:['退潮巨浪',1,1,28], gale:['逆風嘯',3,4,6], quake:['裂地震波',2,1,34],
 };
-function fieldType(type, cards) {
+function fieldType(type, cards, ice=game.siege.ice) {
   const element = cards[0]?.element;
-  if (type === 'flush') return ['fire', game.siege.ice ? 'frost' : null, 'quake','gale'][element];
+  if (type === 'flush') return ['fire', ice ? 'frost' : null, 'quake','gale'][element];
   if (type === 'royal' && element === 1) return 'tide';
   if (type === 'straight' && cards.every(c => c.element >= 2)) {
     const earth = cards.filter(c => c.element === 2).length;
@@ -374,18 +391,17 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange, source)
   if (next) bolt(target,next,damage,element,element,source);
 }
 
-function weaponFire(weapon, origin, enemy) {
-  const power = game.power * multiplier();
-  bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element,weapon.name);
+function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source=weapon.name) {
+  bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element,source);
   if (weapon.element === 1) enemy.rootUntil = Math.max(enemy.rootUntil || 0,game.time+(weapon.root ?? .6));
   if (weapon.push) enemy.y=Math.max(24,enemy.y-weapon.push);
   if (weapon.burst) {
-    for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies,autoRange); if(next) bolt(origin,next,4*power,7,null,weapon.name); }
+    for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies,autoRange); if(next) bolt(origin,next,4*power,7,null,source); }
   } else if (weapon.element === 3) {
     const other = nearest(enemy,game.enemies.filter(e => e !== enemy && distance(origin,e)<=autoRange),240);
-    if (other) bolt(origin,other,5*power,3,3,weapon.name);
+    if (other) bolt(origin,other,5*power,3,3,source);
   }
-  weaponImpact(weapon,origin,enemy,weapon.pierce ? weapon.damage*.65*power : 3*power,weapon.element,autoRange,weapon.name);
+  weaponImpact(weapon,origin,enemy,weapon.pierce ? weapon.damage*.65*power : 3*power,weapon.element,autoRange,source);
 }
 
 function pulseField(field) {
@@ -399,7 +415,15 @@ function pulseField(field) {
     strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy.element), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0]);
   }
 }
-function launchMagic(cast, type, cards) {
+function prepareEchoes(type,cards,weights) {
+  return game.siege.clones.filter(c=>c.hp>0 && c.end>game.time).map(clone=>{
+    const rates=cardRates(weights,clone.fatigue,clone.weapon);
+    clone.fatigue=nextFatigue(clone.fatigue,weights);
+    return {clone,rates,weather:fieldType(type,cards,clone.ice)};
+  });
+}
+
+function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.weights)) {
   const kind = fieldType(type,cards);
   const s = game.siege;
   const directTool = s.role===3 && !nearest(cast.point,s.units,30);
@@ -411,31 +435,38 @@ function launchMagic(cast, type, cards) {
     }
   }
   if (s.role===1 || s.role===2 || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind);
-  if (kind) {
-    // Weather control uses one shared expiry; echoes add damage, never multiply slow.
-    s.fields = s.fields.filter(f => f.kind !== kind);
-    const echo = s.clones.length * .9;
-    const field = {kind,weights:cast.weights,start:game.time,end:game.time+fieldStyles[kind][2],next:game.time+1,
-      power:game.power*cast.damageRate*multiplier()*(1+echo),hit:cast.hitRate};
+  const weatherPower=new Map();
+  if (kind) weatherPower.set(kind,game.power*cast.damageRate*multiplier());
+  else if (directTool) game.casts.push({...cast,damageRate:cast.damageRate*.65});
+  else if (s.role===0) game.casts.push(cast);
+
+  if(echoes.length) cast.fusedTargets=new WeakSet();
+  for (const {clone,rates,weather} of echoes) {
+    if(clone.hp<=0 || game.time>=clone.end || !s.clones.includes(clone)) continue;
+    clone.castAt=game.time;
+    if(weather) {
+      const power=clone.power*clone.hitMultiplier*rates.damageRate*cloneOutput;
+      weatherPower.set(weather,(weatherPower.get(weather) || 0)+power);
+      addSparks(clone.x,clone.y,'#b9faff',12,'star');
+      continue;
+    }
+    const aim=aiming(cast.spell,cast.point,clone);
+    const target=nearest(clone,game.enemies,aim.reach);
+    const span=Math.min(aim.reach,distance(clone,cast.point));
+    const point=target ? {x:target.x,y:target.y} : {x:clone.x+span*Math.cos(aim.angle),y:clone.y+span*Math.sin(aim.angle)};
+    faceDirection(clone,point.x-clone.x,point.y-clone.y);
+    queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true);
+    game.casts.push({...cast,...aim,...rates,origin:{x:clone.x,y:clone.y},point,angle:Math.atan2(point.y-clone.y,point.x-clone.x),
+      echo:true,echoPower:clone.power,echoMultiplier:clone.hitMultiplier});
+  }
+  // Add each caster's damage while applying a weather status only once.
+  for(const [weather,power] of weatherPower) {
+    s.fields=s.fields.filter(f=>f.kind!==weather);
+    const field={kind:weather,weights:cast.weights,start:game.time,end:game.time+fieldStyles[weather][2],
+      next:game.time+1,power,hit:cast.hitRate};
     s.fields.push(field);
     pulseField(field);
-    showNotice(fieldStyles[kind][0]);
-    for (const clone of s.clones) addSparks(clone.x,clone.y,'#b9faff',12,'star');
-    return;
-  }
-  if (directTool) {
-    game.casts.push({...cast,damageRate:cast.damageRate*.65});
-    return;
-  }
-  if (s.role) return;
-  game.casts.push(cast);
-  for (const clone of s.clones) {
-    clone.castAt=game.time;
-    const target = nearest(clone,game.enemies,cast.reach) || cast.point;
-    const point = {x:target.x,y:target.y};
-    queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true);
-    game.casts.push({...cast,origin:{x:clone.x,y:clone.y},point,angle:Math.atan2(point.y-clone.y,point.x-clone.x),
-      damageRate:cast.damageRate*.9, echo:true});
+    showNotice(fieldStyles[weather][0]);
   }
 }
 function addTower(kind) {
@@ -472,6 +503,23 @@ function damageFort(fort, power) {
   addSparks(fort.x,fort.y,'#dfb184',8,'shard');
 }
 
+function fireAutoAttacks(actor, stats, enemy) {
+  if(!enemy) return;
+  const echo=actor!==game.player;
+  const power=()=>echo ? actor.power*actor.hitMultiplier*cloneOutput : game.power*multiplier();
+  const speed=stats.attackSpeed+(stats.weapon?.element===3 ? .2 : 0);
+  if(game.time>=stats.nextAuto) {
+    bolt(actor,enemy,4*power(),7,null,echo ? '分身' : '普通攻擊');
+    stats.nextAuto=game.time+3.4/speed;
+    if(echo) actor.castAt=game.time;
+  }
+  if(stats.weapon && game.time>=stats.nextWeapon) {
+    weaponFire(stats.weapon,actor,enemy,power(),echo ? '分身' : stats.weapon.name);
+    stats.nextWeapon=game.time+(stats.weapon.interval ?? (stats.weapon.element===3 ? 1.9 : 2.6))/speed;
+    if(echo) actor.castAt=game.time;
+  }
+}
+
 function tickSiege(dt) {
   const s = game.siege, time = game.time;
   s.fields = s.fields.filter(f=>time<f.end);
@@ -494,24 +542,23 @@ function tickSiege(dt) {
     }
     if(burn.next>burn.end) enemy.mineBurn=null;
   }
-  const enemy = nearest(game.player,game.enemies,autoRange);
-  if (enemy && time>=s.nextAuto) {
-    bolt(game.player,enemy,4*game.power*multiplier(),7);
-    s.nextAuto=time+3.4/(s.attackSpeed+(s.weapon?.element === 3 ? .2 : 0));
-  }
-  if (enemy && s.weapon && time>=s.nextWeapon) {
-    weaponFire(s.weapon, game.player,enemy);
-    s.nextWeapon=time+(s.weapon.interval ?? (s.weapon.element===3?1.9:2.6))/(s.attackSpeed+(s.weapon?.element === 3 ? .2 : 0));
-  }
+  fireAutoAttacks(game.player,s,nearest(game.player,game.enemies,autoRange));
   for (const c of s.clones) {
+    recoverActor(c,c,c,dt);
     const e = nearest(c,game.enemies);
-    if (!e) continue;
+    if (!e) { c.moving=false; continue; }
     const dx=e.x-c.x, dy=e.y-c.y, d=Math.max(1,Math.hypot(dx,dy));
-    if(d>105) { c.x=clamp(c.x+(dx/d*83+c.side*8)*dt,walkableWall.left,walkableWall.right); c.y=clamp(c.y+dy/d*83*dt,walkableWall.top,walkableWall.bottom); }
-    c.moving=d>105 && (Math.abs(dx)>2 || c.y>walkableWall.top);
-    c.walkPhase=((c.walkPhase || 0)+(c.moving ? dt*2 : 0))%1;
+    const speed=c.speed*(1+(c.armor?.stride || 0));
+    const oldX=c.x,oldY=c.y;
+    if(d>105) {
+      c.x=clamp(c.x+(dx/d*speed+c.side*8)*dt,walkableWall.left,walkableWall.right);
+      c.y=clamp(c.y+dy/d*speed*dt,walkableWall.top,walkableWall.bottom);
+    }
+    const travel=Math.hypot(c.x-oldX,c.y-oldY);
+    c.moving=travel>0;
+    c.walkPhase=(c.walkPhase+travel/42)%1;
     faceDirection(c,dx,dy);
-    if(d<=autoRange && time>=c.shot) { c.castAt=time; bolt(c,e,3.6*game.power*multiplier(),7,null,'分身'); c.shot=time+3.4/s.attackSpeed; }
+    if(distance(c,e)<=autoRange) fireAutoAttacks(c,c,e);
   }
   for (const t of s.towers) {
     const e = nearest(t,game.enemies,t.kind==='cannon'?260:320);
@@ -754,6 +801,10 @@ function drawSiege(time) {
     ctx.save();ctx.globalAlpha=.68;ctx.filter='hue-rotate(150deg) saturate(1.3)';
     drawMage(c,time);ctx.restore();
     atlasStamp(magicArt,5,c.x,c.y+8,28,time*.8);
+    const y=c.y+12-67*modelScale, width=28*modelScale;
+    ctx.fillStyle='#131724';ctx.fillRect(c.x-width/2-1,y-1,width+2,5);
+    ctx.fillStyle=game.time-c.hitAt<.18 ? '#fff3cc' : '#86cfc3';
+    ctx.fillRect(c.x-width/2,y,width*c.hp/c.maxHp,3);
   }
   for(const shot of s.shots){
     const u=clamp((time-shot.start)/(shot.flight ?? .22),0,1);

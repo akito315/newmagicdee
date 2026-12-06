@@ -14,18 +14,18 @@ function guideDetails(button) {
   const s=game.siege;
   if(button===fixedSkillButton){
     const descriptions=[
-      '原地召喚分身，自動普攻，並跟你同步出牌。每個分身有你九成戰力。',
+      '分身複製召喚時嘅 HP、能力、裝備同增幅，跟你同步出牌。各自有血量，造成 90% 傷害，承受 110% 傷害。',
       '傀儡自動出陣，在城牆上巡守及普攻。普通傀儡可合擊，進階傀儡獨立施法。',
       '將地雷拋向指定位置。用元素牌打中可附魔，每枚最多引爆 '+trapBlastLimit(s)+' 次。',
       '在城牆前緣架塔，再向敵人出牌指揮連射。彈射最多連跳十一個敵人。'
     ];
     return ['固有技能 · Lv '+(s.tier+1),signatureNames[s.role],descriptions[s.role],
-      [button.dataset.state,button.dataset.count,button.dataset.stock].filter(Boolean).join('　·　')];
+      [button.dataset.state,button.dataset.count,button.dataset.stock,s.role===0 && s.clones.length ? '分身 HP '+s.clones.map(c=>Math.ceil(c.hp)+'/'+c.maxHp).join('、') : ''].filter(Boolean).join('　·　')];
   }
   if(button.id==='extra-skill'){
     const skill=game.extraSkill;
     return skill ? ['固定技能二',skill.name,skill.detail.replace(/^技 2 · /,''),button.dataset.cooldown==='ready'?'就緒':'冷卻 '+button.querySelector('.skill-timer').textContent+' 秒'] :
-      ['固定技能二','技能槽未裝備','到主畫面「天賦與技能」學習星紋護盾或霜鎖結界，再裝備到技 2。',''];
+      ['固定技能二','技能槽未裝備','到主畫面「天賦與技能」學習技能並裝備到技 2，可選護盾、定身、擊退或連鎖攻擊。',''];
   }
   if(button.id==='third-skill')return ['固定技能三','技能槽未開放','目前可以使用角色固有技，以及天賦學院提供嘅技 2。',''];
   return ['手牌操作',...handGuide[button.id]];
