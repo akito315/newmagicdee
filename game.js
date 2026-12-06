@@ -994,6 +994,10 @@ function advanceCasts() {
   game.casts = game.casts.filter(cast => cast.pulse < cast.spell.pulses || game.time - cast.start < .69);
 }
 
+function isRangedWave() {
+  return [7, 12, 17].includes(game.wave + 1);
+}
+
 function spawnEnemy() {
   const wave = waves[game.wave];
   const last = game.spawned === wave.count - 1;
@@ -1001,7 +1005,8 @@ function spawnEnemy() {
   const captain = last && wave.kind === 'captain';
   const training = game.wave === 0;
   const rare = !last && game.spawned === (training ? 6 : 7);
-  const shooter = boss || captain || rare || (training ? game.spawned === 4 || game.spawned === 9 : game.spawned % 3 === 1);
+  const rangedWave = isRangedWave();
+  const shooter = rangedWave || boss || captain || rare || (training ? game.spawned === 4 || game.spawned === 9 : game.spawned % 3 === 1);
   const normalHp = (training ? 24 : 34 + game.wave * 5) + (shooter ? 12 : 0);
   const siegeTier = Math.floor((game.wave+1)/3);
   const baseHp = boss ? 630 + game.wave * 25 : captain ? 215 + game.wave * 16 : rare ? normalHp * 2.5 : normalHp;
@@ -1016,7 +1021,7 @@ function spawnEnemy() {
   const entryX = flank ? (leftFlank ? LEFT + 170 : RIGHT - 170) + (x-W/2)*.12 : x;
   game.enemies.push({
     x: boss || captain ? W / 2 : entryX, y: 26,
-    breacher: flank && flankSlot === 0,
+    breacher: !rangedWave && flank && flankSlot === 0,
     speed: (boss ? 34 : random(...wave.speed)) * (1+siegeTier*.025), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
     skin, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.9, 1.7),
@@ -1029,11 +1034,11 @@ function spawnEnemy() {
     const normalPackSize = game.wave < 5 ? 4 : game.wave < 10 ? 5 : 6;
     const count = normalPackSize + (swarmWave ? 2 : 0);
     for (let i=0;i<count;i++) {
-      const packSkin=i%2 ? 2 : 0;
+      const packSkin=rangedWave ? 1 : i%2 ? 2 : 0;
       const bodyHp=Math.max(1,Math.round(hp*.22));
       game.enemies.push({...leader,x:clamp(leader.x+(i-(count-1)/2)*33,LEFT+16,RIGHT-16),
         y:leader.y+12+12*(i%2),skin:packSkin,element:enemySpecies[packSkin].element,
-        hp:bodyHp,maxHp:bodyHp,phase:random(0,TAU),shooter:false,breacher:false,pack:true,radius:12});
+        hp:bodyHp,maxHp:bodyHp,phase:random(0,TAU),shot:random(.9, 2.4),shooter:rangedWave,breacher:false,pack:true,radius:12});
     }
   }
   if (boss) showNotice('裂縫領主 · Boss', 3);
@@ -1307,9 +1312,10 @@ function update(dt) {
       player.hp = Math.min(100,player.hp+game.waveHeal+(game.wave < 4 ? 12 : 0));
       game.gate = Math.min(100,game.gate+game.gateRepair);
       game.wave++;
+      if (isRangedWave()) showNotice('遠攻軍團 · 全員發射飛行道具',4);
       if (game.wave===4 || game.wave===14) showNotice('超大量繁殖 · 敵群湧入', 4);
       if (game.wave===3) showNotice('側翼破城兵 · 橙圈蓄力時集中攻擊或定身',4);
-      if ((game.wave+1)%3===0 && game.wave!==14) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
+      if ((game.wave+1)%3===0 && game.wave!==14 && !isRangedWave()) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
       game.nextSpawn = game.time + .4;
       game.intermission = null;
       game.spawned = 0;
