@@ -551,8 +551,7 @@ function refreshHud() {
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
   const tip = touchDevice && !padActive ? '砌牌後喺手牌上滑動瞄準，放手施法；快推向上自動揀敵' : padActive ? 'L3 選一張牌，按住扳機瞄準，放開施法' : '拖一張牌向敵人，準星變青色就放手';
   stat('training', training ? tip : '');
-  stat('hit', Math.floor(game.hit + 1e-9));
-  stat('mult', '×' + multiplier().toFixed(2));
+  comboHud(game, multiplier(), matchReducedMotion.matches);
   stat('hp', player.hp > 0 && player.hp < 1 ? '<1' : Math.floor(player.hp + 1e-9));
   stat('mp', player.mana + '/' + player.maxMana);
   stat('level', 'Lv ' + game.level);
@@ -2076,6 +2075,7 @@ function frame(now) {
       hudRefresh = now + 85;
     }
   }
+  if (game && !byId('hud').hidden) comboHud(game, multiplier(), matchReducedMotion.matches);
   render(game ? game.time : now / 1000);
   requestAnimationFrame(frame);
 }
