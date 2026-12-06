@@ -127,6 +127,7 @@ function syncOrientation() {
   if (blocked) {
     if (settingsDialog.open) settingsDialog.close();
     if (bestiary.open) bestiary.close();
+    if (byId('academy').open) byId('academy').close();
     if (game) game.siege.placing=false;
     clearPointer();
     clearThumbAim();
@@ -313,6 +314,15 @@ function pollGamepad(dt) {
   if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
 
   const menuButton = pressed(9) || pressed(6);
+  if (byId('academy').open) {
+    if(menuButton || pressed(0)) byId('academy').close();
+    else if(pressed(12) || pressed(13)){
+      const buttons=[...byId('academy').querySelectorAll('button:enabled')];
+      const index=buttons.indexOf(document.activeElement);
+      buttons[(index+(pressed(13)?1:-1)+buttons.length)%buttons.length]?.focus();
+    } else if(pressed(1)) document.activeElement.click();
+    return;
+  }
   if (bestiary.open) {
     if (menuButton || pressed(0)) bestiary.close();
     else if (pressed(14) || pressed(15) || pressed(1)) displaySpecies(speciesIndex + (pressed(14) ? -1 : 1));
@@ -352,6 +362,7 @@ function pollGamepad(dt) {
     y: left.y + Number(Boolean(buttons[13])) - Number(Boolean(buttons[12])),
   };
   if (pointer || thumbAim) return;
+  if (pressed(1)) useExtraSkill();
   if (pressed(2)) beginClone();
   if (game.siege.placing) {
     const cursor = game.siege.cursor;
@@ -450,12 +461,13 @@ function startGame(role = 0) {
     player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
     siege: freshSiege(role), gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
-    manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), honour:readHonours(role),
+    manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
     enemies: [], bullets: [], particles: [], casts: [], drops: [],
     xp: 0, level: 1, xpNeeded: 120, levelsSinceHandGrowth: 0,
     gold: 0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
+  applyStudies();
   const skillLabel = roster[role][0] + ' · ' + kitNames[role];
   byId('clone').title = skillLabel + ' [Q]';
   byId('clone').setAttribute('aria-label', skillLabel);
@@ -501,6 +513,11 @@ function refreshHud() {
     fixedSkillButton.title = label+' [Q]';
   } else delete fixedSkillButton.dataset.stock;
   fixedSkillButton.classList.toggle('armed',s.placing);
+  const extra=byId('extra-skill'), remaining=Math.ceil(game.extraReady-game.time);
+  extra.disabled=!game.extraSkill || remaining>0;
+  extra.textContent=game.extraSkill ? (remaining>0 ? remaining+'s' : game.extraSkill.id==='ward' ? '護盾' : '霜鎖') : '✧';
+  extra.title=game.extraSkill ? game.extraSkill.name+' [E／手柄右方鍵]' : '到主畫面解鎖技 2';
+  extra.setAttribute('aria-label',extra.title);
   for (const [slot,label] of Object.entries(slotLabels)) {
     const item = s[slot], el = byId(slot+'-slot');
     el.textContent = item ? '' : {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
@@ -514,7 +531,7 @@ function refreshHud() {
   const elapsed = Math.floor(game.time);
   const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
   const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
-  byId('wave').innerHTML = (game.honour.points ? '<span class="wave-honour" data-medal="'+honourTitle(game.honour.points)+'">'+honourTitle(game.honour.points)+'</span> ' : '') + wave + '<small>' + time + '</small>';
+  byId('wave').innerHTML = wave + '<small>' + time + '</small>';
   const notice = game.messageUntil > game.time ? game.message : '';
   stat('notice', notice);
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
@@ -1282,6 +1299,7 @@ const rewards = [
     apply: () => {
       const s = game.siege;
       s.skillCooldownScale = .7;
+      if(game.extraReady>game.time) game.extraReady=game.extraStarted+game.extraSkill.cd*.7;
       if (s.cloneReady > game.time) {
         s.cloneReady = s.skillStartedAt + (s.cloneReady - s.skillStartedAt) * s.skillCooldownScale;
       }
@@ -1473,42 +1491,39 @@ function pause() {
   if (padActive) stat('subheading','右搖桿捲動增幅 · View／− 開商店');
 }
 
-const honourRanks = [[1,'銅章'],[7,'銀章'],[18,'金章']];
-const sessionHonours = new Map();
-function honourTitle(points) {
-  return honourRanks.filter(([threshold])=>points>=threshold).at(-1)?.[1] || '見習';
+const academyButton=byId('academy-open'), bestiaryButton=byId('bestiary-open');
+const titleMarkup=byId('heading').innerHTML, titleSubtitle=byId('subheading').textContent, titleFootnote=byId('footnote').textContent;
+academyButton.onclick=showAcademy;
+byId('extra-skill').onclick=useExtraSkill;
+function returnToTitle() {
+  setMode('title');byId('hud').hidden=true;
+  showPanel('',titleSubtitle,true,titleFootnote);byId('heading').innerHTML=titleMarkup;
+  showActions('開始守城');byId('actions').append(academyButton,bestiaryButton,settingsButton);
 }
-function readHonours(role) {
-  let record=sessionHonours.get(role) || {points:0,best:0};
+async function bankResult(run,cleared) {
+  const coins=Math.floor(run.gold/2),retry=byId('vault-retry');
+  retry.hidden=true;
+  stat('result-vault','本局 '+run.gold+' 金幣　·　帶走 '+coins+'，正在存入金庫…');
   try {
-    const saved=JSON.parse(localStorage.getItem('newmagicdee.honours.'+role));
-    if (Number.isSafeInteger(saved?.points) && saved.points>=record.points && Number.isInteger(saved.best) && saved.best>=0 && saved.best<=waves.length) record=saved;
-  } catch {}
-  return record;
+    await vaultAction({run:run.runId,role:run.siege.role,cleared,coins});
+    if(game===run)stat('result-vault','本局 '+run.gold+'　·　帶走 +'+coins+'　·　金庫 '+academyProfile.gold+' 金幣　·　最佳守住 '+academyProfile.best[run.siege.role]+' 波');
+  } catch {
+    if(game!==run)return;
+    stat('result-vault','金庫未能儲存，本局 '+coins+' 金幣待入帳。');
+    retry.hidden=false;retry.onclick=()=>bankResult(run,cleared);
+  }
 }
-
 function finish(won) {
   if(mode==='win' || mode==='lose') return;
   setMode(won ? 'win' : 'lose');
   soundscape.play(won ? 'win' : 'lose');
   const role=game.siege.role, cleared=won ? waves.length : game.wave;
-  const earned=(cleared>0 ? 1 : 0)+Math.floor(cleared/5)+(won ? 2 : 0);
-  const old=readHonours(role);
-  const record={points:old.points+earned,best:Math.max(old.best,cleared)};
-  sessionHonours.set(role,record);
-  let stored=true;
-  try { localStorage.setItem('newmagicdee.honours.'+role,JSON.stringify(record)); } catch { stored=false; }
   const detail=won ? '成功守住城門' : game.gate ? '守城法師已倒下' : '城門失守';
   const clock=Math.floor(game.time/60)+':'+String(Math.floor(game.time)%60).padStart(2,'0');
   showPanel(won ? '裂縫已封閉' : '守城失敗',roster[role][0]+' · '+detail+' · 第 '+(game.wave+1)+'／'+waves.length+' 波',false,
     'Lv '+game.level+'　·　城門 '+game.gate+'%　·　剩餘金幣 '+game.gold);
   stat('result-stats',clock+' 戰鬥時間　·　擊倒 '+game.defeated+'　·　出牌 '+game.handsPlayed+' 次');
-  const next=honourRanks.find(([threshold])=>threshold>record.points);
-  const title=honourTitle(record.points);
-  const badge=byId('result-honour');
-  if(record.points) badge.dataset.medal=title; else delete badge.dataset.medal;
-  stat('result-honour',(title!==honourTitle(old.points) ? '獲得' : '')+title+'　功勳 +'+earned+'　·　累積 '+record.points+
-    (next ? '，距'+next[1]+'尚差 '+(next[0]-record.points) : '，已達金章')+'　·　最佳守住 '+record.best+' 波'+(stored ? '' : '（本次僅在分頁內保留）'));
+  void bankResult(game,cleared);
   const items=Object.keys(slotLabels).map(slot=>game.siege[slot]).filter(Boolean);
   const counts=new Map();
   for(const a of game.augments) counts.set(a.name,(counts.get(a.name)||0)+1);
@@ -1530,6 +1545,7 @@ function finish(won) {
   if(!totals.length) output.textContent='本局未造成傷害';
   byId('run-report').scrollTop=0;
   showActions('再玩一局');
+  const home=document.createElement('button');home.textContent='返回主畫面';home.onclick=returnToTitle;byId('actions').append(home);
 }
 
 function toggleSound() {
@@ -1546,7 +1562,7 @@ restartButton.onclick = chooseCharacter;
 byId('pause').onclick = pause;
 byId('sound').onclick = toggleSound;
 window.addEventListener('keydown', event => {
-  if (orientationBlocked || settingsDialog.open || bestiary.open) return;
+  if (orientationBlocked || settingsDialog.open || bestiary.open || byId('academy').open) return;
   useGamepad(false);
   const code = event.code;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
@@ -1562,6 +1578,7 @@ window.addEventListener('keydown', event => {
   if(mode==='playing' && !event.repeat && !pointer && !thumbAim && !padAim) {
     if(code==='KeyF') findHand();
     if(code==='KeyQ') beginClone();
+    if(code==='KeyE') useExtraSkill();
     if(code==='Space') { event.preventDefault(); if (!game.siege.placing) autoCast(); }
   }
   if (mode === 'playing') keys.add(code);
@@ -1818,6 +1835,11 @@ function render(time) {
   for (const enemy of game.enemies.slice().sort((a,b)=>a.y-b.y)) drawEnemy(enemy, time);
   for (const effect of game.siege.spellShows) drawBattleSpell(effect,time);
   for (const particle of game.particles) drawParticle(particle);
+  if(game.frostPulse!==undefined && time-game.frostPulse<.4){
+    const t=clamp((time-game.frostPulse)/.4,0,1);
+    ctx.save();ctx.strokeStyle='#a4e6ff';ctx.globalAlpha=1-t;ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(game.player.x,game.player.y,250*t,0,TAU);ctx.stroke();ctx.restore();
+  }
   drawMage(game.player, time);
   for (const bullet of game.bullets) drawHostileShot(bullet,time);
   if (game.impact > 0) {

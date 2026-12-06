@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.2u</title>
-  <link rel="stylesheet" href="game.css?v=0.2u">
+  <title>鋤DEE魔法守城 · 0.2v</title>
+  <link rel="stylesheet" href="game.css?v=0.2v">
   <script defer src="audio.js"></script>
   <script defer src="card-effects.js?v=0.2p"></script>
-  <script defer src="siege.js?v=0.2u"></script>
+  <script defer src="siege.js?v=0.2v"></script>
   <script defer src="battlefield-fx.js?v=0.2i"></script>
   <script defer src="model-art.js?v=0.2u"></script>
-  <script defer src="game.js?v=0.2u"></script>
+  <script defer src="academy.js?v=0.2v"></script>
+  <script defer src="game.js?v=0.2v"></script>
   <script defer src="shop.js?v=0.2n"></script>
 </head>
 <body>
@@ -30,7 +31,7 @@
     <div id="field-state"></div>
     <div id="skills" aria-label="主動技能欄">
       <button id="clone" type="button" title="角色技 1 [Q]" aria-label="使用角色技 1">分身</button>
-      <button type="button" disabled aria-label="主動技能欄二，原型尚未解鎖">✧</button>
+      <button id="extra-skill" type="button" disabled aria-label="固定技能二">✧</button>
       <button type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
     </div>
     <div id="joystick-zone" aria-label="觸控移動區"><div id="joystick" aria-hidden="true"><i></i></div></div>
@@ -48,14 +49,14 @@
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.2u</div>
+      <div class="eyebrow" id="version">原型 · 0.2v</div>
       <h1 id="heading"><span>鋤<b>DEE</b></span>魔法守城</h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
       <div id="instructions">
         <div class="controls keyboard-help">
           <div><kbd>W A S D</kbd><span>城牆走位</span></div>
           <div><kbd>左鍵</kbd><span>點牌選擇，拖牌瞄準</span></div>
-          <div><kbd>空白／Q</kbd><span>自動瞄準／角色技 1</span></div>
+          <div><kbd>空白／Q</kbd><span>自動瞄準／角色技 1（E 技 2）</span></div>
           <div><kbd>Esc</kbd><span>取消拖曳／暫停</span></div>
         </div>
         <div class="controls touch-help">
@@ -66,21 +67,26 @@
           <div><kbd>左搖桿</kbd><span>走位</span></div>
           <div><kbd>L1／R1</kbd><span>揀牌位置，按 L3 切換選牌</span></div>
           <div><kbd>右搖桿</kbd><span>按住 R2／ZR／RT 瞄準，放開施法</span></div>
-          <div><kbd>View／− 開商店 · Start／+</kbd><span>暫停；Y 輔助施法，X 角色技 1</span></div>
+          <div><kbd>View／− 開商店 · Start／+</kbd><span>暫停；Y 輔助施法，X 角色技 1，右方鍵技 2</span></div>
         </div>
       </div>
       <section id="owned-augments" hidden aria-label="本局已選增幅"></section>
       <section id="run-report" hidden aria-label="守城戰報" tabindex="0">
-        <p id="result-stats"></p><p id="result-honour"></p><small>守過首波 +1 功勳，每守完 5 波 +1，通關額外 +2。</small>
+        <p id="result-stats"></p><p id="result-vault" role="status"></p><button id="vault-retry" type="button" hidden>重試入帳</button>
         <div class="report-columns"><div><h2>傷害來源</h2><div id="result-damage"></div></div>
         <div><h2>結算裝備</h2><p id="result-gear"></p><h2>本局增幅</h2><p id="result-augments"></p></div></div>
       </section>
       <div id="shop-shelf" hidden></div>
-      <div id="actions"><button class="primary" id="start">開始守城</button><button id="restart" hidden>重新開始</button><button type="button" id="bestiary-open">敵人圖鑑</button><button type="button" id="settings-open">設定</button></div>
+      <div id="actions"><button class="primary" id="start">開始守城</button><button id="restart" hidden>重新開始</button><button type="button" id="academy-open">天賦與技能</button><button type="button" id="bestiary-open">敵人圖鑑</button><button type="button" id="settings-open">設定</button></div>
       <small id="footnote">20 波守城 · 支援鍵鼠、觸控同手柄</small>
     </div>
   </section>
   <div id="ghosts" aria-hidden="true"></div>
+  <dialog id="academy" aria-labelledby="academy-title">
+    <header><div><h2 id="academy-title">天賦與技能</h2><strong id="vault-balance">金庫</strong></div><form method="dialog"><button aria-label="返回主畫面">✕</button></form></header>
+    <p>每局結算帶走一半餘額。天賦由四位角色共用，固定技能可裝備一招到技 2。</p>
+    <div id="study-list"></div><small id="academy-status" role="status"></small>
+  </dialog>
   <dialog id="bestiary" aria-labelledby="bestiary-title">
     <header><h2 id="bestiary-title">敵人圖鑑</h2><form method="dialog"><button aria-label="關閉圖鑑">✕</button></form></header>
     <div class="enemy-entry" aria-live="polite">

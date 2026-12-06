@@ -17,16 +17,12 @@ function chooseCharacter() {
     button.className = 'hero-card hero-' + i;
     button.innerHTML = '<i></i><strong>' + name + '</strong><span>' + role + '</span><small>' +
       detail + '</small>';
-    const progress=readHonours(i);
-    if (progress.points) {
-      const badge=document.createElement('span');
-      badge.className='hero-honour';
-      badge.textContent=honourTitle(progress.points);
-      badge.dataset.medal=badge.textContent;
-      button.append(badge);
-    }
     button.title = detail;
-    button.onclick = () => { actions.className = ''; startGame(i); };
+    button.onclick = async () => {
+      try { await vaultAction(); } catch { /* Game remains playable when browser storage is unavailable. */ }
+      if(mode!=='roster')return;
+      actions.className='';startGame(i);
+    };
     return button;
   }));
   actions.firstElementChild.focus();

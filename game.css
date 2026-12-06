@@ -616,7 +616,6 @@ html.touch-device body {
 .enemy-entry p { margin:.7em 0 0; font-size:clamp(13px,1.8vw,16px); line-height:1.55; }
 .title-screen #actions { flex-wrap:wrap; }
 
-.wave-honour,.hero-honour { color:#ebcd8e; font-size:.78em; }
 #overlay:is([data-mode="win"],[data-mode="lose"]) .panel { width:min(88%,54em); padding:.65em 1.25em; }
 #overlay:is([data-mode="win"],[data-mode="lose"]) h1 { margin:.15em; font-size:clamp(20px,3cqw,36px); }
 #overlay:is([data-mode="win"],[data-mode="lose"]) .eyebrow { display:none; }
@@ -624,11 +623,23 @@ html.touch-device body {
 #run-report { max-height:min(49dvh,22em); overflow:auto; overscroll-behavior:contain; touch-action:pan-y; text-align:left; padding:.2em .6em; background:#141c28; border-block:1px solid #876f50; }
 #run-report p { margin:.35em 0; }
 #run-report h2 { font-size:1em; color:#edc786; margin:.6em 0 .25em; }
-#result-honour { color:#eed39a; }
+#result-vault { color:#eed39a; }
 .report-columns { display:grid; grid-template-columns:1.2fr 1fr; gap:1em; }
 #result-damage>div { display:flex; justify-content:space-between; gap:.5em; padding:.2em .3em; margin:.15em 0; background:linear-gradient(90deg,#30515c var(--share),#202836 var(--share)); }
 #result-damage b { font-variant-numeric:tabular-nums; }
-[data-medal] { --metal:#cf915e; }
-[data-medal="銀章"] { --metal:#c2d7e4; }
-[data-medal="金章"] { --metal:#f7cb68; }
-[data-medal]::before { content:""; display:inline-block; width:1.04em; height:1.23em; margin-right:.3em; vertical-align:-.2em; clip-path:polygon(5% 5%,95% 5%,88% 66%,50% 99%,12% 66%); background:radial-gradient(circle at 50% 39%,#fff7de 0 12%,transparent 16%),linear-gradient(120deg,#593a39,var(--metal) 40%,#614c41 47%,var(--metal) 53%,#704c34); }
+#academy { width:min(86vw,38rem); max-height:90dvh; padding:clamp(12px,2.1vw,25px); color:#eee3cc; background:linear-gradient(135deg,#222d38,#111724); border:1px solid #ab9067; border-radius:10px; overscroll-behavior:contain; touch-action:pan-y; }
+#academy::backdrop {background:#060912cd;}
+#academy header,#study-list article { display:flex; align-items:center; justify-content:space-between; gap:.8em; }
+#academy h2 {margin:0;color:#f0d198;}
+#academy p,#study-list small {font-size:clamp(12px,1.5vw,15px);line-height:1.4;}
+#study-list small {display:block;color:#d6cdbf;}
+#study-list article {padding:.5em 0;border-top:1px solid #675e55;}
+#academy button {min-height:40px;padding:.35em .7em;white-space:nowrap;}
+#vault-balance,#academy-status {color:#f4ce84;}
+#skills #extra-skill:enabled {color:#e3f7fc;border-color:#9cdfe7;background:#152e3b;cursor:pointer;}
+.touch-device #extra-skill {min-height:44px;min-width:44px;}
+#academy[open] { display:flex; flex-direction:column; }
+#academy header,#academy>p,#academy-status { flex:none; }
+#academy>p { margin:.4em 0; }
+#study-list { min-height:0; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
+#study-list button:disabled { opacity:.63; }
