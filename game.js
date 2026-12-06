@@ -5,6 +5,7 @@ const stage = byId('stage');
 const canvas = byId('world');
 const ctx = canvas.getContext('2d');
 const handElement = byId('hand');
+const fixedSkillButton = byId('clone');
 const ghosts = byId('ghosts');
 const apprentice = new Image();
 apprentice.src = 'assets/apprentice-eight.webp';
@@ -621,9 +622,10 @@ function clearPointer() {
 
 function clearThumbAim() {
   if (!thumbAim) return;
-  const id = thumbAim.id;
+  const {id, surface, placing} = thumbAim;
   thumbAim = null;
-  if (handElement.hasPointerCapture(id)) handElement.releasePointerCapture(id);
+  if (placing) game.siege.placing = false;
+  if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
 }
 
 function moveThumbAim(event) {
@@ -639,46 +641,69 @@ function moveThumbAim(event) {
   if (a.placing) game.siege.cursor = a.point;
 }
 
+function startThumbAim(event, origin, cardId, placing) {
+  const surface = event.currentTarget;
+  thumbAim = {id:event.pointerId, surface, x:event.clientX, y:event.clientY, start:event.timeStamp,
+    origin, cardId, placing, point:null, maxTravel:0, cancel:false};
+  surface.setPointerCapture(event.pointerId);
+}
+
+function canStartThumbAim(event) {
+  return event.pointerType === 'touch' && mode === 'playing' && !orientationBlocked && !thumbAim && !pointer;
+}
+
 handElement.addEventListener('pointerdown', event => {
-  if (event.pointerType !== 'touch' || mode !== 'playing' || orientationBlocked || thumbAim || pointer) return;
-  const placing = game.siege.placing;
+  if (!canStartThumbAim(event) || game.siege.placing) return;
   const spell = spells[handType(chosenCards())];
   const card = event.target.closest('[data-card]');
   const cardId = card && !card.disabled ? Number(card.dataset.card) : null;
   let origin = null;
-  if (placing) origin = {...game.siege.cursor};
-  else if (spell) {
+  if (spell) {
     const target = nearest(game.player, game.enemies.filter(e => aiming(spell,e).legal));
     origin = target ? {x:target.x, y:target.y} : {x:game.player.x, y:game.player.y - spell.reach * .5};
+    game.choosing = true;
   }
-  if (spell && !placing) game.choosing = true;
-  thumbAim = {id:event.pointerId, x:event.clientX, y:event.clientY, start:event.timeStamp,
-    origin, cardId, placing, point:null, maxTravel:0, cancel:false};
-  handElement.setPointerCapture(event.pointerId);
+  startThumbAim(event, origin, cardId, false);
 });
-handElement.addEventListener('pointermove', moveThumbAim);
-handElement.addEventListener('pointerup', event => {
+
+let skillPointerType = '';
+fixedSkillButton.addEventListener('pointerdown', event => {
+  skillPointerType = event.pointerType;
+  if (!canStartThumbAim(event)) return;
+  beginClone();
+  if (game.siege.placing) startThumbAim(event, {...game.siege.cursor}, null, true);
+});
+fixedSkillButton.onclick = event => {
+  if (event.detail === 0 || skillPointerType !== 'touch') beginClone();
+};
+
+function finishThumbAim(event) {
   if (thumbAim?.id !== event.pointerId) return;
   moveThumbAim(event);
   const a = thumbAim;
+  if (a.placing && a.point && !a.cancel && mode === 'playing') summon(a.point);
   clearThumbAim();
-  if (mode !== 'playing' || a.cancel) return;
+  if (a.placing || mode !== 'playing' || a.cancel) return;
   if (a.maxTravel < 5) {
-    if (!a.placing && a.cardId !== null) changeSelection(a.cardId);
+    if (a.cardId !== null) changeSelection(a.cardId);
     return;
   }
-  if (a.placing) return summon(a.point);
   if (!a.origin) return reject('請先點牌砌好牌型');
   const rise = a.y - event.clientY;
   if (rise >= 7 && a.maxTravel <= 18 && Math.abs(a.x-event.clientX) <= rise*.55 && event.timeStamp-a.start < 220) {
     return autoCast();
   }
   castAt(a.point);
-});
-for (const name of ['pointercancel', 'lostpointercapture']) {
-  handElement.addEventListener(name, event => {
-    if (thumbAim?.id === event.pointerId) clearThumbAim();
-  });
+}
+
+for (const surface of [handElement, fixedSkillButton]) {
+  surface.addEventListener('pointermove', moveThumbAim);
+  surface.addEventListener('pointerup', finishThumbAim);
+  for (const name of ['pointercancel', 'lostpointercapture']) {
+    surface.addEventListener(name, event => {
+      if (thumbAim?.id === event.pointerId) clearThumbAim();
+    });
+  }
 }
 
 function changeSelection(cardId) {
@@ -1658,7 +1683,6 @@ for (const [slot,label] of Object.entries(slotLabels)) {
     showActions('繼續守城');
   };
 }
-byId('clone').onclick = beginClone;
 stage.addEventListener('pointermove', event=>{
   if(game?.siege.placing && mode==='playing' && event.pointerType==='mouse' && !thumbAim) game.siege.cursor=pointFromEvent(event);
 });

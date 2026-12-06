@@ -557,10 +557,25 @@ html.touch-device body {
 #overlay[data-mode="reward"] #actions span { line-height:1.45; font-size:clamp(11px,1.05cqw,16px); color:#eee5d5; }
 #overlay[data-mode="reward"] #footnote { margin-top:.6em; }
 #overlay[data-mode="paused"] .panel,#overlay[data-mode="shop"] .panel { width:min(86%,50em); padding:clamp(8px,1.25cqw,20px); }
-#owned-augments { max-height:28cqh; max-height:min(30vh,13em); overflow:auto; overscroll-behavior:contain; touch-action:pan-y; text-align:left; }
-#owned-augments h2 { font-size:.95em; margin:.15em 0 .55em; color:#efce96; }
-#owned-augments article { display:flex; align-items:center; gap:.65em; background:#19252c; padding:.35em .6em; border-left:2px solid var(--rarity); margin-bottom:.2em; }
-#owned-augments i { flex:none; width:2.3em; aspect-ratio:1; }
+#owned-augments {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-content:start;
+  gap:.35em; max-height:min(39dvh,15em); overflow:auto; overscroll-behavior:contain;
+  touch-action:pan-y; text-align:left;
+}
+@container (min-width:820px) {
+  #owned-augments { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+#owned-augments h2 {
+  grid-column:1/-1; position:sticky; top:0; z-index:1; margin:0; padding:.22em .1em;
+  background:#101523; font-size:1em; color:#efce96;
+}
+#owned-augments article {
+  display:flex; align-items:center; gap:.48em; padding:.42em .5em;
+  border-left:2px solid var(--rarity); border-radius:0 .25em .25em 0;
+  background:linear-gradient(105deg,#253137,#19232d 80%);
+}
+#owned-augments article div { min-width:0; overflow-wrap:anywhere; }
+#owned-augments i { flex:none; width:clamp(24px,2.9cqw,40px); aspect-ratio:1; }
 #owned-augments small { color:var(--rarity); }
 #owned-augments article p,#shop-shelf p { margin:.15em 0; line-height:1.25; font-size:.91em; }
 #overlay[data-mode="shop"] .eyebrow,#overlay[data-mode="paused"] .eyebrow { display:none; }
@@ -589,3 +604,5 @@ html.touch-device body {
   @keyframes focus-breath { from { transform:scale(1.04); opacity:0; } 35% { opacity:.8; } to { transform:scale(.99); opacity:0; } }
 }
 @media (prefers-reduced-motion:reduce) { #focus-veil { transition:none; } }
+
+.touch-device #skills #clone { min-width:44px; min-height:44px; touch-action:none; }
