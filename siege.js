@@ -188,10 +188,10 @@ function onTowerEdge(point) {
 const cloneOutput = .9;
 const cloneVulnerability = 1.1;
 
-function summonClone(end, side) {
+function summonClone(end) {
   const s = game.siege;
   return {
-    ...game.player, end, side, level:game.level, power:game.power, hitMultiplier:multiplier(),
+    ...game.player, end, patrolPoint:null, rethinkAt:0, level:game.level, power:game.power, hitMultiplier:multiplier(),
     attackSpeed:s.attackSpeed, nextAuto:s.nextAuto, nextWeapon:s.nextWeapon,
     rangeBonus:game.rangeBonus, areaBonus:game.areaBonus, ward:game.ward,
     pickupHeal:game.pickupHeal, waveHeal:game.waveHeal, manaRegen:game.manaRegen,
@@ -218,7 +218,7 @@ function beginClone() {
     const recovery = Math.max(3, 6 - s.tier);
     s.clones.length = 0;
     for (let i = 0; i < (1+s.tier)*s.summonFactor; i++) {
-      s.clones.push(summonClone(expiresAt,i%2 ? 1 : -1));
+      s.clones.push(summonClone(expiresAt));
     }
     p.castAt=game.time;
     startFixedCooldown(duration + recovery);
@@ -521,6 +521,56 @@ function fireAutoAttacks(actor, stats, enemy) {
   }
 }
 
+// Compare reachable firing positions on the wall. Reserve destinations as well
+// as occupied ground so simultaneous summons do not all pick the same spot.
+function chooseClonePosition(clone, enemy) {
+  const wall = walkableWall;
+  const columns = Math.max(2, Math.ceil((wall.right - wall.left) / 48));
+  let best, bestCost = Infinity;
+  for (let col = 0; col <= columns; col++) {
+    for (const depth of [.12, .52, .90]) {
+      const spot = {x:wall.left + (wall.right-wall.left)*col/columns,
+        y:wall.top + (wall.bottom-wall.top)*depth};
+      const travel = distance(spot, clone);
+      let cost = enemy ? travel*.18 + Math.max(0, distance(spot, enemy)-autoRange*.78)
+                       : Math.abs(travel-190)*.5;
+      cost += 4*Math.max(0, 125-distance(spot, game.player));
+      for (const peer of game.siege.clones) {
+        if (peer===clone) continue;
+        cost += 2*Math.max(0, 90-distance(spot,peer));
+        if (peer.patrolPoint) cost += 4*Math.max(0, 110-distance(spot,peer.patrolPoint));
+      }
+      cost += Math.random()*12;
+      if (cost<bestCost) { bestCost=cost; best=spot; }
+    }
+  }
+  return best;
+}
+
+function moveClone(clone, dt) {
+  const enemy = nearest(clone,game.enemies);
+  if (!clone.patrolPoint || game.time >= clone.rethinkAt) {
+    clone.patrolPoint = chooseClonePosition(clone, enemy);
+    clone.rethinkAt = game.time + 1.1 + Math.random()*.45;
+  }
+  const dx=clone.patrolPoint.x-clone.x, dy=clone.patrolPoint.y-clone.y;
+  const remaining=Math.hypot(dx,dy);
+  const step=Math.min(remaining,clone.speed*(1+(clone.armor?.stride || 0))*dt);
+  clone.moving=step>.01;
+  if (clone.moving) {
+    clone.x=clamp(clone.x+dx/remaining*step,walkableWall.left,walkableWall.right);
+    clone.y=clamp(clone.y+dy/remaining*step,walkableWall.top,walkableWall.bottom);
+    clone.walkPhase=(clone.walkPhase+step/42)%1;
+    if (game.time-(clone.castAt ?? -1)>=.36) faceDirection(clone,dx,dy);
+  } else if (enemy && game.time-(clone.castAt ?? -1)>=.36) {
+    faceDirection(clone,enemy.x-clone.x,enemy.y-clone.y);
+  }
+  if (enemy && distance(clone,enemy)<=autoRange) {
+    fireAutoAttacks(clone,clone,enemy);
+    if (clone.castAt===game.time) faceDirection(clone,enemy.x-clone.x,enemy.y-clone.y);
+  }
+}
+
 function tickSiege(dt) {
   const s = game.siege, time = game.time;
   s.fields = s.fields.filter(f=>time<f.end);
@@ -546,20 +596,7 @@ function tickSiege(dt) {
   fireAutoAttacks(game.player,s,nearest(game.player,game.enemies,autoRange));
   for (const c of s.clones) {
     recoverActor(c,c,c,dt);
-    const e = nearest(c,game.enemies);
-    if (!e) { c.moving=false; continue; }
-    const dx=e.x-c.x, dy=e.y-c.y, d=Math.max(1,Math.hypot(dx,dy));
-    const speed=c.speed*(1+(c.armor?.stride || 0));
-    const oldX=c.x,oldY=c.y;
-    if(d>105) {
-      c.x=clamp(c.x+(dx/d*speed+c.side*8)*dt,walkableWall.left,walkableWall.right);
-      c.y=clamp(c.y+dy/d*speed*dt,walkableWall.top,walkableWall.bottom);
-    }
-    const travel=Math.hypot(c.x-oldX,c.y-oldY);
-    c.moving=travel>0;
-    c.walkPhase=(c.walkPhase+travel/42)%1;
-    faceDirection(c,dx,dy);
-    if(distance(c,e)<=autoRange) fireAutoAttacks(c,c,e);
+    moveClone(c,dt);
   }
   for (const t of s.towers) {
     const e = nearest(t,game.enemies,t.kind==='cannon'?260:320);
