@@ -94,7 +94,13 @@ function renderAcademy(message='') {
       try {renderAcademy(await vaultAction({study:item,equip:owned}));}
       catch {renderAcademy('儲存失敗，請重試');}
     };
-    row.append(detail,button);list.append(row);
+    const icon=document.createElement('img');
+    icon.src='assets/study-'+item.id+'.webp';
+    icon.alt='';
+    row.dataset.kind=item.cd ? 'skill' : 'talent';
+    row.classList.toggle('equipped',equipped);
+    row.append(icon,detail,button);
+    list.append(row);
   }
   if(focusId){
     const next=list.querySelector('[data-study="'+focusId+'"]:enabled') || list.querySelector('button:enabled') || document.querySelector('#academy form button');
