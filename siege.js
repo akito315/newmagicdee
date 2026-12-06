@@ -662,7 +662,8 @@ function isOrdinaryPuppet(u) {
 
 function drawPuppetWire(u,time){
   const p=game.player,side=u.x>=p.x?1:-1;
-  const x=p.x+side*9,y=p.y-17,dx=u.x-x,dy=u.y-19-y;
+  const x=p.x+side*9*heroScale,y=p.y+12-29*heroScale;
+  const dx=u.x-x,dy=u.y-19-y;
   const slack=5+Math.min(18,Math.abs(dx)*.10);
   ctx.save();
   ctx.beginPath();ctx.moveTo(x,y);
@@ -751,7 +752,7 @@ function drawSiege(time) {
   drawPalisade(s,time);
   for(const c of s.clones){
     ctx.save();ctx.globalAlpha=.68;ctx.filter='hue-rotate(150deg) saturate(1.3)';
-    drawMage(c,time);ctx.restore();
+    drawMage(c,time,modelScale);ctx.restore();
     atlasStamp(magicArt,5,c.x,c.y+8,28,time*.8);
   }
   for(const shot of s.shots){
@@ -825,7 +826,7 @@ function deployReserve(point) {
     p.castAt = p.throwAt = game.time;
     p.throwSide = point.x >= p.x ? 1 : -1;
     const duration = clamp(.28+distance(p,point)/1250,.28,.76);
-    unit.flight = {x:p.x+15*Math.cos(angle), y:p.y+7*Math.sin(angle),
+    unit.flight = {x:p.x+15*heroScale*Math.cos(angle), y:p.y+12+(7*Math.sin(angle)-12)*heroScale, lift:26*heroScale,
       release:game.time+.09, duration, height:26+duration*64, spin:p.throwSide};
     unit.placed = unit.flight.release+duration;
     unit.blastsUsed = 0;
@@ -848,7 +849,7 @@ function drawFlyingMine(trap,time) {
   const t=clamp((time-f.release)/f.duration,0,1);
   const x=f.x+(trap.x-f.x)*t;
   const groundY=f.y+(trap.y-f.y)*t;
-  const lift=26*(1-t)+4*f.height*t*(1-t);
+  const lift=f.lift*(1-t)+4*f.height*t*(1-t);
   const shadow=1-lift/(f.height+35);
   ctx.save();
   ctx.globalAlpha=.24+.38*shadow;

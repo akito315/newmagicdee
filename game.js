@@ -16,34 +16,18 @@ const heroSprites = ['apprentice', 'puppeteer', 'trap-mage', 'artificer'].map(na
 });
 const W = canvas.width;
 const H = canvas.height;
-const LEFT = W * .1;
-const RIGHT = W * .9;
-const WALL_TOP = 493;
-const WALL_BOTTOM = 605;
+let LEFT=W*.1, RIGHT=W*.9;
+const baseWallTop=493, baseWallBottom=605;
+const baseWalkway=baseWallBottom-baseWallTop;
+const wallShift=baseWalkway*.15;
+const WALL_TOP=baseWallTop+wallShift;
+const WALL_BOTTOM=WALL_TOP+baseWalkway*1.125;
 const walkableWall = {left: LEFT + 24, right: RIGHT - 24, top: WALL_TOP + 18, bottom: WALL_BOTTOM - 14};
 const CAST_LIMIT = 685;
 const TAU = Math.PI * 2;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const random = (min, max) => min + Math.random() * (max - min);
-
-// Keep simulation coordinates stable while the map and input surfaces resize.
-let modelScale=1;
-function resizeBattlefield() {
-  const {width}=canvas.getBoundingClientRect();
-  if(!width)return;
-  modelScale=clamp(W*.89/width,1.10,1.48);
-  const density=clamp(width*(window.devicePixelRatio || 1)/W,.75,2);
-  const pixelsWide=Math.round(W*density),pixelsHigh=Math.round(H*density);
-  if(canvas.width!==pixelsWide || canvas.height!==pixelsHigh) {
-    canvas.width=pixelsWide;
-    canvas.height=pixelsHigh;
-  }
-  ctx.setTransform(pixelsWide/W,0,0,pixelsHigh/H,0,0);
-}
-new ResizeObserver(resizeBattlefield).observe(canvas);
-window.addEventListener('resize',resizeBattlefield);
-resizeBattlefield();
 
 const elements = [
   { name: '火', ink: '#ad301d', light: '#ff8b54' },
@@ -99,6 +83,9 @@ const rewardSources = { opening:'開局', milestone:'固定技能強化門檻', 
 const keys = new Set();
 let game;
 let mode = 'title';
+new ResizeObserver(()=>resizeBattlefield()).observe(stage);
+window.addEventListener('resize',()=>resizeBattlefield());
+resizeBattlefield();
 let selected = new Set();
 let legalGroups = [];
 let finderGroups = [];
@@ -500,8 +487,9 @@ function drawHand(delay = 0) {
 
 function startGame(role = 0) {
   if (!roleAvailable(role)) return;
+  resizeBattlefield(true);
   game = {
-    player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
+    player: { x: W / 2, y: WALL_TOP+(WALL_BOTTOM-WALL_TOP)*60/baseWalkway, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
     siege: freshSiege(role), gate: 100, gateFront: [], hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0,
     playElapsedMs:0, playStartedMs:null, castReadyMs:0, handReadyMs:0, castFeedbackUntilMs:0,
@@ -722,7 +710,7 @@ function refreshSelection() {
 
 function pointFromEvent(event) {
   const bounds = canvas.getBoundingClientRect();
-  return { x: (event.clientX - bounds.left) * W / bounds.width, y: (event.clientY - bounds.top) * H / bounds.height };
+  return { x: viewLeft+(event.clientX - bounds.left) * viewSpan / bounds.width, y: (event.clientY - bounds.top) * H / bounds.height };
 }
 
 function overElement(event, element) {
@@ -753,7 +741,7 @@ function moveThumbAim(event) {
   a.maxTravel = Math.max(a.maxTravel, travel);
   a.cancel = a.maxTravel >= 5 && travel < 5;
   if (!a.origin || a.maxTravel < 5) return;
-  const scale = W / canvas.getBoundingClientRect().width * 2.5;
+  const scale = viewSpan / canvas.getBoundingClientRect().width * 2.5;
   a.point = {x:clamp(a.origin.x + dx * scale, LEFT, RIGHT), y:clamp(a.origin.y + dy * scale, 24, WALL_BOTTOM)};
   if (a.placing && game.siege.role===3) a.point=towerEdgePoint(a.point.x);
   if (a.placing) game.siege.cursor = a.point;
@@ -1206,7 +1194,7 @@ function advanceLoot(drop, player, dt) {
     const bend = clamp(68 + span * .42, 72, 210);
     drop.flight = {
       startX: drop.x, startY: drop.y,
-      bendX: clamp(midpoint + side * bend, 26, W - 26),
+      bendX: clamp(midpoint + side * bend, LEFT-102, RIGHT+102),
       archY: Math.max(16, Math.min(drop.y, player.y) - bend * .68),
       duration: clamp(.46 + span / 780, .48, 1.45)
     };
@@ -1934,11 +1922,12 @@ function drawHeroAction(sprite, player, time) {
     -35, -56 - lift - breath, 70, 70 + breath);
 }
 
-function drawMage(player, time) {
+function drawMage(player, time, scale=heroScale) {
   if (player.invulnerable > 0 && Math.floor(player.invulnerable * 19) % 2) ctx.globalAlpha = .55;
   ctx.save();
-  ctx.translate(player.x, player.y);
-  ctx.scale(modelScale,modelScale);
+  ctx.translate(player.x, player.y+12);
+  ctx.scale(scale,scale);
+  ctx.translate(0,-12);
   ellipse(0, 12, 17, 6, '#090a13a0');
   const hurtAge=time-(player.hitAt ?? -5);
   if (hurtAge<.22) ctx.rotate(.1*Math.sin(hurtAge/.22*Math.PI*2)*(1-hurtAge/.22));
@@ -2060,7 +2049,7 @@ function drawAim() {
 }
 
 function render(time) {
-  ctx.clearRect(0, 0, W, H);
+  ctx.clearRect(viewLeft,0,viewSpan,H);
   drawRift(time);
   if (!game) return;
   for (const cast of game.casts) {
@@ -2132,7 +2121,7 @@ function render(time) {
   if (game.impact > 0) {
     ctx.strokeStyle = 'rgba(236, 69, 62, ' + game.impact * 1.5 + ')';
     ctx.lineWidth = 11;
-    ctx.strokeRect(0, 0, W, H);
+    ctx.strokeRect(viewLeft,0,viewSpan,H);
   }
 }
 
