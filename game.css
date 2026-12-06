@@ -97,7 +97,7 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 #cards { position: absolute; width: 33%; bottom: 2.05%; right: 1.6%; }
 #hand-top {
   --tool-size:clamp(56px,5.5cqw,72px); --tool-gap:clamp(14px,1.5cqw,22px);
-  position:absolute; right:var(--tool-inset,0px); bottom:calc(100% + 18px);
+  position:absolute; right:0; bottom:calc(100% + 18px);
   display:flex; width:max-content; align-items:flex-end; gap:var(--tool-gap); pointer-events:none;
 }
 #hand-top .hand-tool { display:grid; pointer-events:auto; }
@@ -867,14 +867,14 @@ html.touch-device, #training:not(:empty) {
 #guide-state { margin-top:.45em; padding-top:.35em; border-top:1px solid #89765080; color:#efd69e; font-size:clamp(12px,1cqw,16px); }
 #guide-state:empty { display:none; }
 [data-guide] { -webkit-touch-callout:none; }
-/* Keep the upper cancel key clear of the vertical skill column on short screens. */
-@container (max-height:460px) {
-  :is(.touch-device,.using-gamepad) #hand-top:has(#assist-cast:not([hidden])) { --tool-inset:clamp(64px,6cqw,88px); }
+/* Keep the right-thumb controls at the safe edge. Short screens put
+   the skill slots in the top corner, above the hand actions. */
+@container (max-height:520px) {
+  #skills,.touch-device #skills { grid-auto-flow:column;align-items:start;right:1.1%;top:2%; }
 }
 @container (max-height:340px) {
-  #hand-top { --tool-inset:clamp(64px,6cqw,88px); }
+  #skills,.touch-device #skills { right:calc(1.1% + 72px); }
 }
-
 /* The academy and field manual share the brass detailing of the castle HUD. */
 #academy,#academy-detail,#grimoire {
   color:#f0e7d7; border:1px solid #aa8b58; border-radius:8px;

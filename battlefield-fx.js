@@ -31,7 +31,7 @@ function cardElementMask(cards) {
   return cards.reduce((mask,card)=>mask | (1<<card.element),0);
 }
 
-function applyFusion(mask,enemy,center,burnDamage) {
+function applyFusion(mask,enemy,center,burnDamage,weights) {
   if (!(mask & (mask-1)) || enemy.hp<=0) return;
   const m=spellMaterials[mask], now=game.time;
   if (m.blind) enemy.fusionBlindUntil=Math.max(enemy.fusionBlindUntil || 0,now+m.blind);
@@ -46,7 +46,7 @@ function applyFusion(mask,enemy,center,burnDamage) {
   }
   if (m.scorch) {
     const old=enemy.fusionBurn;
-    enemy.fusionBurn={next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name,damage:burnDamage};
+    enemy.fusionBurn={next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name,damage:burnDamage,affinity:1+maskAffinity(mask,enemy.element,weights)};
   }
 }
 

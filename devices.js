@@ -88,7 +88,7 @@ function triggerSeals(cast,cards) {
     if(!e) continue;
     if(card.element===0) {
       const now=game.time, burn=e.fusionBurn;
-      e.fusionBurn={next:burn?.next ?? now+1,end:Math.max(burn?.end || 0,now+2+level),source:'焰芯火漆'};
+      e.fusionBurn={next:burn?.next ?? now+1,end:Math.max(burn?.end || 0,now+2+level),source:'焰芯火漆',affinity:1+affinityFor(0,e.element)};
     } else if(card.element===2) e.rootUntil=Math.max(e.rootUntil || 0,game.time+(5+level)/5);
     else e.y=Math.max(24,e.y-22-5*level);
     queueBattleSpell(cast.origin,e,'single',card.element,1<<card.element,true,32);
@@ -133,7 +133,7 @@ function triggerHandDevices(cast,type,cards) {
       fireDeviceShot(p,e,power,0,'棄火風箱');
       if(d.evolved.has('meteor')){
         queueBattleSpell(e,e,'pair',0,5,true,64);
-        for(const other of game.enemies) if(other!==e && other.hp>0 && distance(e,other)<=64) strike(other,power*.5,'#ffc690',0,'熔爐流星');
+        for(const other of game.enemies) if(other!==e && other.hp>0 && distance(e,other)<=64) strike(other,power*.5*(1+maskAffinity(5,other.element)),'#ffc690',0,'熔爐流星');
       }
     }
   }

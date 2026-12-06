@@ -115,7 +115,7 @@ function showChapter(chapter){
       grid.append(bookEntry(f[0],recipe+'　·　'+f[2]+' 秒',detail,({fire:'#ed9970',frost:'#a1dff4',quake:'#d9b78d',gale:'#96d4b5',tide:'#90c7ed',sand:'#e9c488'})[id]));
     }
   } else if(chapter==='fusion'){
-    note='同一手合法牌集齊指定元素，就會引發對應融合。每款列出兩手實例。點數可以換，出牌形狀與 MP 跟牌型。土風蛇若為三土兩風或兩土三風，會改放全場沙塵暴。';
+    note='同一手合法牌集齊指定元素，就會引發對應融合。傷害按牌內各元素張數加權，弱點 150%、抗性 50%、其餘 100%。每款列出兩手實例。點數可以換，出牌形狀與 MP 跟牌型。土風蛇若為三土兩風或兩土三風，會改放全場沙塵暴。';
     const entries=Object.entries(spellMaterials).map(([key,material])=>{
       const mask=Number(key);
       return {mask,material,suits:elements.map((_,i)=>i).filter(i=>mask & (1<<i))};

@@ -322,7 +322,8 @@ function strike(enemy, amount, color, hit = 1, source = '普通攻擊') {
   if (enemy.hp <= 0) defeat(enemy);
 }
 
-function maskAffinity(mask,targetElement) {
+function maskAffinity(mask,targetElement,weights) {
+  if(weights)return spellAffinity(weights,targetElement)-1;
   let sum=0, count=0;
   for(let i=0;i<elements.length;i++) if(mask & (1<<i)) {
     sum+=affinityFor(i,targetElement);
@@ -331,10 +332,10 @@ function maskAffinity(mask,targetElement) {
   return sum/(count || 1);
 }
 
-function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊', mask = 0) {
+function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊', mask = 0, weights = null) {
   const shot={from:{x:origin.x,y:origin.y},to:{x:enemy.x,y:enemy.y},start:game.time,art};
   game.siege.shots.push(shot);
-  const factor = mask ? 1+maskAffinity(mask,enemy.element) : element === null ? 1 : 1+affinityFor(element,enemy.element);
+  const factor = mask ? 1+maskAffinity(mask,enemy.element,weights) : element === null ? 1 : 1+affinityFor(element,enemy.element);
   strike(enemy, damage * factor, elements[element]?.light || '#c9deef',.35,source);
   return shot;
 }
@@ -351,11 +352,11 @@ function advanceTowerChains(s) {
       const next=nearest(chain.last,game.enemies.filter(e=>!chain.struck.has(e)),towerJumpRange);
       if(!next){chain.percent=0;break;}
       const strength=chain.percent/100;
-      const shot=bolt(chain.last,next,chain.power*strength,chain.element,chain.element,'箭塔',chain.mask);
+      const shot=bolt(chain.last,next,chain.power*strength,chain.element,chain.element,'箭塔',chain.mask,chain.weights);
       shot.flight=towerJumpTime;
       shot.scale=Math.sqrt(strength);
       if(chain.mask){
-        applyFusion(chain.mask,next,chain.focus || next);
+        applyFusion(chain.mask,next,chain.focus || next,undefined,chain.weights);
         queueBattleSpell(chain.last,next,'single',chain.element,chain.mask,true,22*shot.scale).target=next;
       }
       chain.struck.add(next);
@@ -368,11 +369,11 @@ function advanceTowerChains(s) {
 }
 
 
-function weaponImpact(weapon, origin, target, damage, element, maxRange, source) {
+function weaponImpact(weapon, origin, target, damage, element, maxRange, source, mask=0, weights=null) {
   if (weapon?.splash) {
     for (const other of game.enemies) {
       if (other === target || other.hp <= 0 || distance(target,other) >= weapon.splash) continue;
-      strike(other,damage*(1+affinityFor(element,other.element)),elements[element].light,1,source);
+      strike(other,damage*(1+(mask ? maskAffinity(mask,other.element,weights) : affinityFor(element,other.element))),elements[element]?.light || "#c9deef",1,source);
     }
   }
   if (!weapon?.pierce) return;
@@ -388,7 +389,7 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange, source)
     next=other;
     nearestDepth=depth;
   }
-  if (next) bolt(target,next,damage,element,element,source);
+  if (next) bolt(target,next,damage,element,element,source,mask,weights);
 }
 
 function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source=weapon.name) {
@@ -974,9 +975,9 @@ function triggerTrap(unit) {
   for(const e of game.enemies) {
     if(e.hp<=0 || distance(unit,e)>radius+e.radius) continue;
     const power=(26+6*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier();
-    strike(e,(1+maskAffinity(unit.spellMask,e.element))*power*(charged ? 1.5 : 1),elements[unit.element].light,1,'陷阱');
+    strike(e,(1+maskAffinity(unit.spellMask,e.element,unit.elementCounts))*power*(charged ? 1.5 : 1),elements[unit.element].light,1,'陷阱');
     if(e.hp<=0) continue;
-    applyFusion(unit.spellMask,e,unit);
+    applyFusion(unit.spellMask,e,unit,undefined,unit.elementCounts);
     const mask=unit.spellMask || 0;
     if(mask & 1) {
       if(!e.mineBurn || e.mineBurn.end<=game.time) e.mineBurn={next:game.time+1};
@@ -1008,6 +1009,7 @@ function reserveCast(cast,type,cards,field) {
       u.boost += matches*.18/u.boost;
       if (matches) {
         u.nextFusion=cast.elementMask;
+        u.nextWeights=cast.weights;
         u.chargedPattern=type;
         u.fusionPoint={...cast.point};
         u.rapidShots = Math.min(6, (u.rapidShots || 0) + 2*matches);
@@ -1030,6 +1032,8 @@ function reserveCast(cast,type,cards,field) {
       }
       u.element=cast.element;
       u.spellType=type;
+      u.elementCounts ??= [0,0,0,0];
+      for(const card of cards)u.elementCounts[card.element]++;
       u.spellMask=(u.spellMask || 0) | cast.elementMask;
       u.castPower=charge;
       if (existing && !field && !u.flight) queueBattleSpell(cast.origin,u,type,cast.element,u.spellMask,true);
@@ -1044,7 +1048,7 @@ function reserveCast(cast,type,cards,field) {
     const aimedTower = !field && nearest(cast.point,s.units,30);
     const mixed = cast.elementMask & (cast.elementMask-1);
     for(const tower of aimedTower ? [aimedTower] : s.units) {
-      if (mixed) tower.enchantment=cast.elementMask;
+      if (mixed) {tower.enchantment=cast.elementMask;tower.enchantWeights=cast.weights;}
       tower.element=cast.element;
       tower.spellType=type;
       tower.spellMask=tower.enchantment || cast.elementMask;
@@ -1224,20 +1228,22 @@ function tickReserve(dt) {
     }
     if(s.role===1) {u.firedAt=game.time;faceDirection(u,e.x-u.x,e.y-u.y);}
     const origin = s.role === 3 ? aimTurret(u,e) : u;
-    const shot=bolt(origin,e,power,u.element,u.element,kitNames[s.role],s.role===1 ? u.aspect : u.enchantment);
+    const mask=s.role===1 ? u.aspect | (u.nextFusion || 0) : u.enchantment;
+    const weights=s.role===1 ? u.nextWeights : u.enchantWeights;
+    const shot=bolt(origin,e,power,u.element,u.element,kitNames[s.role],mask,weights);
     if (s.role===1) {
-      const mask=u.aspect | (u.nextFusion || 0);
       const impact=queueBattleSpell(origin,e,u.chargedPattern || 'single',u.element,mask,true,u.chargedPattern ? 38 : 24);
       impact.target=e;
-      if (mask & (mask-1)) applyFusion(mask,e,u.nextFusion ? u.fusionPoint : {x:u.x,y:e.y-24});
+      if (mask & (mask-1)) applyFusion(mask,e,u.nextFusion ? u.fusionPoint : {x:u.x,y:e.y-24},undefined,weights);
       u.nextFusion=0;
+      u.nextWeights=null;
       u.chargedPattern=null;
     }
-    if (u.enchantment) applyFusion(u.enchantment,e,s.focusPoint || e);
-    if(s.role===1) weaponImpact(s.weapon,origin,e,power*(s.weapon?.pierce ? .65 : .5),u.element,attackRange,kitNames[s.role]);
+    if (u.enchantment) applyFusion(u.enchantment,e,s.focusPoint || e,undefined,weights);
+    if(s.role===1) weaponImpact(s.weapon,origin,e,power*(s.weapon?.pierce ? .65 : .5),u.element,attackRange,kitNames[s.role],mask,weights);
     if(s.role===3) {
       shot.flight=towerJumpTime;
-      s.chains.push({last:e,struck:new Set([e]),power,element:u.element,mask:u.enchantment,
+      s.chains.push({last:e,struck:new Set([e]),power,element:u.element,mask:u.enchantment,weights,
         focus:s.focusPoint,percent:150,due:game.time+towerJumpTime});
     }
     if (s.role===1 && e.hp>0) tryPuppetFusion(u,e,power);

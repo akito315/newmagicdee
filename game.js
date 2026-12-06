@@ -39,14 +39,16 @@ const elements = [
 // Indexed by the attacking element. Fire beats wind, water beats fire, and so on.
 const strongAgainst = [3, 0, 1, 2];
 const weaknessOf = element => strongAgainst.indexOf(element);
+const affinityStep=.5;
 function affinityFor(attack, target) {
-  if (strongAgainst[attack] === target) return .26;
-  if (strongAgainst[target] === attack) return -.16;
+  if (strongAgainst[attack] === target) return affinityStep;
+  if (strongAgainst[target] === attack) return -affinityStep;
   return 0;
 }
 
 function spellAffinity(weights, target) {
-  return 1 + .26 * weights[weaknessOf(target)] - .16 * weights[strongAgainst[target]];
+  const total=weights.reduce((sum,w)=>sum+w,0);
+  return total ? 1 + affinityStep*(weights[weaknessOf(target)]-weights[strongAgainst[target]])/total : 1;
 }
 
 // TEST: shape, cost, reach, radius or beam half-width, damage, pulse count.
@@ -229,7 +231,10 @@ function displaySpecies(index) {
   byId('enemy-tactics').textContent = species.tactics;
   byId('enemy-element').textContent = own.name;
   byId('enemy-element').style.color = own.light;
-  byId('enemy-weakness').textContent = weak.name;
+  byId('enemy-weakness').textContent = weak.name+' · 150%';
+  const resist=elements[strongAgainst[species.element]];
+  byId('enemy-resist').textContent=resist.name+' · 50%';
+  byId('enemy-resist').style.color=resist.light;
   byId('enemy-weakness').style.color = weak.light;
   byId('enemy-portrait').style.backgroundImage = 'url("' + enemyModels[speciesIndex].src + '")';
   bestiary.style.setProperty('--enemy-color', own.light);
@@ -269,14 +274,26 @@ assistButton.onlostpointercapture = assistButton.onpointercancel = event => {
   if (event.pointerId === assistPointer) assistPointer = null;
 };
 assistButton.onclick = event => { if (event.detail === 0) castAssistedHand(); };
-findHandButton.onclick = findHand;
-cancelHandButton.onpointerdown = event => {
-  if (event.button === 0) cancelHandButton.setPointerCapture(event.pointerId);
-};
-cancelHandButton.onpointerup = event => {
-  if (cancelHandButton.hasPointerCapture(event.pointerId) && overElement(event,cancelHandButton)) clearSelection();
-};
-cancelHandButton.onclick = event => { if (event.detail === 0) clearSelection(); };
+function bindHandTap(button,act){
+  let activeId=null;
+  button.onpointerdown=event=>{
+    if(event.button!==0 || activeId!==null)return;
+    activeId=event.pointerId;
+    button.setPointerCapture(activeId);
+  };
+  button.onpointerup=event=>{
+    if(event.pointerId!==activeId)return;
+    activeId=null;
+    if(overElement(event,button))act();
+  };
+  button.onpointercancel=button.onlostpointercapture=event=>{
+    if(event.pointerId===activeId)activeId=null;
+  };
+  // Keyboard and accessibility activation have no preceding pointer release.
+  button.onclick=event=>{if(event.detail===0 && !event.pointerType)act();};
+}
+bindHandTap(findHandButton,findHand);
+bindHandTap(cancelHandButton,clearSelection);
 
 function navigateMenu(dx, dy) {
   const buttons = [...document.querySelectorAll('#actions button:not([hidden]):not(:disabled)')];
@@ -1099,7 +1116,7 @@ function advanceCasts() {
       if (cast.elementMask & (cast.elementMask-1)) {
         cast.fusedTargets ??= new WeakSet();
         if (!cast.fusedTargets.has(enemy)) {
-          applyFusion(cast.elementMask,enemy,cast.point,cast.echo ? 3*cast.echoPower*cloneOutput : undefined);
+          applyFusion(cast.elementMask,enemy,cast.point,cast.echo ? 3*cast.echoPower*cloneOutput : undefined,cast.weights);
           cast.fusedTargets.add(enemy);
         }
       }
@@ -1368,7 +1385,7 @@ function update(dt) {
     const s = game.siege;
     const burn=enemy.fusionBurn;
     if (burn && game.time>=burn.next) {
-      strike(enemy,burn.damage ?? 3*game.power,'#ff9565',0,burn.source);
+      strike(enemy,(burn.damage ?? 3*game.power)*(burn.affinity ?? 1),'#ff9565',0,burn.source);
       burn.next+=1;
       if (burn.next>burn.end) enemy.fusionBurn=null;
       if (enemy.hp<=0) continue;
