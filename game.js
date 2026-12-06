@@ -500,16 +500,16 @@ function refreshHud() {
   const { player } = game;
   if (player.mana !== selectionMana) refreshSelection();
   const s = game.siege;
-  const waiting = s.role === 3 ? s.turretKits === 0 : s.cloneReady > game.time;
+  const waiting = s.role >= 2 ? s.deployCharges === 0 : s.cloneReady > game.time;
   fixedSkillButton.textContent = s.placing ? '指定' : waiting ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
   if (s.role !== 0) {
-    const count = s.units.length+'/'+reserveLimit(s);
-    fixedSkillButton.dataset.count = s.role === 3 ? '場上 '+count : count;
+    const count = s.role === 2 ? String(s.units.length) : s.units.length+'/'+reserveLimit(s);
+    fixedSkillButton.dataset.count = s.role >= 2 ? '場上 '+count : count;
   } else delete fixedSkillButton.dataset.count;
-  if (s.role === 3) {
-    const stock = '備用 '+s.turretKits+'/'+turretKitMax;
+  if (s.role >= 2) {
+    const stock = (s.role === 2 ? '充能 ' : '備用 ')+s.deployCharges+'/'+maxDeployCharges;
     fixedSkillButton.dataset.stock = stock;
-    const label = '元素箭塔 · '+fixedSkillButton.dataset.count+' · '+stock;
+    const label = (s.role === 2 ? '地雷' : '元素箭塔')+' · '+fixedSkillButton.dataset.count+' · '+stock;
     fixedSkillButton.setAttribute('aria-label',label);
     fixedSkillButton.title = label+' [Q]';
   } else delete fixedSkillButton.dataset.stock;
@@ -670,7 +670,7 @@ function refreshSelection() {
   const hintSpell = hint && spells[hint.type];
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
   label.dataset.hint = hint?.type || '';
-  label.textContent = ready ? (fieldStyles[fieldType(handType(chosenCards()),chosenCards())]?.[0] || ready.name) + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
+  label.textContent = ready ? (fieldStyles[fieldType(handType(chosenCards()),chosenCards())]?.[0] || spellMaterials[cardElementMask(chosenCards())].name+'・'+ready.name) + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
     : guide || '等候 MP 回復';
 }
 
@@ -925,7 +925,7 @@ function castAt(point, cards = chosenCards()) {
   const hitRate = weights.reduce((rate, weight, index) => rate + weight * fatigueHit[game.fatigue[index]], 0);
   const damageRate = weights.reduce((rate, weight, index) => rate + weight * fatigueDamage[game.fatigue[index]], 0);
   const element = weights.indexOf(Math.max(...weights));
-  const elementMask = cards.reduce((mask, card) => mask | 1 << card.element, 0);
+  const elementMask = cardElementMask(cards);
   const cast = {...aim,element,elementMask,weights,damageRate:damageRate*(1+(game.siege.weapon?.element===0 ? .15*weights[0] : 0)),hitRate,pulse:0,next:game.time,totalHits:0,start:game.time};
   if (!game.firstCast) {
     game.firstCast = true;
@@ -979,9 +979,19 @@ function advanceCasts() {
       if (enemy.hp <= 0 || !spellOverlaps(cast, enemy)) continue;
       const damage = Math.round(cast.spell.power * game.power * cast.damageRate * multiplier() * spellAffinity(cast.weights,enemy.element));
       applyEnemyDamage(enemy,damage,cast.echo ? '分身' : '手牌法術');
+      if (cast.elementMask & (cast.elementMask-1)) {
+        cast.fusedTargets ??= new WeakSet();
+        if (!cast.fusedTargets.has(enemy)) {
+          applyFusion(cast.elementMask,enemy,cast.point);
+          cast.fusedTargets.add(enemy);
+        }
+      }
       enemy.flash = .13;
       game.hit += cast.hitRate;
       game.missTimer = 0;
+      if (cast.pulse===0 && cast.totalHits<2 && cast.spell.shape!=='area' && distance(cast.point,enemy)>50) {
+        queueBattleSpell(enemy,enemy,'single',cast.element,cast.elementMask,true,30);
+      }
       cast.totalHits++;
       addSparks(enemy.x, enemy.y, elements[cast.element].light, 5);
       if (enemy.hp <= 0) defeat(enemy);
@@ -1198,11 +1208,19 @@ function update(dt) {
   }
   tickSiege(dt);
   const storm = kind => game.siege.fields.some(f=>f.kind===kind);
-  const blind = storm('sand');
-  const fieldMoveScale = storm('frost') ? .5 : blind ? .8 : 1;
+  const sandstorm = storm('sand');
+  const fieldMoveScale = storm('frost') ? .5 : sandstorm ? .8 : 1;
   for (const enemy of game.enemies) {
     if (enemy.hp<=0) continue;
     const s = game.siege;
+    const burn=enemy.fusionBurn;
+    if (burn && game.time>=burn.next) {
+      strike(enemy,3*game.power,'#ff9565',0,burn.source);
+      burn.next+=1;
+      if (burn.next>burn.end) enemy.fusionBurn=null;
+      if (enemy.hp<=0) continue;
+    }
+    const blind = sandstorm || enemy.fusionBlindUntil>game.time;
     const moveScale = Math.min(fieldMoveScale, enemy.mineSlowUntil > game.time ? .55 : 1);
     const barrier = s.fence>0 ? WALL_TOP-47 : WALL_TOP-9;
     if (enemy.y < barrier && !(enemy.rootUntil > game.time) && !nearestFort(enemy,enemy.radius+30)) {
@@ -1435,7 +1453,7 @@ function displayReward() {
   if (source==='milestone') {
     const s=game.siege;
     let effect=kitNames[s.role]+'上限 +1，提升技能威力';
-    if (s.role===2) effect='陷阱基礎半徑 +10，提升威力';
+    if (s.role===2) effect='每枚最多爆 '+Math.min(3,s.tier+2)+' 次，基礎半徑 +10，提升威力';
     if (s.role===1 && reserveLimit(s)===elements.length) effect='提升四元素傀儡攻擊威力';
     options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>s.tier++});
   }
@@ -1764,6 +1782,11 @@ function drawMage(player, time) {
   const hurtAge=time-(player.hitAt ?? -5);
   if (hurtAge<.22) ctx.rotate(.1*Math.sin(hurtAge/.22*Math.PI*2)*(1-hurtAge/.22));
   const sway = Math.sin(time * 8) * 1.5;
+  const throwAge=time-(player.throwAt ?? -1);
+  if (game.siege.role===2 && throwAge<.32) {
+    const lean=throwAge<.09 ? -.11*Math.sin(Math.PI*throwAge/.09) : .17*Math.sin(Math.PI*(throwAge-.09)/.23);
+    ctx.rotate(player.throwSide*lean);
+  }
   const specialist = heroSprites[game.siege.role];
   if (specialist?.naturalWidth) {
     drawHeroAction(specialist, player, time);
@@ -1881,15 +1904,11 @@ function render(time) {
   for (const cast of game.casts) {
     const color = elements[cast.element].light;
     const age = clamp((game.time - cast.start) / .69, 0, 1);
-    drawFusion(cast, age);
-    spellTrail(cast,age);
+    if (age>.4) continue;
     traceShape(cast);
-    ctx.globalAlpha = (1 - age) * .19;
-    ctx.fillStyle = color;
-    ctx.fill();
-    ctx.globalAlpha = (1 - age) * .68;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2 + age * 2;
+    ctx.globalAlpha=(1-age/.4)*.22;
+    ctx.strokeStyle=spellMaterials[cast.elementMask]?.ink || color;
+    ctx.lineWidth=1.5;
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -1900,12 +1919,35 @@ function render(time) {
   for (const enemy of game.enemies.slice().sort((a,b)=>a.y-b.y)) drawEnemy(enemy, time);
   for (const effect of game.siege.spellShows) drawBattleSpell(effect,time);
   for (const particle of game.particles) drawParticle(particle);
-  if(game.frostPulse!==undefined && time-game.frostPulse<.4){
-    const t=clamp((time-game.frostPulse)/.4,0,1);
-    ctx.save();ctx.strokeStyle='#a4e6ff';ctx.globalAlpha=1-t;ctx.lineWidth=3;
-    ctx.beginPath();ctx.arc(game.player.x,game.player.y,250*t,0,TAU);ctx.stroke();ctx.restore();
+  if(game.frostPulse!==undefined && time-game.frostPulse<.65){
+    const t=clamp((time-game.frostPulse)/.65,0,1);
+    ctx.save();
+    ctx.globalCompositeOperation='screen';ctx.globalAlpha=(1-t)*.76;
+    const radius=250*(1-Math.pow(1-t,3)), center=game.frostOrigin;
+    ctx.strokeStyle='#a4e6ff';ctx.lineWidth=2;
+    ctx.beginPath();ctx.arc(center.x,center.y,radius,0,TAU);ctx.stroke();
+    for(let i=0;i<(matchReducedMotion.matches?4:12);i++){
+      const a=i*TAU/(matchReducedMotion.matches?4:12);
+      materialStamp(11,center.x+radius*Math.cos(a),center.y+radius*Math.sin(a),18+28*t,25+26*t,a);
+    }
+    ctx.restore();
+  }
+  if(game.wardUntil>time){
+    const age=2-(game.wardUntil-time);
+    ctx.save();ctx.translate(game.player.x,game.player.y-17);
+    ctx.globalCompositeOperation='screen';ctx.globalAlpha=Math.min(1,age*8,(2-age)*4)*.8;
+    for(let i=0;i<3;i++){
+      const a=age*2+i*TAU/3;
+      ctx.beginPath();ctx.strokeStyle=i===1?'#adbcff':'#fbd696';
+      ctx.ellipse(0,0,22,34,Math.sin(a)*.38,a,a+Math.PI);ctx.stroke();
+      ellipse(22*Math.cos(a),31*Math.sin(a),2,2,'#fff5db');
+    }
+    ctx.restore();
   }
   drawMage(game.player, time);
+  if (game.siege.role===2) {
+    for (const trap of game.siege.units) if (trap.flight) drawFlyingMine(trap,time);
+  }
   for (const bullet of game.bullets) drawHostileShot(bullet,time);
   if (game.impact > 0) {
     ctx.strokeStyle = 'rgba(236, 69, 62, ' + game.impact * 1.5 + ')';

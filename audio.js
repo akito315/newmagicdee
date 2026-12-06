@@ -97,6 +97,7 @@ const soundscape = (() => {
         cue(from * 2, .18, .055, 'sine', to * 2);
         break;
       }
+      case 'mine-land': cue(145,.10,.095,'triangle',46); cue(940,.035,.027,'triangle',310,.012); break;
       case 'hit': cue(190, .11, .105, 'triangle', 92); break;
       case 'hurt': cue(97, .26, .22, 'triangle', 40); break;
       case 'drop': cue(860, .15, .045, 'sine', 1150); break;

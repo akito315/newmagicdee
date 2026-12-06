@@ -3,6 +3,222 @@
 const burstAtlas = new Image();
 burstAtlas.src = 'assets/element-bursts.webp';
 
+// Tile order follows the four rows of the illustrated material atlas.
+const spellMaterials = {
+  1:{name:'火',tile:0,ink:'#ff8641',motion:'plume'},
+  2:{name:'水',tile:1,ink:'#8cdeff',motion:'wave'},
+  4:{name:'土',tile:2,ink:'#dfba83',motion:'spires'},
+  8:{name:'風',tile:3,ink:'#a9fada',motion:'vortex'},
+  3:{name:'蒸汽',tile:4,ink:'#ffe2ca',motion:'cloud',blind:1.2},
+  5:{name:'熔岩',tile:5,ink:'#ff7834',motion:'fissure',scorch:3},
+  9:{name:'烈焰旋風',tile:6,ink:'#ff9b36',motion:'vortex',push:28,scorch:1},
+  6:{name:'泥流',tile:7,ink:'#cf9d69',motion:'wave',slow:2.4},
+  10:{name:'水龍捲',tile:8,ink:'#8fcbff',motion:'waterspout',pull:44,delay:1.2},
+  12:{name:'沙塵',tile:9,ink:'#ebc18d',motion:'gust',blind:.8,slow:1.4},
+  7:{name:'火山',tile:10,ink:'#ffa372',motion:'eruption',scorch:2,delay:1.6},
+  11:{name:'蒸汽風暴',tile:11,ink:'#d9f4ff',motion:'burst',root:.95,blind:.65},
+  13:{name:'熔岩風暴',tile:12,ink:'#ffad66',motion:'meteor',push:48,delay:1.4},
+  14:{name:'大地洪流',tile:13,ink:'#8ef1da',motion:'whirlpool',pull:52,slow:1.8},
+  15:{name:'四象共鳴',tile:14,ink:'#e9b3ff',motion:'rift',pull:32,root:1.2,delay:1.8},
+};
+
+const impactArt = new Image();
+impactArt.src='assets/spell-materials.webp';
+
+function cardElementMask(cards) {
+  return cards.reduce((mask,card)=>mask | (1<<card.element),0);
+}
+
+function applyFusion(mask,enemy,center) {
+  if (!(mask & (mask-1)) || enemy.hp<=0) return;
+  const m=spellMaterials[mask], now=game.time;
+  if (m.blind) enemy.fusionBlindUntil=Math.max(enemy.fusionBlindUntil || 0,now+m.blind);
+  if (m.slow) enemy.mineSlowUntil=Math.max(enemy.mineSlowUntil || 0,now+m.slow);
+  if (m.root) enemy.rootUntil=Math.max(enemy.rootUntil || 0,now+m.root);
+  if (m.delay) { enemy.shot=Math.max(enemy.shot,m.delay); enemy.aimAngle=null; }
+  if (m.push) enemy.y=Math.max(24,enemy.y-m.push);
+  if (m.pull) {
+    const step=Math.min(1,m.pull/(distance(center,enemy)||1));
+    enemy.x=clamp(enemy.x+(center.x-enemy.x)*step,LEFT,RIGHT);
+    enemy.y=clamp(enemy.y+(center.y-enemy.y)*step,24,WALL_TOP-9);
+  }
+  if (m.scorch) {
+    const old=enemy.fusionBurn;
+    enemy.fusionBurn={next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name};
+  }
+}
+
+// Continuous shear keeps the crest intact as it rolls over its grounded base.
+function materialStamp(tile,x,y,w,h,turn=0,shear=0,phase=0) {
+  if (!impactArt.naturalWidth) return;
+  const cell=impactArt.naturalWidth/4, sx=tile%4*cell, sy=Math.floor(tile/4)*cell;
+  ctx.save();
+  ctx.translate(x,y);ctx.rotate(turn);
+  ctx.transform(1,0,Math.sin(phase)*shear/Math.max(1,h),1,0,0);
+  ctx.drawImage(impactArt,sx+1,sy+1,cell-2,cell-2,-w*.5,-h*.5,w,h);
+  ctx.restore();
+}
+
+// Local coordinates span one impact radius. All trajectories are evaluated in
+// continuous time; particles do not depend on redraw count or gameplay RNG.
+function flameJets(t,ink){
+  for(let i=0;i<8;i++){
+    const u=(t*1.7+i*.387)%1;
+    const base=Math.sin(i*2.4)*.36;
+    const x=base+Math.sin(u*5+i)*.17;
+    const y=-u*(.62+.26*Math.sin(i));
+    const half=.085*Math.sin(Math.PI*u);
+    const heat=ctx.createLinearGradient(0,.12,0,y-.01);
+    heat.addColorStop(0,'#ff9c3d08');heat.addColorStop(.5,ink+'88');heat.addColorStop(1,'#ffe2a20c');
+    ctx.fillStyle=heat;
+    ctx.beginPath();ctx.moveTo(base-half,.12);
+    ctx.quadraticCurveTo(x-half*1.8,y*.44,x,y);
+    ctx.quadraticCurveTo(x+half,y*.54,base+half,.09);ctx.fill();
+  }
+}
+
+function liquidCrests(t,ink,muddy){
+  for(let i=0;i<4;i++){
+    const u=(t+i*.22)%1,x=(u-.5)*1.6,y=.17-i*.08;
+    ctx.strokeStyle=i%2 ? ink : muddy ? '#cca47c' : '#e7ffff';
+    ctx.lineWidth=.045*(1-u)+.008;ctx.beginPath();
+    ctx.moveTo(x-.55,y+.08);ctx.bezierCurveTo(x-.21,y+.09,x-.12,y-.52*(1-u),x+.07,y-.33*(1-u));
+    ctx.quadraticCurveTo(x+.21,y-.20,x+.02,y-.16);ctx.stroke();
+  }
+}
+
+function flyingFragments(t,ink,ice){
+  for(let i=0;i<11;i++){
+    const u=clamp((t-i%3*.045)*1.25,0,1),a=i*2.399;
+    const speed=.26+.50*((i*7)%11)/11;
+    const x=Math.cos(a)*speed*u,y=Math.sin(a)*speed*.38*u-(.45+speed)*4*u*(1-u);
+    const length=(ice?.16:.095)*(1-.6*u), turn=a+u*(i%2?4:-3);
+    const dx=Math.cos(turn)*length,dy=Math.sin(turn)*length;
+    ctx.beginPath();ctx.moveTo(x+dx,y+dy);ctx.lineTo(x-dy*.44,y+dx*.44);
+    ctx.lineTo(x-dx,y-dy);ctx.lineTo(x+dy*.27,y-dx*.27);ctx.closePath();
+    ctx.fillStyle=i%3 ? ink : ice ? '#effcff' : '#b38f6d';ctx.fill();
+  }
+}
+
+function vortexBands(t,ink,funnel){
+  for(let i=0;i<3;i++){
+    ctx.strokeStyle=i===1 ? '#e6fbff' : ink;ctx.lineWidth=i===1?.012:.027;
+    ctx.beginPath();
+    for(let j=0;j<=20;j++){
+      const u=j/20,a=u*Math.PI*1.7+t*8+i*2.09;
+      const r=funnel ? .14+u*.48 : (.12+u*.62)*(.65+t*.35);
+      const x=r*Math.cos(a),y=r*.38*Math.sin(a)-(funnel ? u*.60 : .05);
+      if(j) ctx.lineTo(x,y);else ctx.moveTo(x,y);
+    }
+    ctx.stroke();
+  }
+}
+
+function groundFractures(t,ink){
+  ctx.strokeStyle=ink;
+  for(let i=0;i<6;i++){
+    const a=i*2.4;ctx.lineWidth=.028*(1-t)+.006;ctx.beginPath();ctx.moveTo(0,0);
+    for(let j=1;j<=5;j++){
+      const r=Math.min(j/5,t*2.5)*.85;
+      const turn=a+.17*Math.sin(j*4+i);ctx.lineTo(Math.cos(turn)*r,Math.sin(turn)*r*.48);
+      if(t*2.5<j/5)break;
+    }
+    ctx.stroke();
+  }
+}
+
+function branchingArc(t,ink){
+  ctx.strokeStyle=ink;ctx.lineWidth=.024;ctx.beginPath();
+  let x=0,y=-.88;ctx.moveTo(x,y);
+  for(let i=1;i<=8;i++){
+    x=Math.sin(i*12+t*28)*.105; y=-.88+i*.11;ctx.lineTo(x,y);
+    if(i%3===0){ctx.lineTo(x+.19*Math.sin(i),y-.09);ctx.lineTo(x+.32*Math.sin(i),y+.04);ctx.moveTo(x,y);}
+  }
+  ctx.stroke();
+}
+
+function billowingCloud(t,ink){
+  for(let i=0;i<6;i++){
+    const u=(t*.96+i*.167)%1, x=Math.sin(i*2.4+u*2)*(.12+.42*u);
+    const y=.13-.63*u,r=.04+.19*u;
+    ctx.strokeStyle=ink;ctx.lineWidth=.019*(1-u)+.004;
+    ctx.beginPath();ctx.arc(x,y,r,i+t,i+t+Math.PI*1.24);ctx.stroke();
+  }
+}
+
+function drawMaterialMotion(m,t,reduced){
+  if(reduced) return;
+  switch(m.motion){
+    case 'plume': flameJets(t,m.ink);break;
+    case 'wave': liquidCrests(t,m.ink,m.tile===7);if(m.tile===7)flyingFragments(t,m.ink,false);break;
+    case 'spires': groundFractures(t,m.ink);flyingFragments(t,m.ink,false);break;
+    case 'vortex': vortexBands(t,m.ink,m.tile===6);if(m.tile===6)flameJets(t,'#ff883c');break;
+    case 'cloud': billowingCloud(t,m.ink);break;
+    case 'fissure': groundFractures(t,m.ink);flameJets(t*.49,'#e46a36');break;
+    case 'waterspout': vortexBands(t,m.ink,true);branchingArc(t,'#badbff');break;
+    case 'gust': flyingFragments(t,m.ink,false);vortexBands(t,m.ink,false);break;
+    case 'eruption': billowingCloud(t,'#f3b48b');flyingFragments(t,m.ink,false);break;
+    case 'burst': flyingFragments(t,m.ink,true);billowingCloud(t,'#aad7ed');break;
+    case 'meteor': groundFractures(t,'#ffc47b');flyingFragments(t,'#ff9764',false);break;
+    case 'whirlpool': vortexBands(t,m.ink,false);liquidCrests(t,'#bdebe4',false);break;
+    case 'rift': vortexBands(t,'#c59bff',false);flyingFragments(t,'#f2d397',true);branchingArc(t,'#dda3ff');break;
+  }
+}
+
+function materialImpact(m,x,y,r,t,reduced) {
+  const k=1-Math.pow(1-t,3), life=Math.min(1,t*12, (1-t)*3);
+  const size=r*(.55+1.18*k), phase=reduced ? 0 : t*7;
+  ctx.save();
+  ctx.globalCompositeOperation='screen';
+  ctx.globalAlpha*=life;
+  ctx.translate(x,y);
+  let w=size,h=size, lift=0,turn=0,shear=0;
+  switch(m.motion){
+    case 'plume': case 'cloud': case 'eruption':
+      h*=.65+.65*k;lift=-h*(.20+.14*t);shear=size*.07;
+      if(m.motion==='cloud') {w*=1+.4*t; lift-=r*.2*t;}
+      if(m.motion==='eruption') materialStamp(5,0,r*.12,w,.32*h);
+      break;
+    case 'wave': case 'gust':
+      w*=1+.36*k;h*=1-.3*t;shear=r*.20;lift=-.19*h;
+      break;
+    case 'spires': case 'burst':
+      h*=.35+.85*Math.min(1,t*5);lift=-.24*h;break;
+    case 'fissure':
+      w*=1.15;h*=.60;turn=-.12;break;
+    case 'vortex': case 'waterspout':
+      h*=1.22;w*=.82;lift=-h*.26;shear=r*.15;
+      if(m.motion==='waterspout') materialStamp(13,0,0,size,.36*size,0,r*.04,phase);
+      break;
+    case 'whirlpool': case 'rift':
+      turn=(m.motion==='rift'?-1:1)*phase*.24;h*=.82;break;
+    case 'meteor':
+      lift=-r*.85*Math.pow(1-Math.min(1,t*4),2);break;
+  }
+  materialStamp(m.tile,0,lift,w,h,turn,reduced?0:shear,phase);
+  ctx.save();
+  ctx.scale(r,r);
+  ctx.globalAlpha*=.78;
+  drawMaterialMotion(m,t,reduced);
+  ctx.restore();
+  if(!reduced){
+    ctx.strokeStyle=m.ink;
+    for(let i=0;i<7;i++){
+      const a=i*2.4+.37*m.tile, d=r*(.17+(i%3)*.10+t*.65);
+      const px=Math.cos(a)*d,py=Math.sin(a)*d*.55;
+      ctx.beginPath();
+      if(['vortex','waterspout','whirlpool','rift'].includes(m.motion)) {
+        ctx.ellipse(0,lift*.5,d,d*.43,t*.5,a+phase*.23,a+phase*.23+.48);
+      } else {
+        const up=(m.motion==='fissure'?4:23)*Math.sin(t*Math.PI);
+        ctx.moveTo(px,py-up);ctx.lineTo(px-Math.cos(a)*4,py-up+2+t*4);
+      }
+      ctx.lineWidth=1.3*(1-t)+.4;ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 const spellChoreography = {
   single:   {rays:1, spread:0,  radius:36, petals:5},
   pair:     {rays:2, spread:28, radius:58, petals:2},
@@ -28,7 +244,7 @@ function drawBattleSpell(f,time) {
   const age=time-f.start;
   const style=spellChoreography[f.type];
   const reduced=matchReducedMotion.matches;
-  const colors=elements[f.element];
+  const material=spellMaterials[f.mask] || spellMaterials[1<<f.element];
   const dx=f.x-f.ox,dy=f.y-f.oy;
   const length=Math.hypot(dx,dy)||1;
   const nx=-dy/length,ny=dx/length;
@@ -36,45 +252,39 @@ function drawBattleSpell(f,time) {
   ctx.save();
   ctx.globalCompositeOperation='lighter';
   ctx.globalAlpha=(f.echo ? .48 : .88)*(reduced ? .58 : 1);
-  if(age<.36) {
+  if(age<.36 && length>2) {
     const launch=1-Math.min(1,age/.36);
-    ctx.strokeStyle=colors.light;
+    ctx.strokeStyle=material.ink;
     ctx.lineWidth=2;
     ctx.beginPath();ctx.ellipse(f.ox,f.oy,14+age*65,7+age*32,age,0,TAU);ctx.stroke();
-    drawMagicStamp(f.element,0,f.ox,f.oy,26+launch*24,-age);
+    materialStamp(material.tile,f.ox,f.oy,18+launch*14,18+launch*14,-age);
     for(let i=0;i<style.rays;i++) {
       const lane=i-(style.rays-1)/2;
       const bend=lane*style.spread/Math.max(1,style.rays-1);
-      ctx.beginPath();
-      for(let k=0;k<=8;k++){
-        const t=Math.max(0,travel-(8-k)*.055);
-        const wave=Math.sin(t*Math.PI)*bend+(f.type==='straight'?Math.sin(t*TAU*2)*Math.sin(t*Math.PI)*16:0);
+      let lastX=f.ox,lastY=f.oy;
+      for(let k=0;k<=7;k++){
+        const t=Math.max(0,travel-(7-k)*.026);
+        const curl=Math.sin(t*TAU*2+lane)*Math.sin(t*Math.PI)*(f.type==='straight'?14:4);
+        const wave=Math.sin(t*Math.PI)*bend+curl;
         const x=f.ox+dx*t+nx*wave,y=f.oy+dy*t+ny*wave;
-        if(k===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+        if (k>0) {
+          ctx.strokeStyle=material.ink;
+          ctx.lineWidth=.25+k*.33;ctx.globalAlpha=(f.echo?.42:.85)*k/7*(1-travel*.65);
+          ctx.beginPath();ctx.moveTo(lastX,lastY);ctx.lineTo(x,y);ctx.stroke();
+        }
+        lastX=x;lastY=y;
       }
-      ctx.strokeStyle=colors.light;ctx.lineWidth=5;ctx.stroke();
-      ctx.strokeStyle='#fff3cf';ctx.lineWidth=1.6;ctx.stroke();
+      ctx.globalAlpha=(1-travel)*.9;
+      materialStamp(material.tile,lastX,lastY,12,16,Math.atan2(dy,dx));
+
     }
   }
   if(age>=.12) {
     const t=Math.min(1,(age-.12)/.84);
     const radius=f.blastRadius || style.radius*(f.echo ? .7 : 1);
-    const fade=Math.sin(Math.PI*Math.pow(t,.55));
-    ctx.globalAlpha*=fade;
-    const phase=Math.min(3,1+Math.floor(t*3));
-    drawMagicStamp(f.element,phase,f.x,f.y,radius*(.9+1.65*t),t*.65);
-    const secondary=elements.findIndex((_,i)=>i!==f.element && (f.mask & (1<<i)));
-    if(secondary>=0)drawMagicStamp(secondary,2,f.x,f.y,radius*(.55+t),-.8*t);
-    ctx.lineWidth=2.5*(1-t)+.5;ctx.strokeStyle=colors.light;
-    ctx.beginPath();
-    if (f.blastRadius) ctx.arc(f.x,f.y,radius*Math.min(1,.24+t*2.8),0,TAU);
-    else ctx.ellipse(f.x,f.y+3,radius*(.28+t),radius*(.18+t*.56),0,0,TAU);
-    ctx.stroke();
-    if(!reduced)for(let i=0;i<style.petals;i++){
-      const a=TAU*i/style.petals+.28;
-      const r=radius*(.18+t*.86);
-      drawMagicStamp(f.element,3,f.x+Math.cos(a)*r,f.y+Math.sin(a)*r*.7,18+(1-t)*23,a+t);
-    }
+    ctx.globalAlpha=(f.echo ? .62 : .96)*(reduced ? .65 : 1);
+    materialImpact(material,f.x,f.y,radius,t,reduced);
+
   }
   ctx.restore();
 }
@@ -83,20 +293,53 @@ function drawWeatherFront(field,time) {
   const age=time-field.start;
   const width=RIGHT-LEFT,height=WALL_TOP-24;
   const fade=Math.min(1,age*5,(field.end-time)*4);
-  const count=matchReducedMotion.matches ? 4 : 10;
+  const count=matchReducedMotion.matches ? 3 : 8;
   ctx.save();
   ctx.beginPath();ctx.rect(LEFT,24,width,height);ctx.clip();
-  ctx.globalCompositeOperation='lighter';ctx.globalAlpha=.6*fade;
+  ctx.globalCompositeOperation='screen';ctx.globalAlpha=.65*fade;
   for(let i=0;i<count;i++) {
     const progress=(age*(field.kind==='fire'?.95:.58)+i*.618)%1;
     const x=LEFT+width*((i*.379+.09)%1),y=24+height*((i*.417+.13)%1);
     switch(field.kind) {
-      case 'fire': drawMagicStamp(0,progress<.8?1:2,x+70*(1-progress),y-160*(1-progress),38+progress*40,2.1);break;
-      case 'frost': drawMagicStamp(1,3,x+80*Math.sin(progress*TAU),24+height*progress,42+i*4,-progress*3);break;
-      case 'sand': drawMagicStamp(i%2?2:3,2,LEFT+width*progress,y,95+i*5,progress*4);break;
-      case 'tide': drawMagicStamp(1,2,x,WALL_TOP-height*Math.min(1,age)+14*Math.sin(i),145,0);break;
-      case 'gale': drawMagicStamp(3,2,x,WALL_TOP-height*progress,80+i*6,-progress*4);break;
-      case 'quake': drawMagicStamp(2,2,x,y,120*Math.sin(Math.PI*Math.min(1,age)) + 8,0);break;
+      case 'fire': materialStamp(12,x+70*(1-progress),y-120*(1-progress),58,84,-.3);break;
+      case 'frost': materialStamp(15,x+55*Math.sin(progress*TAU),24+height*progress,64,74,progress*1.8);break;
+      case 'sand': materialStamp(9,LEFT+width*progress,y,150,70,0,7,progress*8);break;
+      case 'tide': materialStamp(1,x,WALL_TOP-height*Math.min(1,age),172,118,0,9,age*6);break;
+      case 'gale': materialStamp(3,x,WALL_TOP-height*progress,96,120,progress);break;
+      case 'quake': materialStamp(2,x,y,92,90*Math.sin(Math.PI*Math.min(1,age))+8);break;
+    }
+  }
+  if (!matchReducedMotion.matches) {
+    for (let i=0;i<12;i++) {
+      const t=(age*.85+i*.618)%1, lane=(i*.38197)%1;
+      let x=LEFT+width*lane, y=24+height*((i*.721)%1);
+      ctx.save();
+      switch (field.kind) {
+        case 'frost': case 'sand': {
+          const snow=field.kind==='frost';
+          x=LEFT+width*((lane+t*(snow?.25:1))%1);
+          y=snow ? 24+height*t : y+9*Math.sin(6*t+i);
+          ctx.translate(x,y);ctx.rotate(snow?t*2:-.18);ctx.strokeStyle=snow?'#d1efff':'#e2c18f';
+          ctx.beginPath();
+          if(snow) for(let j=0;j<3;j++){
+            const a=j*Math.PI/3;ctx.moveTo(-4*Math.cos(a),-4*Math.sin(a));ctx.lineTo(4*Math.cos(a),4*Math.sin(a));
+          } else {ctx.moveTo(-25,3);ctx.quadraticCurveTo(-5,-2,10,0);}
+          ctx.stroke();break;
+        }
+        case 'fire':
+          if(t>.68)materialImpact(spellMaterials[1],x,y,44,(t-.68)/.32,false);
+          break;
+        case 'tide':
+          ctx.translate(x,WALL_TOP-height*Math.min(1,age));ctx.scale(62,39);
+          liquidCrests((t+i*.1)%1,'#a7e2ff',false);break;
+        case 'quake':
+          ctx.translate(x,y);ctx.scale(63,63);groundFractures(Math.min(1,age*1.6),'#dda674');
+          flyingFragments(t,'#c6a57e',false);break;
+        case 'gale':
+          ctx.translate(x,WALL_TOP-height*t);ctx.scale(39,33);
+          vortexBands(t,'#c4eedb',false);break;
+      }
+      ctx.restore();
     }
   }
   ctx.restore();

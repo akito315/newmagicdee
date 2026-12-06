@@ -130,6 +130,7 @@ function useExtraSkill() {
   const {player,extraSkill}=game;
   if(extraSkill.id==='ward'){
     player.invulnerable=Math.max(player.invulnerable,2);
+    game.wardUntil=game.time+2;
     addSparks(player.x,player.y,'#ffdfa0',18,'star');
   } else {
     for(const enemy of game.enemies){
@@ -138,6 +139,7 @@ function useExtraSkill() {
       addSparks(enemy.x,enemy.y,'#a8e4ff',6,'shard');
     }
     game.frostPulse=game.time;
+    game.frostOrigin={x:player.x,y:player.y};
   }
   game.extraStarted=game.time;
   game.extraReady=game.time+extraSkill.cd*game.siege.skillCooldownScale;
