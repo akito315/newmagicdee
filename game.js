@@ -470,9 +470,11 @@ function startGame(role = 0) {
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
   applyStudies();
+  musterPuppets();
   const skillLabel = roster[role][0] + ' · ' + kitNames[role];
-  byId('clone').title = skillLabel + ' [Q]';
-  byId('clone').setAttribute('aria-label', skillLabel);
+  fixedSkillButton.disabled=role===1;
+  byId('clone').title = skillLabel + (role===1?' · 自動出陣':' [Q]');
+  byId('clone').setAttribute('aria-label',fixedSkillButton.title);
   selected.clear();
   ghosts.replaceChildren();
   setMode('playing');
@@ -502,7 +504,7 @@ function refreshHud() {
   if (player.mana !== selectionMana) refreshSelection();
   const s = game.siege;
   const waiting = s.role >= 2 ? s.deployCharges === 0 : s.cloneReady > game.time;
-  fixedSkillButton.textContent = s.placing ? '指定' : waiting ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
+  fixedSkillButton.textContent = s.role===1 ? '自動' : s.placing ? '指定' : waiting ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
   if (s.role !== 0) {
     const count = s.role === 2 ? String(s.units.length) : s.units.length+'/'+reserveLimit(s);
     fixedSkillButton.dataset.count = s.role >= 2 ? '場上 '+count : count;
@@ -870,7 +872,7 @@ function insideCastArea(point) {
 
 function needsDeployment(type, cards) {
   const s = game.siege;
-  return (s.role === 1 || s.role === 3) && !s.units.length && !fieldType(type, cards);
+  return s.role === 3 && !s.units.length && !fieldType(type, cards);
 }
 
 function castAssistedHand() {
@@ -1458,7 +1460,7 @@ function displayReward() {
     if (s.role===3) effect='箭塔彈跳增至 '+(3+s.tier)+' 次，提升威力';
     if (s.role===2) effect='每枚最多爆 '+Math.min(3,s.tier+2)+' 次，基礎半徑 +10，提升威力';
     if (s.role===1 && reserveLimit(s)===elements.length) effect='提升四元素傀儡攻擊威力';
-    options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>s.tier++});
+    options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>{s.tier++;musterPuppets();}});
   }
   const buttons = Array.from({length:3}, () => {
     const rarity = rollRarity(source);
@@ -1479,7 +1481,7 @@ function displayReward() {
       option.apply(potency);
       if (game.rewards.length) displayReward();
       else {
-        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '，按一下即召喚' : '，點戰場部署') : '已獲得 · ' + option.name);
+        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '自動巡守' : (game.siege.role===3?'，沿牆架塔後出牌指揮':'，點戰場部署')) : '已獲得 · ' + option.name);
         setMode('playing');
       }
     };

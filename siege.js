@@ -1,10 +1,10 @@
 'use strict';
 
 const roster = [
-  ['主角', '元素法師', '自行走位的幻影分身，跟隨出牌同步施法。'],
-  ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，優先普攻正在攻城的敵人；傀儡在牆上巡守，靠近的異元素傀儡有機會發動融合合擊。'],
-  ['宿敵', '陷阱法師', '充能佈陣，場上不限數量。技 Lv 2／3 每枚可爆兩／三次。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。蓄滿或注入元素後，爆風可消除敵彈。'],
-  ['跟班', '魔導器工匠', '在城牆前緣架設最多三座元素箭塔。混合牌可附魔，升技增加彈跳。'],
+  ['主角', '元素法師 · 普通操作', '手動選擇開分身的時機，讓幻影與你同步出牌。'],
+  ['女主角', '傀儡召喚師 · 簡易操作', '傀儡自動出陣，沿導線巡守牆頂，自行救城及融合攻擊。'],
+  ['宿敵', '陷阱法師 · 高手向', '充能佈陣，場上不限數量。技 Lv 2／3 每枚可爆兩／三次。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。蓄滿或注入元素後，爆風可消除敵彈。'],
+  ['跟班', '魔導器工匠 · 炮台指揮', '沿牆架塔，點塔出牌或標記敵人指揮連射。善用三塔交叉火力與融合彈跳。'],
 ];
 
 function chooseCharacter() {
@@ -145,6 +145,7 @@ function onTowerEdge(point) {
 function beginClone() {
   if (mode !== 'playing' || orientationBlocked || thumbAim) return;
   const s = game.siege;
+  if (s.role===1) return;
   refillDeployCharges(s);
   if (s.role >= 2 ? s.deployCharges === 0 : s.cloneReady > game.time) return reject(kitNames[s.role]+'尚未就緒');
   if (s.role === 0) {
@@ -160,15 +161,6 @@ function beginClone() {
     p.castAt=game.time;
     startFixedCooldown(duration + recovery);
     addSparks(p.x,p.y,'#a5f7ff',18,'star');
-    return;
-  }
-  if (s.role === 1) {
-    const {x,y} = game.player;
-    game.player.castAt=game.time;
-    deployReserve({x,y});
-    startFixedCooldown(3);
-    addSparks(x,y,'#f1cd80',18,'star');
-    showNotice('已召喚'+elements[s.units.at(-1).element].name+'傀儡 · '+s.units.length+'/'+reserveLimit(s));
     return;
   }
   s.placing = !s.placing;
@@ -490,6 +482,13 @@ function aimTurret(unit, enemy) {
 function drawTurret(unit, cannon, time) {
   const x = unit.x, y = unit.y;
   ellipse(x,y+5,24,9,'#121118a8');
+  if (!cannon && time<unit.commandUntil) {
+    ctx.save();
+    ctx.strokeStyle=unit.enchantment ? spellMaterials[unit.enchantment].ink : '#9de8d2';
+    ctx.globalAlpha=.7;ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(x,y+4,21,8,0,-Math.PI/2,-Math.PI/2+TAU*clamp((unit.commandUntil-time)/3,0,1));ctx.stroke();
+    ctx.restore();
+  }
   const hitAge=time-(unit.hitAt ?? -5);
   const jolt=hitAge<.18 ? Math.sin(hitAge*70)*2*(1-hitAge/.18) : 0;
   atlasStamp(emplacementModel,cannon ? 0 : 2,x+jolt,y-4,54);
@@ -501,7 +500,9 @@ function drawTurret(unit, cannon, time) {
   const cell = turretHeads.naturalHeight;
   if (cell) ctx.drawImage(turretHeads,cannon ? cell : 0,0,cell,cell,-28,-muzzleLength+recoil,56,56);
   if (!cannon) {
-    ctx.shadowBlur = 7;
+    const active=time<unit.commandUntil;
+    ctx.globalAlpha=active ? 1 : .48;
+    ctx.shadowBlur = active ? 9 : 2;
     ctx.shadowColor = unit.enchantment ? spellMaterials[unit.enchantment].ink : elements[unit.element].light;
     ellipse(0,recoil,3.4,4.5,ctx.shadowColor);
     if (unit.enchantment) materialStamp(spellMaterials[unit.enchantment].tile,0,recoil,17,17,-(unit.bearing||0));
@@ -528,6 +529,22 @@ const puppetSprites = ['fire','water','earth','wind'].map(element=>{
   image.src='assets/puppet-'+element+'.webp';
   return image;
 });
+
+function drawPuppetWire(u,time){
+  const p=game.player,side=u.x>=p.x?1:-1;
+  const x=p.x+side*9,y=p.y-17,dx=u.x-x,dy=u.y-19-y;
+  const slack=5+Math.min(18,Math.abs(dx)*.10);
+  ctx.save();
+  ctx.beginPath();ctx.moveTo(x,y);
+  ctx.bezierCurveTo(x+dx*.28,y+slack+dy*.3,x+dx*.7,y+slack+dy*.72,u.x,u.y-19);
+  ctx.strokeStyle='#242238c9';ctx.lineWidth=2.3;ctx.stroke();
+  ctx.strokeStyle=elements[u.element].light;ctx.globalAlpha=.55;
+  ctx.lineWidth=1;ctx.stroke();
+  if (!matchReducedMotion.matches) {
+    ctx.setLineDash([7,51]);ctx.lineDashOffset=-time*70;ctx.strokeStyle='#fff6db';ctx.stroke();
+  }
+  ctx.restore();
+}
 
 function drawPuppet(u,time) {
   const sprite=puppetSprites[u.element];
@@ -569,6 +586,7 @@ function drawSiege(time) {
     drawWeatherFront(f,time);
 
   }
+  if (s.role===1) for(const unit of s.units) drawPuppetWire(unit,time);
   for (const unit of s.units) {
     if (s.role === 3) drawTurret(unit,false,time);
     else if (s.role === 1) drawPuppet(unit,time);
@@ -636,6 +654,7 @@ function deployReserve(point) {
   }
   const unit = {...point,element,next:game.time+.7,
     placed:game.time,size:46,blastBonus:0,boost:1,hp:s.role===3 ? 16 : undefined,maxHp:s.role===3 ? 16 : undefined};
+  if (s.role===3) unit.commandUntil=game.time+3;
   if (s.role === 2) {
     const p = game.player;
     const angle = Math.atan2(point.y-p.y,point.x-p.x);
@@ -809,14 +828,30 @@ function reserveCast(cast,type,cards,field) {
       tower.element=cast.element;
       tower.spellType=type;
       tower.spellMask=tower.enchantment || cast.elementMask;
-      tower.castPower=charge*.65;
-      tower.next=game.time;
+      if (aimedTower || s.focusEnemy && distance(tower,s.focusEnemy)<=340) {
+        tower.commandUntil=game.time+3;
+        tower.castPower=charge*.65;
+        tower.next=game.time;
+      }
       if (!field) queueBattleSpell(cast.origin,tower,type,cast.element,tower.spellMask,true);
     }
     if (mixed && !field) showNotice(spellMaterials[cast.elementMask].name+'附魔 · '+(aimedTower?'指定箭塔':'全體箭塔'));
 
   }
 }
+const puppetLeash = 9*32;
+
+function musterPuppets(){
+  const s=game.siege;
+  if (s.role!==1) return;
+  while(s.units.length<reserveLimit(s)){
+    const side=s.units.length%2 ? 1 : -1;
+    const x=clamp(game.player.x+side*18,walkableWall.left,walkableWall.right);
+    deployReserve({x,y:game.player.y});
+    addSparks(x,game.player.y-12,elements[s.units.at(-1).element].light,6,'star');
+  }
+}
+
 function tryPuppetFusion(leader,target,power) {
   const s=game.siege;
   if (s.units.length<2 || game.time<(s.fusionReady || 0)) return;
@@ -860,8 +895,8 @@ function tickReserve(dt) {
       if (!u.patrol || game.time>=u.patrol.next) {
         const threat=nearest(u,game.enemies);
         const angle=game.time*.85+slot*2.4;
-        const flank=threat ? clamp((threat.x-game.player.x)*.24,-42,42) : 0;
-        u.patrol={dx:flank+Math.cos(angle)*38,dy:Math.sin(angle)*20-(threat?7:0),next:game.time+.55};
+        const flank=threat ? clamp(threat.x-game.player.x,-puppetLeash*.76,puppetLeash*.76) : 0;
+        u.patrol={dx:flank+Math.cos(angle)*(threat?64:puppetLeash*.94),dy:Math.sin(angle)*32-(threat?12:0),next:game.time+.55};
       }
       const dx=clamp(game.player.x+u.patrol.dx,walkableWall.left,walkableWall.right)-u.x;
       const dy=clamp(game.player.y+u.patrol.dy,walkableWall.top,walkableWall.bottom)-u.y;
@@ -874,12 +909,12 @@ function tickReserve(dt) {
       u.x += dx * step;
       u.y += dy * step;
       const gap=distance(u,game.player);
-      if (gap>96) {
-        u.x=game.player.x+(u.x-game.player.x)*96/gap;
-        u.y=game.player.y+(u.y-game.player.y)*96/gap;
+      if (gap>puppetLeash) {
+        u.x=game.player.x+(u.x-game.player.x)*puppetLeash/gap;
+        u.y=game.player.y+(u.y-game.player.y)*puppetLeash/gap;
       }
     }
-    if(game.time<u.next) continue;
+    if(game.time<u.next || s.role===3 && game.time>=u.commandUntil) continue;
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
     const besieger = s.role === 1 && nearest(u,game.enemies.filter(enemy =>
       enemy.breachStart != null || enemy.siegeTime != null && enemy.y >= WALL_TOP - 100));
