@@ -1064,9 +1064,9 @@ function collect(drop) {
         game.levelsSinceHandGrowth = 0;
       }
     }
-    game.rewards.push([6,12,18].includes(game.level) ? 'milestone' : 'level');
+    if ([6,12,18].includes(game.level)) game.rewards.push('milestone');
   }
-  if (drop.reward) game.rewards.push(drop.reward);
+  if (drop.reward && (drop.reward !== 'rare' || (game.wave + 1) % 5 === 3)) game.rewards.push(drop.reward);
   soundscape.play('drop');
 }
 
@@ -1241,7 +1241,7 @@ function update(dt) {
 
 const rewards = [
   {
-    name: '時輪刻印', legendaryOnly: true,
+    name: '時輪刻印', icon:0, legendaryOnly: true,
     describe: () => '角色固定技能冷卻縮短 30%（每局一次）',
     available: () => game.siege.skillCooldownScale === 1,
     apply: () => {
@@ -1252,24 +1252,50 @@ const rewards = [
       }
     }
   },
-  {name:'引流符',describe:n=>'MP 自然回復速度 +'+n*10+'%',apply:n=>game.manaRegen+=n*.1},
-  {name:'疾詠刻印',describe:n=>'出牌冷卻回復速度 +'+n*15+'%',apply:n=>game.castSpeed+=n*.15},
-  {name:'護身結界',describe:n=>'受擊無敵時間 +'+(n*.12).toFixed(2)+' 秒',apply:n=>game.ward+=n*.12},
-  {name:'篝火休整',describe:n=>'每波結束時回復 '+n*4+' HP',apply:n=>game.waveHeal+=n*4},
-  {name:'城門工坊',describe:n=>'每波結束時修復 '+n*3+' 點城門耐久',apply:n=>game.gateRepair+=n*3},
-  {name:'拾荒藥囊',describe:n=>'每次拾取裝備時回復 '+n*2+' HP',apply:n=>game.pickupHeal+=n*2},
-  {name:'疾射',describe:n=>'普攻及武器攻速 +'+n*20+'%',apply:n=>game.siege.attackSpeed+=.2*n},
-  {name:'冰之書',describe:()=>'水同花施放全場暴風雪',available:()=>!game.siege.ice,apply:()=>game.siege.ice=true},
-  {name:'修築柵欄',describe:n=>'城牆前增加 '+n*32+' 點柵欄耐久',apply:n=>{game.siege.fence+=32*n;game.siege.chippedFence.clear();}},
-  {name:'戰塔',describe:()=>'城牆部署連射弩塔',apply:()=>addTower('tower')},
-  {name:'炮塔',describe:()=>'部署範圍轟擊炮塔',apply:()=>addTower('cannon')},
-  {name:'加固城牆',describe:()=>'修復 20 耐久，攻城傷害減 1（最低 1）',apply:()=>{game.gate=Math.min(100,game.gate+20);game.siege.wallArmor++;}},
-  { name: '迅步', describe: n => '移速 +' + n * 7 + '%', apply: n => game.player.speed *= 1 + n * .07 },
-  { name: '擴源', describe: n => 'Mana 上限 +' + n, apply: n => { game.player.maxMana += n; game.player.mana += n; } },
-  { name: '遠視', describe: n => '最大施法距離 +' + n * 14, apply: n => game.rangeBonus += n * 14 },
-  { name: '迴響', describe: n => '作用範圍 +' + n * 8 + '%', apply: n => game.areaBonus += n * .08 },
-  { name: '聚能', describe: n => '魔法傷害 +' + n * 7 + '%', apply: n => game.power += n * .07 },
-  { name: '持念', describe: n => 'HIT 衰減延後 ' + n + ' 秒', apply: n => game.hitDelay += n },
+  {
+    name:'魔力泉源', icon:1,
+    describe:n=>'MP 上限 +'+n+'，自然回復速度 +'+n*10+'%',
+    apply:n=>{ game.player.maxMana+=n; game.player.mana+=n; game.manaRegen+=n*.1; }
+  },
+  {
+    name:'連詠刻印', icon:2,
+    describe:n=>'出牌冷卻回復速度 +'+n*15+'%，HIT 衰減延後 '+n+' 秒',
+    apply:n=>{ game.castSpeed+=n*.15; game.hitDelay+=n; }
+  },
+  {
+    name:'護身藥囊', icon:6,
+    describe:n=>'受擊無敵 +'+(n*.12).toFixed(2)+' 秒，拾取裝備回復 '+n*2+' HP',
+    apply:n=>{ game.ward+=n*.12; game.pickupHeal+=n*2; }
+  },
+  {
+    name:'城門補給站', icon:5,
+    describe:n=>'每波結束回復 '+n*4+' HP，修復 '+n*3+' 點城門耐久',
+    apply:n=>{ game.waveHeal+=n*4; game.gateRepair+=n*3; }
+  },
+  {
+    name:'遊擊步法', icon:7,
+    describe:n=>'移速 +'+n*7+'%，普攻及武器攻速 +'+n*20+'%',
+    apply:n=>{ game.player.speed*=1+n*.07; game.siege.attackSpeed+=.2*n; }
+  },
+  {
+    name:'擴域符', icon:16,
+    describe:n=>'施法距離 +'+n*14+'，作用範圍 +'+n*8+'%',
+    apply:n=>{ game.rangeBonus+=n*14; game.areaBonus+=n*.08; }
+  },
+  {
+    name:'城防工事', icon:9,
+    describe:n=>'柵欄耐久 +'+n*32+'，城門修復 20，攻城傷害減 1（最低 1）',
+    apply:n=>{
+      game.siege.fence+=32*n;
+      game.siege.chippedFence.clear();
+      game.gate=Math.min(100,game.gate+20);
+      game.siege.wallArmor++;
+    }
+  },
+  {name:'冰之書',icon:8,describe:()=>'水同花施放全場暴風雪',available:()=>!game.siege.ice,apply:()=>game.siege.ice=true},
+  {name:'戰塔',icon:10,describe:()=>'城牆部署連射弩塔',apply:()=>addTower('tower')},
+  {name:'炮塔',icon:11,describe:()=>'部署範圍轟擊炮塔',apply:()=>addTower('cannon')},
+  {name:'聚能',icon:17,describe:n=>'魔法傷害 +'+n*7+'%',apply:n=>game.power+=n*.07},
 ];
 
 function rollRarity(source) {
@@ -1321,8 +1347,7 @@ function displayReward() {
     button.style.setProperty('--rarity', color);
     const effect = option.describe(potency);
     button.innerHTML = '<strong>' + option.name + '</strong><small>' + label + '</small><span>' + effect + '</span>';
-    const sigil = rewards.indexOf(option);
-    const iconIndex = sigil < 0 ? 19 : sigil;
+    const iconIndex = option.icon ?? 19;
     button.prepend(augmentIcon(iconIndex));
     button.onclick = () => {
       if (mode !== 'reward' || !button.isConnected) return;
