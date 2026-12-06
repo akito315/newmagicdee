@@ -615,3 +615,20 @@ html.touch-device body {
 .enemy-affinities span { border:1px solid #88765d88; padding:.25em .65em; border-radius:3px; font-size:clamp(12px,1.7vw,15px); }
 .enemy-entry p { margin:.7em 0 0; font-size:clamp(13px,1.8vw,16px); line-height:1.55; }
 .title-screen #actions { flex-wrap:wrap; }
+
+.wave-honour,.hero-honour { color:#ebcd8e; font-size:.78em; }
+#overlay:is([data-mode="win"],[data-mode="lose"]) .panel { width:min(88%,54em); padding:.65em 1.25em; }
+#overlay:is([data-mode="win"],[data-mode="lose"]) h1 { margin:.15em; font-size:clamp(20px,3cqw,36px); }
+#overlay:is([data-mode="win"],[data-mode="lose"]) .eyebrow { display:none; }
+#overlay:is([data-mode="win"],[data-mode="lose"]) #actions { margin-top:.5em; }
+#run-report { max-height:min(49dvh,22em); overflow:auto; overscroll-behavior:contain; touch-action:pan-y; text-align:left; padding:.2em .6em; background:#141c28; border-block:1px solid #876f50; }
+#run-report p { margin:.35em 0; }
+#run-report h2 { font-size:1em; color:#edc786; margin:.6em 0 .25em; }
+#result-honour { color:#eed39a; }
+.report-columns { display:grid; grid-template-columns:1.2fr 1fr; gap:1em; }
+#result-damage>div { display:flex; justify-content:space-between; gap:.5em; padding:.2em .3em; margin:.15em 0; background:linear-gradient(90deg,#30515c var(--share),#202836 var(--share)); }
+#result-damage b { font-variant-numeric:tabular-nums; }
+[data-medal] { --metal:#cf915e; }
+[data-medal="銀章"] { --metal:#c2d7e4; }
+[data-medal="金章"] { --metal:#f7cb68; }
+[data-medal]::before { content:""; display:inline-block; width:1.04em; height:1.23em; margin-right:.3em; vertical-align:-.2em; clip-path:polygon(5% 5%,95% 5%,88% 66%,50% 99%,12% 66%); background:radial-gradient(circle at 50% 39%,#fff7de 0 12%,transparent 16%),linear-gradient(120deg,#593a39,var(--metal) 40%,#614c41 47%,var(--metal) 53%,#704c34); }

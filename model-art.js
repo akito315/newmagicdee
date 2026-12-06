@@ -139,10 +139,16 @@ function drawHostileShot(b,time) {
   ctx.save();
   ctx.translate(b.x,b.y);
   ctx.rotate(Math.atan2(b.vy,b.vx));
-  // Keep a warm, bright tip on every hostile projectile at its collision point.
+  // A dark outline keeps the warm tracer visible over bright friendly spells.
+  ctx.lineCap='round';
+  ctx.beginPath();
+  ctx.moveTo(-23,0);ctx.lineTo(0,0);
+  ctx.strokeStyle='#46182e';ctx.lineWidth=b.r+4;ctx.stroke();
+  ctx.strokeStyle='#ff9852';ctx.lineWidth=3;ctx.stroke();
   if (b.skin===1) {
-    ctx.strokeStyle='#f6bd89';ctx.lineWidth=2;
+    ctx.strokeStyle='#fff0bc';ctx.lineWidth=2;
     ctx.beginPath();ctx.moveTo(-16,0);ctx.lineTo(0,0);ctx.stroke();
+    polygon([[2,0],[-6,-4],[-4,0],[-6,4]],'#fff3cd');
     polygon([[-16,-3],[-10,0],[-16,3],[-13,0]],'#bf685b');
   } else {
     const element=b.skin===4 ? 2 : b.skin===3 ? 1 : 0;

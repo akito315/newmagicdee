@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.2t</title>
-  <link rel="stylesheet" href="game.css?v=0.2p">
+  <title>鋤DEE魔法守城 · 0.2u</title>
+  <link rel="stylesheet" href="game.css?v=0.2u">
   <script defer src="audio.js"></script>
   <script defer src="card-effects.js?v=0.2p"></script>
-  <script defer src="siege.js?v=0.2t"></script>
+  <script defer src="siege.js?v=0.2u"></script>
   <script defer src="battlefield-fx.js?v=0.2i"></script>
-  <script defer src="model-art.js?v=0.2t"></script>
-  <script defer src="game.js?v=0.2t"></script>
+  <script defer src="model-art.js?v=0.2u"></script>
+  <script defer src="game.js?v=0.2u"></script>
   <script defer src="shop.js?v=0.2n"></script>
 </head>
 <body>
@@ -48,7 +48,7 @@
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.2t</div>
+      <div class="eyebrow" id="version">原型 · 0.2u</div>
       <h1 id="heading"><span>鋤<b>DEE</b></span>魔法守城</h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
       <div id="instructions">
@@ -70,6 +70,11 @@
         </div>
       </div>
       <section id="owned-augments" hidden aria-label="本局已選增幅"></section>
+      <section id="run-report" hidden aria-label="守城戰報" tabindex="0">
+        <p id="result-stats"></p><p id="result-honour"></p><small>守過首波 +1 功勳，每守完 5 波 +1，通關額外 +2。</small>
+        <div class="report-columns"><div><h2>傷害來源</h2><div id="result-damage"></div></div>
+        <div><h2>結算裝備</h2><p id="result-gear"></p><h2>本局增幅</h2><p id="result-augments"></p></div></div>
+      </section>
       <div id="shop-shelf" hidden></div>
       <div id="actions"><button class="primary" id="start">開始守城</button><button id="restart" hidden>重新開始</button><button type="button" id="bestiary-open">敵人圖鑑</button><button type="button" id="settings-open">設定</button></div>
       <small id="footnote">20 波守城 · 支援鍵鼠、觸控同手柄</small>

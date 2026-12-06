@@ -334,6 +334,7 @@ function pollGamepad(dt) {
   if (mode !== 'playing') {
     const dx = Number(Boolean(pressed(15))) - Number(Boolean(pressed(14)));
     const dy = Number(Boolean(pressed(13))) - Number(Boolean(pressed(12)));
+    if ((mode === 'win' || mode === 'lose') && right.y) byId('run-report').scrollTop += right.y*320*dt;
     if (mode === 'paused' && right.y) byId('owned-augments').scrollTop += right.y * 320 * dt;
     if (dx || dy) navigateMenu(dx, dy);
     if (pressed(0) && mode === 'paused') return pause();
@@ -449,7 +450,7 @@ function startGame(role = 0) {
     player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
     siege: freshSiege(role), gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
-    manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0,
+    manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), honour:readHonours(role),
     enemies: [], bullets: [], particles: [], casts: [], drops: [],
     xp: 0, level: 1, xpNeeded: 120, levelsSinceHandGrowth: 0,
     gold: 0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
@@ -513,7 +514,7 @@ function refreshHud() {
   const elapsed = Math.floor(game.time);
   const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
   const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
-  byId('wave').innerHTML = wave + '<small>' + time + '</small>';
+  byId('wave').innerHTML = (game.honour.points ? '<span class="wave-honour" data-medal="'+honourTitle(game.honour.points)+'">'+honourTitle(game.honour.points)+'</span> ' : '') + wave + '<small>' + time + '</small>';
   const notice = game.messageUntil > game.time ? game.message : '';
   stat('notice', notice);
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
@@ -913,6 +914,7 @@ function castAt(point, cards = chosenCards()) {
     showNotice('施法成功 · 手牌已刷新', 1.8);
   } else game.messageUntil = game.time;
   game.player.castAt = game.time;
+  game.handsPlayed++;
   launchMagic(cast,type,cards);
   game.player.mana -= spell.cost;
   game.cooldown = .23/(1+game.castSpeed+(siege.charm?.haste || 0));
@@ -948,7 +950,7 @@ function advanceCasts() {
     for (const enemy of game.enemies) {
       if (enemy.hp <= 0 || !spellOverlaps(cast, enemy)) continue;
       const damage = Math.round(cast.spell.power * game.power * cast.damageRate * multiplier() * spellAffinity(cast.weights,enemy.element));
-      enemy.hp -= damage;
+      applyEnemyDamage(enemy,damage,cast.echo ? '分身' : '手牌法術');
       enemy.flash = .13;
       game.hit += cast.hitRate;
       game.missTimer = 0;
@@ -971,7 +973,7 @@ function spawnEnemy() {
   const captain = last && wave.kind === 'captain';
   const training = game.wave === 0;
   const rare = !last && game.spawned === (training ? 6 : 7);
-  const shooter = boss || captain || rare || (training ? game.spawned === 4 : game.spawned % 3 === 1);
+  const shooter = boss || captain || rare || (training ? game.spawned === 4 || game.spawned === 9 : game.spawned % 3 === 1);
   const normalHp = (training ? 24 : 34 + game.wave * 5) + (shooter ? 12 : 0);
   const siegeTier = Math.floor((game.wave+1)/3);
   const baseHp = boss ? 630 + game.wave * 25 : captain ? 215 + game.wave * 16 : rare ? normalHp * 2.5 : normalHp;
@@ -989,7 +991,7 @@ function spawnEnemy() {
     breacher: flank && flankSlot === 0,
     speed: (boss ? 34 : random(...wave.speed)) * (1+siegeTier*.025), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
-    skin, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
+    skin, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.9, 1.7),
     element: enemySpecies[skin].element, phase: random(0, TAU), flash: 0,
   });
   if (boss) showNotice('裂縫領主 · Boss', 3);
@@ -1082,7 +1084,7 @@ function damagePlayer(amount) {
   player.hp = Math.max(0, player.hp - Math.max(1, amount - (game.siege.armor?.guard || 0)));
   const thorns = game.siege.armor?.thorns;
   if (thorns) for (const enemy of game.enemies) {
-    if (enemy.hp > 0 && distance(enemy,player) <= 160) strike(enemy,thorns,'#a0d8aa',0);
+    if (enemy.hp > 0 && distance(enemy,player) <= 160) strike(enemy,thorns,'#a0d8aa',0,'荊棘反擊');
   }
   player.hitAt=game.time;
   player.invulnerable = .65 + game.ward + (game.siege.armor?.grace || 0);
@@ -1165,8 +1167,11 @@ function update(dt) {
       enemy.siegeTime=null;
     }
     enemy.flash -= dt;
-    if (blind) enemy.aimAngle = null;
-    if (!blind && enemy.shooter && enemy.y>105) {
+    if (blind && enemy.shooter) {
+      enemy.aimAngle = null;
+      enemy.shot = Math.max(enemy.shot,.55);
+    }
+    if (!blind && enemy.shooter) {
       enemy.shot-=dt;
       if (enemy.shot <= .55 && enemy.aimAngle == null) enemy.aimAngle = enemyAim(enemy);
       if(enemy.shot<=0) {
@@ -1250,10 +1255,9 @@ function update(dt) {
   if (!player.hp || !game.gate) return finish(false);
   if (game.siege.gearQueue.length) { equipLoot(); if(mode!=='playing') return; }
   if (game.rewards.length) return displayReward();
-  if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length) {
+  if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length && !game.bullets.length) {
     if (game.intermission === null) {
       game.intermission = game.time + 2.4;
-      game.bullets = [];
       showNotice(game.wave === waves.length - 1 ? '裂縫正在閉合' : '稍作休整 · 下一波即將到達', 2.4);
     }
     if (game.time >= game.intermission) {
@@ -1339,6 +1343,7 @@ function setMode(next) {
   stage.classList.remove('card-focus');
   byId('owned-augments').hidden = true;
   byId('shop-shelf').hidden = mode !== 'shop';
+  byId('run-report').hidden = mode !== 'win' && mode !== 'lose';
   byId('overlay').dataset.mode = mode;
   byId('overlay').classList.toggle('title-screen', next === 'title');
   if (mode !== 'playing') {
@@ -1468,13 +1473,63 @@ function pause() {
   if (padActive) stat('subheading','右搖桿捲動增幅 · View／− 開商店');
 }
 
+const honourRanks = [[1,'銅章'],[7,'銀章'],[18,'金章']];
+const sessionHonours = new Map();
+function honourTitle(points) {
+  return honourRanks.filter(([threshold])=>points>=threshold).at(-1)?.[1] || '見習';
+}
+function readHonours(role) {
+  let record=sessionHonours.get(role) || {points:0,best:0};
+  try {
+    const saved=JSON.parse(localStorage.getItem('newmagicdee.honours.'+role));
+    if (Number.isSafeInteger(saved?.points) && saved.points>=record.points && Number.isInteger(saved.best) && saved.best>=0 && saved.best<=waves.length) record=saved;
+  } catch {}
+  return record;
+}
+
 function finish(won) {
+  if(mode==='win' || mode==='lose') return;
   setMode(won ? 'win' : 'lose');
   soundscape.play(won ? 'win' : 'lose');
-  const detail = won ? '成功守住城門' : game.gate ? '守城法師已倒下' : '城門失守';
-  showPanel(won ? '裂縫已封閉' : '守城失敗', detail + ' · 擊倒 ' + game.defeated + ' 名敵人', false,
-    '城門 ' + game.gate + '%　 · 　Lv ' + game.level + '　 · 　金幣 ' + game.gold);
-  showActions('再試一次');
+  const role=game.siege.role, cleared=won ? waves.length : game.wave;
+  const earned=(cleared>0 ? 1 : 0)+Math.floor(cleared/5)+(won ? 2 : 0);
+  const old=readHonours(role);
+  const record={points:old.points+earned,best:Math.max(old.best,cleared)};
+  sessionHonours.set(role,record);
+  let stored=true;
+  try { localStorage.setItem('newmagicdee.honours.'+role,JSON.stringify(record)); } catch { stored=false; }
+  const detail=won ? '成功守住城門' : game.gate ? '守城法師已倒下' : '城門失守';
+  const clock=Math.floor(game.time/60)+':'+String(Math.floor(game.time)%60).padStart(2,'0');
+  showPanel(won ? '裂縫已封閉' : '守城失敗',roster[role][0]+' · '+detail+' · 第 '+(game.wave+1)+'／'+waves.length+' 波',false,
+    'Lv '+game.level+'　·　城門 '+game.gate+'%　·　剩餘金幣 '+game.gold);
+  stat('result-stats',clock+' 戰鬥時間　·　擊倒 '+game.defeated+'　·　出牌 '+game.handsPlayed+' 次');
+  const next=honourRanks.find(([threshold])=>threshold>record.points);
+  const title=honourTitle(record.points);
+  const badge=byId('result-honour');
+  if(record.points) badge.dataset.medal=title; else delete badge.dataset.medal;
+  stat('result-honour',(title!==honourTitle(old.points) ? '獲得' : '')+title+'　功勳 +'+earned+'　·　累積 '+record.points+
+    (next ? '，距'+next[1]+'尚差 '+(next[0]-record.points) : '，已達金章')+'　·　最佳守住 '+record.best+' 波'+(stored ? '' : '（本次僅在分頁內保留）'));
+  const items=Object.keys(slotLabels).map(slot=>game.siege[slot]).filter(Boolean);
+  const counts=new Map();
+  for(const a of game.augments) counts.set(a.name,(counts.get(a.name)||0)+1);
+  stat('result-gear', items.length ? items.map(gearName).join('、') : '未裝備');
+  stat('result-augments', [...counts].map(([name,n])=>n>1 ? name+' ×'+n : name).join('、') || '未取得');
+  const totals=[...game.damageTotals].sort((a,b)=>b[1]-a[1]);
+  const total=totals.reduce((sum,[,v])=>sum+v,0);
+  const output=byId('result-damage');
+  output.replaceChildren();
+  for(const [name,value] of totals){
+    const row=document.createElement('div'),label=document.createElement('span'),number=document.createElement('b');
+    label.textContent=name;
+    const percent=Math.round(value/total*100);
+    number.textContent=Math.round(value).toLocaleString()+' · '+percent+'%';
+    row.style.setProperty('--share',percent+'%');
+    row.append(label,number);
+    output.append(row);
+  }
+  if(!totals.length) output.textContent='本局未造成傷害';
+  byId('run-report').scrollTop=0;
+  showActions('再玩一局');
 }
 
 function toggleSound() {
@@ -1669,11 +1724,11 @@ function drawEnemy(enemy, time) {
     ctx.translate(x,y);
     ctx.rotate(enemy.aimAngle);
     ctx.strokeStyle = '#ffce85';
-    ctx.globalAlpha = .45+.5*(1-clamp(enemy.shot/.55,0,1));
+    ctx.globalAlpha = .55+.4*(1-clamp(enemy.shot/.55,0,1));
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(radius,0);
-    ctx.lineTo(radius+19,0);
+    ctx.lineTo(radius+42,0);
     ctx.stroke();
     ellipse(radius,0,3,3,'#fff1c8');
     ctx.restore();

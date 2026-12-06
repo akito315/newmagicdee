@@ -17,6 +17,14 @@ function chooseCharacter() {
     button.className = 'hero-card hero-' + i;
     button.innerHTML = '<i></i><strong>' + name + '</strong><span>' + role + '</span><small>' +
       detail + '</small>';
+    const progress=readHonours(i);
+    if (progress.points) {
+      const badge=document.createElement('span');
+      badge.className='hero-honour';
+      badge.textContent=honourTitle(progress.points);
+      badge.dataset.medal=badge.textContent;
+      button.append(badge);
+    }
     button.title = detail;
     button.onclick = () => { actions.className = ''; startGame(i); };
     return button;
@@ -193,9 +201,15 @@ function fieldType(type, cards) {
   }
   return null;
 }
-function strike(enemy, amount, color, hit = 1) {
-  if (enemy.hp <= 0) return;
+function applyEnemyDamage(enemy, amount, source) {
+  const dealt = Math.min(enemy.hp,amount);
+  game.damageTotals.set(source,(game.damageTotals.get(source) || 0)+dealt);
   enemy.hp -= amount;
+}
+
+function strike(enemy, amount, color, hit = 1, source = '普通攻擊') {
+  if (enemy.hp <= 0) return;
+  applyEnemyDamage(enemy,amount,source);
   enemy.flash = .12;
   game.hit += hit;
   game.missTimer = 0;
@@ -203,19 +217,19 @@ function strike(enemy, amount, color, hit = 1) {
   if (enemy.hp <= 0) defeat(enemy);
 }
 
-function bolt(origin, enemy, damage, art, element = null) {
+function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊') {
   game.siege.shots.push({from:{x:origin.x,y:origin.y},to:{x:enemy.x,y:enemy.y},start:game.time,art});
   const factor = element === null ? 1 : 1 + affinityFor(element,enemy.element);
-  strike(enemy, damage * factor, elements[element]?.light || '#c9deef',.35);
+  strike(enemy, damage * factor, elements[element]?.light || '#c9deef',.35,source);
 }
 
 const autoRange = 280;
 
-function weaponImpact(weapon, origin, target, damage, element, maxRange) {
+function weaponImpact(weapon, origin, target, damage, element, maxRange, source) {
   if (weapon?.splash) {
     for (const other of game.enemies) {
       if (other === target || other.hp <= 0 || distance(target,other) >= weapon.splash) continue;
-      strike(other,damage*(1+affinityFor(element,other.element)),elements[element].light);
+      strike(other,damage*(1+affinityFor(element,other.element)),elements[element].light,1,source);
     }
   }
   if (!weapon?.pierce) return;
@@ -231,21 +245,21 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange) {
     next=other;
     nearestDepth=depth;
   }
-  if (next) bolt(target,next,damage,element,element);
+  if (next) bolt(target,next,damage,element,element,source);
 }
 
 function weaponFire(weapon, origin, enemy) {
   const power = game.power * multiplier();
-  bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element);
+  bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element,weapon.name);
   if (weapon.element === 1) enemy.rootUntil = Math.max(enemy.rootUntil || 0,game.time+(weapon.root ?? .6));
   if (weapon.push) enemy.y=Math.max(24,enemy.y-weapon.push);
   if (weapon.burst) {
-    for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies,autoRange); if(next) bolt(origin,next,4*power,7); }
+    for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies,autoRange); if(next) bolt(origin,next,4*power,7,null,weapon.name); }
   } else if (weapon.element === 3) {
     const other = nearest(enemy,game.enemies.filter(e => e !== enemy && distance(origin,e)<=autoRange),240);
-    if (other) bolt(origin,other,5*power,3,3);
+    if (other) bolt(origin,other,5*power,3,3,weapon.name);
   }
-  weaponImpact(weapon,origin,enemy,weapon.pierce ? weapon.damage*.65*power : 3*power,weapon.element,autoRange);
+  weaponImpact(weapon,origin,enemy,weapon.pierce ? weapon.damage*.65*power : 3*power,weapon.element,autoRange,weapon.name);
 }
 
 function pulseField(field) {
@@ -256,7 +270,7 @@ function pulseField(field) {
     if (field.kind === 'tide') enemy.y = Math.max(24,enemy.y-95);
     if (field.kind === 'quake') { enemy.shot = Math.max(enemy.shot,1.5); enemy.siegeTime = game.time+2; }
     const ramp = field.kind === 'fire' ? 1 + .2*(game.time-field.start) : 1;
-    strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy.element), elements[art]?.light || '#d1dffe',field.hit);
+    strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy.element), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0]);
   }
 }
 function launchMagic(cast, type, cards) {
@@ -339,7 +353,7 @@ function tickSiege(dt) {
     const burn=enemy.mineBurn;
     if(!burn) continue;
     while(enemy.hp>0 && burn.next<=game.time && burn.next<=burn.end) {
-      strike(enemy,burn.damage,elements[0].light,0);
+      strike(enemy,burn.damage,elements[0].light,0,'陷阱');
       burn.next+=1;
     }
     if(burn.next>burn.end) enemy.mineBurn=null;
@@ -361,7 +375,7 @@ function tickSiege(dt) {
     c.moving=d>105 && (Math.abs(dx)>2 || c.y>walkableWall.top);
     c.walkPhase=((c.walkPhase || 0)+(c.moving ? dt*2 : 0))%1;
     faceDirection(c,dx,dy);
-    if(d<=autoRange && time>=c.shot) { c.castAt=time; bolt(c,e,3.6*game.power*multiplier(),7); c.shot=time+3.4/s.attackSpeed; }
+    if(d<=autoRange && time>=c.shot) { c.castAt=time; bolt(c,e,3.6*game.power*multiplier(),7,null,'分身'); c.shot=time+3.4/s.attackSpeed; }
   }
   for (const t of s.towers) {
     const e = nearest(t,game.enemies,t.kind==='cannon'?260:320);
@@ -370,8 +384,8 @@ function tickSiege(dt) {
     t.firedAt=time;
     const cannon=t.kind==='cannon';
     const origin = cannon ? aimTurret(t,e) : t;
-    bolt(origin,e,cannon?10:6,cannon?0:7);
-    if(cannon) for(const other of game.enemies) if(other!==e && distance(e,other)<45) strike(other,4,'#ffbc80');
+    bolt(origin,e,cannon?10:6,cannon?0:7,null,cannon?'炮塔':'戰塔');
+    if(cannon) for(const other of game.enemies) if(other!==e && distance(e,other)<45) strike(other,4,'#ffbc80',1,'炮塔');
     t.next=time+(cannon?4.4:2.6);
   }
 }
@@ -687,7 +701,7 @@ function triggerTrap(unit) {
       count++;
     }
     const power=(22+5*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier();
-    strike(e,(1+affinity/(count||1))*power*(charged ? 1.5 : 1),elements[unit.element].light);
+    strike(e,(1+affinity/(count||1))*power*(charged ? 1.5 : 1),elements[unit.element].light,1,'陷阱');
     if(e.hp<=0) continue;
     const mask=unit.spellMask || 0;
     if(mask & 1) {
@@ -777,15 +791,15 @@ function tickReserve(dt) {
     }
     if(s.role===1) {u.firedAt=game.time;u.lookRight=e.x>u.x;}
     const origin = s.role === 3 ? aimTurret(u,e) : u;
-    bolt(origin,e,power,u.element,u.element);
-    if(s.role===1) weaponImpact(s.weapon,origin,e,power*(s.weapon?.pierce ? .65 : .5),u.element,attackRange);
+    bolt(origin,e,power,u.element,u.element,kitNames[s.role]);
+    if(s.role===1) weaponImpact(s.weapon,origin,e,power*(s.weapon?.pierce ? .65 : .5),u.element,attackRange,kitNames[s.role]);
     if(s.role===3) {
       const struck=new Set([e]);
       let last=e;
       for(let hop=1;hop<=2;hop++){
         const next=nearest(last,game.enemies.filter(enemy=>!struck.has(enemy)),120);
         if(!next) break;
-        bolt(last,next,power*Math.pow(.65,hop),u.element,u.element);
+        bolt(last,next,power*Math.pow(.65,hop),u.element,u.element,'箭塔');
         struck.add(next);last=next;
       }
     }
