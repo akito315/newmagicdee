@@ -2,8 +2,8 @@
 
 const roster = [
   ['主角', '元素法師', '自行走位的幻影分身，跟隨出牌同步施法。'],
-  ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，以元素普攻打全場最近敵人；同元素牌提升普攻威力。'],
-  ['宿敵', '陷阱法師', '最多九陣。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。'],
+  ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，優先普攻正在攻城的敵人；同元素牌強化傀儡並催動連射。'],
+  ['宿敵', '陷阱法師', '最多九陣。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。蓄滿或注入元素後，爆風可消除敵彈。'],
   ['跟班', '魔導器工匠', '建造元素箭塔，魔箭在敵群之間彈跳衰減。'],
 ];
 
@@ -655,7 +655,7 @@ function deployReserve(point) {
 }
 function blastRadius(trap) {
   const prepared = game.time-trap.placed >= 1.5;
-  return (trap.size + trap.blastBonus + 8*game.siege.tier) * (prepared ? 1.3 : 1);
+  return (trap.size + trap.blastBonus + 10*game.siege.tier) * (prepared ? 1.8 : 1.15);
 }
 
 function trapTriggered(trap) {
@@ -688,15 +688,17 @@ function drawTrap(trap) {
 function triggerTrap(unit) {
   rememberFall('trap',unit);
   const charged=game.time-unit.placed>=1.5;
-  queueBattleSpell(unit,unit,unit.spellType || 'single',unit.element,unit.spellMask || (1<<unit.element),false,blastRadius(unit));
+  const radius = blastRadius(unit);
+  queueBattleSpell(unit,unit,unit.spellType || 'single',unit.element,unit.spellMask || (1<<unit.element),false,radius);
+  if (charged || unit.spellMask) game.bullets = game.bullets.filter(b => distance(unit,b) > radius+b.r);
   for(const e of game.enemies) {
-    if(e.hp<=0 || distance(unit,e)>blastRadius(unit)+e.radius) continue;
+    if(e.hp<=0 || distance(unit,e)>radius+e.radius) continue;
     let affinity=0, count=0;
     for(let i=0;i<4;i++) if(unit.spellMask & (1<<i)){
       affinity += affinityFor(i,e.element);
       count++;
     }
-    const power=(22+5*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier();
+    const power=(26+6*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier();
     strike(e,(1+affinity/(count||1))*power*(charged ? 1.5 : 1),elements[unit.element].light,1,'陷阱');
     if(e.hp<=0) continue;
     const mask=unit.spellMask || 0;
@@ -709,7 +711,8 @@ function triggerTrap(unit) {
     if(charged || (mask & 4)) e.rootUntil=Math.max(e.rootUntil || 0,game.time+(mask & 4 ? (charged ? 3 : 1.5) : 2));
     if(mask & 8) e.y=Math.max(24,e.y-48);
     e.siegeTime=game.time+2.7;
-    e.shot=Math.max(e.shot,1.3);
+    e.shot=Math.max(e.shot,charged ? 3.5 : 1.8);
+    e.aimAngle=null;
   }
   game.siege.units=game.siege.units.filter(u=>u!==unit);
 }
@@ -720,6 +723,10 @@ function reserveCast(cast,type,cards,field) {
     for(const u of s.units) {
       const matches = cards.filter(c=>c.element===u.element).length;
       u.boost += matches*.18/u.boost;
+      if (matches) {
+        u.rapidShots = Math.min(6, (u.rapidShots || 0) + 2*matches);
+        u.next = Math.min(u.next,game.time+.18);
+      }
     }
   } else if(s.role===2) {
     const targets=s.units.filter(trap => field || distance(trap,cast.point)<=35 ||
@@ -752,7 +759,7 @@ function reserveCast(cast,type,cards,field) {
 }
 function tickReserve(dt) {
   const s=game.siege;
-  const attackRange = s.role === 1 ? Infinity : 310;
+  const attackRange = s.role === 1 ? Infinity : 340;
   for(const u of [...s.units]) {
     if(s.role===2) {
       if(trapTriggered(u)) triggerTrap(u);
@@ -775,7 +782,9 @@ function tickReserve(dt) {
     }
     if(game.time<u.next) continue;
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
-    const e = focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange);
+    const besieger = s.role === 1 && nearest(u,game.enemies.filter(enemy =>
+      enemy.breachStart != null || enemy.siegeTime != null && enemy.y >= WALL_TOP - 100));
+    const e = besieger || (focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange));
     if(!e) continue;
     const chargedShot = s.role === 3 ? u.castPower || 0 : 0;
     const basePower = s.role === 1 ? 8+2*s.tier : 13+4*s.tier+chargedShot;
@@ -792,13 +801,17 @@ function tickReserve(dt) {
     if(s.role===3) {
       const struck=new Set([e]);
       let last=e;
-      for(let hop=1;hop<=2;hop++){
+      const hops = 2 + Math.min(2,s.tier);
+      for(let hop=1;hop<=hops;hop++){
         const next=nearest(last,game.enemies.filter(enemy=>!struck.has(enemy)),120);
         if(!next) break;
-        bolt(last,next,power*Math.pow(.65,hop),u.element,u.element,'箭塔');
+        bolt(last,next,power*Math.pow(.72,hop),u.element,u.element,'箭塔');
         struck.add(next);last=next;
       }
     }
-    u.next=game.time+2;
+    if (s.role === 1 && u.rapidShots > 0) {
+      u.rapidShots--;
+      u.next=game.time+(u.rapidShots ? .32 : 2);
+    } else u.next=game.time+2;
   }
 }

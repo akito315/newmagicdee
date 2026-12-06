@@ -460,7 +460,7 @@ function drawHand(delay = 0) {
 function startGame(role = 0) {
   game = {
     player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
-    siege: freshSiege(role), gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
+    siege: freshSiege(role), gate: 100, gateFront: [], hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
     manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
     enemies: [], bullets: [], particles: [], casts: [], spellCombo: false, followUps: [], drops: [],
@@ -1059,7 +1059,7 @@ function attack(enemy) {
     const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
     game.bullets.push({
       skin:enemy.skin, x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
-      r: enemy.boss ? 5 : 4, damage: (enemy.boss ? 16 : game.wave < 3 ? 6 : 10) + (enemy.siegeTier || 0),
+      r: enemy.boss ? 5 : 4, damage: (enemy.boss ? 16 : enemy.pack ? 5 : game.wave < 3 ? 6 : 10) + (enemy.siegeTier || 0),
     });
   }
 }
@@ -1224,7 +1224,7 @@ function update(dt) {
       if(enemy.shot<=0) {
         attack(enemy);
         enemy.aimAngle = null;
-        enemy.shot = enemy.boss ? 1.2 : game.wave < 3 ? random(2.5,3.3) : random(1.6,2.4);
+        enemy.shot = enemy.boss ? 1.2 : enemy.pack ? random(3.0,4.2) : game.wave < 3 ? random(2.5,3.3) : random(1.6,2.4);
       }
     }
     const fort = nearestFort(enemy,enemy.radius+30);
@@ -1252,13 +1252,24 @@ function update(dt) {
         breachBonus=2+Math.floor(enemy.siegeTier/2);
         enemy.siegeTime=game.time;
       }
-      if(enemy.siegeTime===null) enemy.siegeTime=game.time+1.6;
+      if(enemy.siegeTime===null) enemy.siegeTime=game.time+(enemy.pack ? 2.5 : 1.6);
       if(game.time>=enemy.siegeTime) {
-        const damage=(enemy.boss?7:enemy.captain?4:game.wave===0?1:2)+Math.floor((enemy.siegeTier || 0)/2)+breachBonus;
+        // Only the front rank of reinforcements can reach the same battlement.
+        if (enemy.pack && !fort) {
+          const section = Math.floor((enemy.x-LEFT)/128);
+          const opening = game.gateFront[section] || 0;
+          if (opening > game.time) {
+            enemy.siegeTime = opening;
+            continue;
+          }
+          game.gateFront[section] = game.time + 1.4;
+        }
+        const damage=enemy.pack ? 1+Math.floor(enemy.siegeTier/3) :
+          (enemy.boss?7:enemy.captain?4:game.wave===0?1:2)+Math.floor((enemy.siegeTier || 0)/2)+breachBonus;
         enemy.attackedAt=game.time;
         if(fort) damageFort(fort,damage);
         else game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
-        enemy.siegeTime=game.time+2.7;
+        enemy.siegeTime=game.time+(enemy.pack ? 4 : 2.7);
         addSparks(enemy.x,enemy.y+10,'#ffba6d',8);
       }
     }
@@ -1424,7 +1435,7 @@ function displayReward() {
   if (source==='milestone') {
     const s=game.siege;
     let effect=kitNames[s.role]+'上限 +1，提升技能威力';
-    if (s.role===2) effect='陷阱爆炸半徑 +8，提升威力';
+    if (s.role===2) effect='陷阱基礎半徑 +10，提升威力';
     if (s.role===1 && reserveLimit(s)===elements.length) effect='提升四元素傀儡攻擊威力';
     options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>s.tier++});
   }
