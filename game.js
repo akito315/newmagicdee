@@ -202,6 +202,8 @@ function stick(x = 0, y = 0, deadzone = .19) {
 }
 
 const quickPickSetting = byId('quick-pick');
+const dealSelectionKey = 'newmagicdee.dealSelection';
+const cancelHandButton = byId('cancel-hand');
 const findHandButton = byId('find-hand');
 const focusSetting = byId('focus-mode');
 focusSetting.onchange = () => {
@@ -240,10 +242,10 @@ settingsButton.onclick = () => settingsDialog.showModal();
 try {
   focusSetting.checked = localStorage.getItem('newmagicdee.cardFocus') !== 'off';
   assistSetting.checked = localStorage.getItem('newmagicdee.assistMode') === 'on';
-  quickPickSetting.checked = localStorage.getItem('newmagicdee.autoPickOnDeal') === 'on';
+  quickPickSetting.checked = localStorage.getItem(dealSelectionKey) === 'automatic';
 } catch {}
 quickPickSetting.addEventListener('change', () => {
-  try { localStorage.setItem('newmagicdee.autoPickOnDeal', quickPickSetting.checked ? 'on' : 'off'); } catch {}
+  try { localStorage.setItem(dealSelectionKey, quickPickSetting.checked ? 'automatic' : 'manual'); } catch {}
 });
 assistButton.hidden = !assistSetting.checked;
 assistSetting.onchange = () => {
@@ -266,6 +268,13 @@ assistButton.onlostpointercapture = assistButton.onpointercancel = event => {
 };
 assistButton.onclick = event => { if (event.detail === 0) castAssistedHand(); };
 findHandButton.onclick = findHand;
+cancelHandButton.onpointerdown = event => {
+  if (event.button === 0) cancelHandButton.setPointerCapture(event.pointerId);
+};
+cancelHandButton.onpointerup = event => {
+  if (cancelHandButton.hasPointerCapture(event.pointerId) && overElement(event,cancelHandButton)) clearSelection();
+};
+cancelHandButton.onclick = event => { if (event.detail === 0) clearSelection(); };
 
 function navigateMenu(dx, dy) {
   const buttons = [...document.querySelectorAll('#actions button:not([hidden]):not(:disabled)')];
@@ -446,6 +455,7 @@ function handType(cards) {
 }
 
 function drawHand(delay = 0) {
+  selected.clear();
   padCursor = 0;
   while (game.hand.length < game.handLimit) {
     if (!game.deck.length) {
@@ -467,7 +477,7 @@ function startGame(role = 0) {
     devices:{levels:{},evolved:new Set(),travel:0,bountyKills:0},
     enemies: [], bullets: [], particles: [], casts: [], spellCombo: false, followUps: [], drops: [],
     xp: 0, level: 1, xpNeeded: 120, levelsSinceHandGrowth: 0,
-    gold: 0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
+    gold: 0, regularKillsForCoin:0, packKillsForCoin:0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
   applyStudies();
@@ -476,7 +486,6 @@ function startGame(role = 0) {
   fixedSkillButton.disabled=role===1;
   byId('clone').title = skillLabel + (role===1?' · 自動出陣':' [Q]');
   byId('clone').setAttribute('aria-label',fixedSkillButton.title);
-  selected.clear();
   ghosts.replaceChildren();
   setMode('playing');
   byId('hud').hidden = false;
@@ -565,7 +574,9 @@ function cardNode(card, interactive = false) {
   node.dataset.element = card.element;
   const rank = rankName(card.rank);
   node.innerHTML = '<span class="card-face" aria-hidden="true"><span class="card-index"><strong>' +
-    rank + '</strong><i class="card-pip"></i></span><i class="card-emblem"></i></span>';
+    rank + '</strong><i class="card-pip"></i></span></span>';
+  const face=node.querySelector('.card-face');
+  face.style.backgroundPosition=((card.rank-3)*100/12)+'% '+(card.element*100/3)+'%';
   if (interactive) {
     node.type = 'button';
     node.dataset.card = card.id;
@@ -657,6 +668,7 @@ function renderHand(deal = false, delay = 0) {
 
 function refreshSelection() {
   selectionMana = game.player.mana;
+  cancelHandButton.disabled = selected.size === 0;
   findHandButton.disabled = !legalGroups.some(group => spells[group.type].cost <= selectionMana);
   const mask = game.hand.reduce((bits, card, i) => selected.has(card.id) ? bits | (1 << i) : bits, 0);
   const options = legalGroups.filter(group => (group.mask & mask) === mask && spells[group.type].cost <= selectionMana);
@@ -681,7 +693,7 @@ function refreshSelection() {
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
   label.dataset.hint = hint?.type || '';
   label.textContent = ready ? (fieldStyles[fieldType(handType(chosenCards()),chosenCards())]?.[0] || spellMaterials[cardElementMask(chosenCards())].name+'・'+ready.name) + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
-    : guide || '等候 MP 回復';
+    : (selected.size ? '' : '未選牌 · ')+(guide || '等候 MP 回復');
 }
 
 function pointFromEvent(event) {
@@ -858,8 +870,12 @@ handElement.addEventListener('click', event => {
 });
 function clearSelection() {
   if (mode !== 'playing') return;
+  if (assistPointer !== null) {
+    if (assistButton.hasPointerCapture(assistPointer)) assistButton.releasePointerCapture(assistPointer);
+    assistPointer = null;
+  }
   clearPointer();
-  clearThumbAim();
+  if (!thumbAim?.placing) clearThumbAim();
   padAim = null;
   selected.clear();
   refreshSelection();
@@ -952,7 +968,6 @@ function castAt(point, cards = chosenCards()) {
   soundscape.play('cast', element);
   animateHandRelease(type, cards);
   game.discard.push(...game.hand.splice(0));
-  selected.clear();
   drawHand(85);
   soundscape.play('draw');
 }
@@ -1083,17 +1098,30 @@ function attack(enemy) {
   }
 }
 
+function enemyGold(enemy) {
+  if (enemy.boss) return 18;
+  if (enemy.captain) return 10;
+  if (enemy.rare) return 4;
+  if (enemy.pack) {
+    game.packKillsForCoin=(game.packKillsForCoin+1)%20;
+    return game.packKillsForCoin===0 ? 1 : 0;
+  }
+  if (game.wave===0) return 1;
+  game.regularKillsForCoin=(game.regularKillsForCoin+1)%4;
+  return game.regularKillsForCoin===0 ? 1 : 0;
+}
+
 function defeat(enemy) {
   rememberFall('enemy',enemy);
   game.defeated++;
-  if(game.devices.levels.bounty && ++game.devices.bountyKills===40){
+  if(game.devices.levels.bounty && ++game.devices.bountyKills===100){
     game.devices.bountyKills=0;
-    game.gold+=6+2*game.devices.levels.bounty;
+    game.gold+=1+game.devices.levels.bounty;
     addSparks(enemy.x,enemy.y,'#ffda80',8,'star');
   }
   game.drops.push({
     x: enemy.x, y: enemy.y, age: 0, gear:enemy.pack ? null : rollEquipment(enemy,game.defeated), xp: enemy.pack ? 4 : enemy.boss ? 75 : enemy.captain ? 55 : enemy.rare ? 45 : 24,
-    gold: enemy.pack ? 1 : enemy.boss ? 28 : enemy.captain ? 17 : enemy.rare ? 9 : 2,
+    gold: enemyGold(enemy),
     reward: enemy.boss ? 'boss' : enemy.captain ? 'captain' : enemy.rare ? 'rare' : null,
   });
   addSparks(enemy.x, enemy.y, '#f6d795', enemy.boss ? 32 : 14, 'star');

@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.3g</title>
-  <link rel="stylesheet" href="game.css?v=0.3g">
+  <title>鋤DEE魔法守城 · 0.3h</title>
+  <link rel="stylesheet" href="game.css?v=0.3h">
   <script defer src="audio.js?v=0.3c"></script>
   <script defer src="card-effects.js?v=0.3c"></script>
-  <script defer src="siege.js?v=0.3g"></script>
+  <script defer src="siege.js?v=0.3h"></script>
   <script defer src="battlefield-fx.js?v=0.3g"></script>
-  <script defer src="model-art.js?v=0.2u"></script>
+  <script defer src="model-art.js?v=0.3h"></script>
   <script defer src="academy.js?v=0.3c"></script>
-  <script defer src="devices.js?v=0.3g"></script>
-  <script defer src="game.js?v=0.3g"></script>
+  <script defer src="devices.js?v=0.3h"></script>
+  <script defer src="game.js?v=0.3h"></script>
   <script defer src="shop.js?v=0.2n"></script>
 </head>
 <body>
@@ -44,13 +44,17 @@
     </div>
     <div id="cards">
       <div id="hand-top"><span id="selection" aria-live="polite"></span><button type="button" id="find-hand" aria-label="找牌型" title="找牌型 · 再按換組 [F／R3]"><img alt="" src="assets/find-hand.png"></button>
-        <button type="button" id="assist-cast" hidden aria-label="一鍵出牌攻擊" title="一鍵出牌攻擊"><img alt="" src="assets/assist-cast.png"></button></div>
+        <div id="cast-controls">
+          <button type="button" id="cancel-hand" disabled aria-label="取消牌型" title="取消牌型 · 清空已選手牌"><img src="assets/cancel-hand.webp" alt=""></button>
+          <button type="button" id="assist-cast" hidden aria-label="一鍵出牌攻擊" title="一鍵出牌攻擊"><img alt="" src="assets/assist-cast.png"></button>
+        </div>
+      </div>
       <div id="hand" aria-label="手牌"></div>
     </div>
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.3g</div>
+      <div class="eyebrow" id="version">原型 · 0.3h</div>
       <h1 id="heading"><span>鋤<b>DEE</b></span>魔法守城</h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
       <div id="instructions">
@@ -98,8 +102,8 @@
   </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog"><h2 id="settings-title">操作設定</h2>
-      <label for="quick-pick"><input type="checkbox" id="quick-pick"> 自動揀牌型</label>
-      <p>每次發牌時，自動揀一組夠 MP 嘅牌。</p>
+      <label for="quick-pick"><input type="checkbox" id="quick-pick" autocomplete="off" aria-describedby="pick-description"> 每次發牌自動揀牌型</label>
+      <p id="pick-description">預設手動揀牌。逐張點選，或撳放大鏡「找牌型」。</p>
       <label for="focus-mode"><input type="checkbox" id="focus-mode" checked> 選牌及技能瞄準子彈時間（20% 速度）</label>
       <div class="touch-settings">
         <label for="assist-mode"><input type="checkbox" id="assist-mode" aria-describedby="assist-description"> 手殘模式</label>

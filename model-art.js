@@ -112,7 +112,7 @@ function drawLoot(drop,time) {
   const x=drop.x,y=drop.y;
   const size=drop.gear ? 32 : 16;
   const lift=Math.sin(Math.min(1,drop.age/.35)*Math.PI)*8+2*Math.sin(time*5+x*.01);
-  const id=drop.gear ? gearCell(drop.gear) : drop.reward ? 15 : 14;
+  const id=drop.gear ? gearCell(drop.gear) : drop.reward || !drop.gold ? 15 : 14;
   if (drop.flight) {
     // A breathing halo and small glints identify loot against hostile projectiles.
     ctx.save();

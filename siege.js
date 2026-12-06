@@ -475,6 +475,8 @@ function tickSiege(dt) {
   }
 }
 
+const salvageCoins = {普通:1,精良:2,稀有:4,史詩:6,傳說:10};
+
 function equipLoot() {
   const s = game.siege;
   const next = s.gearQueue.shift();
@@ -487,18 +489,22 @@ function equipLoot() {
   }
   if (!current) { equip(next); return; }
   setMode('equipment');
-  showPanel('比較'+slotLabels[next.slot], '選一件保留，另一件分解為 8 金幣及 1 符鐵',false,'裝備效果僅在穿戴期間生效');
+  showPanel('比較'+slotLabels[next.slot], '選一件保留，另一件按稀有度分解成金幣及 1 符鐵',false,'裝備效果僅在穿戴期間生效');
   const actions = byId('actions');
   actions.className = 'choices';
   actions.replaceChildren(...[current,next].map((item,i)=>{
+    const coins=salvageCoins[(i ? current : next).rarity];
     const button = document.createElement('button');
     button.style.setProperty('--rarity',gearColors[item.rarity]);
-    button.innerHTML = '<strong>'+gearName(item)+'</strong><small>'+(i?'新拾取':'已裝備')+' · '+item.rarity+'</small><span>'+item.effect+'</span>';
+    button.innerHTML = '<strong>'+gearName(item)+'</strong><small>'+(i?'新拾取':'已裝備')+' · '+item.rarity+'</small><span>'+item.effect+'</span><small>保留此件 · 分解另一件得 '+coins+' 金</small>';
     const icon=document.createElement('i');
     icon.setAttribute('aria-hidden','true');
     setGearArt(icon,item);
     button.prepend(icon);
-    button.onclick = () => { equip(item); game.gold+=8; game.shards++; setMode('playing'); };
+    button.onclick = () => {
+      if(mode!=='equipment' || !button.isConnected) return;
+      equip(item); game.gold+=coins; game.shards++; setMode('playing');
+    };
     return button;
   }));
   actions.firstElementChild.focus();

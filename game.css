@@ -113,24 +113,15 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
   border: 1px solid #896744;
   border-radius: .39em;
   box-shadow: -.14em .22em .5em #000b, inset 0 0 .55em #a57137a0;
-  background:
-    radial-gradient(ellipse at 52% 53%, #fff5dccc 12%, transparent 57%),
-    repeating-linear-gradient(110deg, #fff9e30e 0 1px, #5e3a2510 1px 2px, transparent 2px 4px),
-    linear-gradient(142deg, #fff1d0 1%, #f5deb4 52%, #bc9463);
+  background: #ecd599 url("assets/grimoire-deck.webp") no-repeat;
+  background-size: 1300% 400%;
   pointer-events: none;
 }
-.card-face::before, .card-face::after {
-  content: "";
-  position: absolute;
-  border: 1px solid #8d683d75;
-  border-radius: .25em;
-  inset: .19em;
-}
-.card-face::after {
-  inset: 27% 18% 14%;
-  border-radius: 48% 48% 43% 43%;
-  border-color: color-mix(in srgb, var(--element) 27%, transparent);
-  background: radial-gradient(ellipse, transparent 51%, #b88a4330 52% 55%, transparent 57%);
+.card-face::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
 }
 .card-index {
   display: grid;
@@ -145,9 +136,8 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
   text-shadow: 0 1px #fff5db91;
 }
 .card-index strong { font: 700 1.12em/.96 Georgia, serif; }
-.card-pip, .card-emblem { display: block; background: var(--emblem) center / contain no-repeat; }
+.card-pip { display: block; background: var(--emblem) center / contain no-repeat; }
 .card-pip { width: .82em; height: .82em; }
-.card-emblem { position: absolute; inset: 31% 22% 20%; filter: drop-shadow(0 1px 0 #fff4d2a0); }
 .card.selected, .card:focus-visible, .using-gamepad .pad-cursor { transform: translateY(calc(var(--arc, 0em) - .69em)); }
 .card.selected .card-face { border-color: #ffd66d; box-shadow: -.14em .22em .5em #000b, 0 0 .65em #ffca6da0, inset 0 0 .5em #f4a93ba0; }
 .card:hover:not(.selected) .card-face { filter: brightness(1.08); }
@@ -415,7 +405,7 @@ html.touch-device body {
   box-shadow: inset .17em 0 .48em var(--hint);
 }
 .card:disabled { cursor: default; }
-.card:disabled .card-index, .card:disabled .card-emblem { opacity: .55; }
+.card:disabled .card-index { opacity: .55; }
 #selection:not(:empty) {
   padding: .28em .55em;
   border-left: .24em solid var(--hint, #ae9a8d);
@@ -500,6 +490,17 @@ html.touch-device body {
 #find-hand:disabled { filter:saturate(.3); opacity:.6; }
 #find-hand:active:enabled { transform:translateY(1px); }
 #hand-top { gap:.4em; }
+#cast-controls { position:relative; flex:none; display:grid; justify-items:center; }
+#cancel-hand {
+  display:block; width:clamp(44px,4.9cqw,56px); aspect-ratio:1; padding:0; border:0; border-radius:50%;
+  background:transparent; touch-action:manipulation;
+}
+#cancel-hand img { display:block; width:100%; height:100%; pointer-events:none; }
+#cancel-hand:disabled { opacity:.5; filter:saturate(.45); }
+#cancel-hand:active:enabled { transform:scale(.95); }
+.touch-device #cast-controls:has(#assist-cast:not([hidden])) #cancel-hand {
+  position:absolute; bottom:calc(100% + 5px);
+}
 #settings { width:min(82%,24rem); padding:1.5rem; color:#fff0d2; background:#172429; border:1px solid #c1a26e; border-radius:12px; box-shadow:0 10px 50px #08070dcc; }
 #settings::backdrop { background:#080911c7; }
 #settings h2 { margin:0 0 1em; }
@@ -661,3 +662,7 @@ html.touch-device body {
 .card-index .card-seal { width:.94em; height:.94em; border-radius:50%; box-shadow:0 0 0 1px #ad8a47; }
 .recipe-hint { display:block; color:#eac989; font-style:normal; font-size:.83em; }
 #overlay[data-mode="reward"] .recipe-hint { margin-top:.35em; line-height:1.25; }
+
+@container (max-width:680px) {
+  .touch-device #cast-controls:has(#assist-cast:not([hidden])) { margin-right:48px; }
+}
