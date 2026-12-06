@@ -1,5 +1,7 @@
 'use strict';
 
+const carryPercent = 20;
+
 const studies = [
   {id:'stride',name:'輕步',cost:80,detail:'所有角色移速 +7%。'},
   {id:'mana',name:'魔力儲備',cost:150,detail:'開局 MP 及 MP 上限 +1。'},
@@ -111,6 +113,7 @@ function renderAcademy(message='') {
 async function showAcademy() {
   const dialog=document.getElementById('academy');
   if(dialog.open)return;
+  document.getElementById('carry-percent').textContent=carryPercent+'%';
   dialog.showModal();
   try {await vaultAction();renderAcademy();}
   catch {document.getElementById('study-list').replaceChildren();document.getElementById('academy-status').textContent='無法讀取本機金庫，請重開天賦與技能。';}
@@ -127,6 +130,8 @@ function applyStudies() {
 
 function useExtraSkill() {
   if(mode!=='playing' || orientationBlocked || !game.extraSkill || game.extraReady>game.time) return;
+  if (castStillCooling()) return;
+  startCastRecovery();
   const {player,extraSkill}=game;
   if(extraSkill.id==='ward'){
     player.invulnerable=Math.max(player.invulnerable,2);

@@ -423,6 +423,10 @@ html.touch-device body {
   color: #fff1da;
   font-size: max(10px, .94cqw);
 }
+#selection[data-recovery]::after {
+  content:attr(data-recovery); content:attr(data-recovery) / ""; display:block; color:#f2d198;
+  font-variant-numeric:tabular-nums;
+}
 #overlay.title-screen {
   justify-items: start;
   background:

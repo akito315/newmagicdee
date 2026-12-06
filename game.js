@@ -472,7 +472,7 @@ function startGame(role = 0) {
   game = {
     player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
     siege: freshSiege(role), gate: 100, gateFront: [], hand: [], handLimit: 9, deck: freshDeck(), discard: [],
-    hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
+    hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, castReadyAt: 0, handReadyAt: 0,
     manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
     devices:{levels:{},evolved:new Set(),travel:0,bountyKills:0},
     enemies: [], bullets: [], particles: [], casts: [], spellCombo: false, followUps: [], drops: [],
@@ -512,6 +512,13 @@ function refreshHud() {
   if (!game) return;
   const { player } = game;
   if (player.mana !== selectionMana) refreshSelection();
+  const globalWait = castWait();
+  const wait = globalWait || castWait(true);
+  const handHint = byId('selection');
+  if (wait > 0) {
+    const tenths = Math.max(1, Math.ceil(wait * 10 - 1e-9));
+    handHint.dataset.recovery = (globalWait ? '共用冷卻 ' : '出牌回復 ') + (tenths / 10).toFixed(1) + ' 秒';
+  } else delete handHint.dataset.recovery;
   const s = game.siege;
   const waiting = s.role >= 2 ? s.deployCharges === 0 : s.cloneReady > game.time;
   fixedSkillButton.textContent = s.role===1 ? '自動' : s.placing ? '指定' : waiting ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
@@ -894,10 +901,29 @@ function needsDeployment(type, cards) {
   return s.role === 3 && !s.units.length && !fieldType(type, cards);
 }
 
+const globalCastSeconds = 1.5;
+
+function castWait(forHand = false) {
+  const end = forHand ? Math.max(game.castReadyAt, game.handReadyAt) : game.castReadyAt;
+  return Math.max(0, end - game.time);
+}
+
+function castStillCooling(forHand = false) {
+  const wait = castWait(forHand);
+  if (wait === 0) return false;
+  showNotice('施法冷卻中', Math.min(wait, .65));
+  return true;
+}
+
+function startCastRecovery(handRecovery = 0) {
+  game.castReadyAt = game.time + globalCastSeconds;
+  if (handRecovery > 0) game.handReadyAt = game.castReadyAt + handRecovery;
+}
+
 function castAssistedHand() {
   if ((!touchDevice && !padActive) || !assistSetting.checked || mode !== 'playing' || orientationBlocked || pointer || thumbAim || padAim) return;
   if (game.siege.placing) return reject('請先完成部署');
-  if (game.cooldown > 0) return reject('等候施法間距');
+  if (castStillCooling(true)) return;
   if (game.player.mana < spells.single.cost) return reject('Mana 不足');
   const target = nearest(game.player, game.enemies.filter(insideCastArea));
   if (!target) return reject('射程內未有敵人');
@@ -936,7 +962,7 @@ function castAt(point, cards = chosenCards()) {
   const aim = aiming(spell, point);
   if (!aim.legal) return reject('超出施法範圍');
   if (game.player.mana < spell.cost) return reject('Mana 不足');
-  if (game.cooldown > 0) return reject('等候施法間距');
+  if (castStillCooling(true)) return;
   const siege = game.siege;
   if (needsDeployment(type, cards)) {
     return reject('請先用技 1 部署' + kitNames[siege.role]);
@@ -954,6 +980,7 @@ function castAt(point, cards = chosenCards()) {
     game.firstCast = true;
     showNotice('施法成功 · 手牌已刷新', 1.8);
   } else game.messageUntil = game.time;
+  startCastRecovery(.23 / (1 + game.castSpeed + (siege.charm?.haste || 0)));
   game.player.castAt = game.time;
   game.handsPlayed++;
   if (game.spellCombo && Math.random() < .5) {
@@ -962,7 +989,6 @@ function castAt(point, cards = chosenCards()) {
   triggerHandDevices(cast,type,cards);
   launchMagic(cast,type,cards);
   game.player.mana -= spell.cost;
-  game.cooldown = .23/(1+game.castSpeed+(siege.charm?.haste || 0));
   game.fatigue = game.fatigue.map((layer, index) => clamp(layer + (weights[index] ? 1 : -1), 0, 5));
   soundscape.play('cast', element);
   animateHandRelease(type, cards);
@@ -1234,7 +1260,6 @@ function update(dt) {
   game.impact = Math.max(0, game.impact - dt);
   player.invulnerable -= dt;
   game.hurtPenalty -= dt;
-  game.cooldown -= dt;
   movePlayer(dt);
   if (player.mana < player.maxMana) {
     game.manaTimer += dt * (1 + game.manaRegen + (game.siege.charm?.regen || 0));
@@ -1437,7 +1462,7 @@ const rewards = [
   },
   {
     name:'連詠刻印', icon:2,
-    describe:n=>'出牌冷卻回復速度 +'+n*15+'%，HIT 衰減延後 '+n+' 秒',
+    describe:n=>'額外出牌回復速度 +'+n*15+'%，HIT 衰減延後 '+n+' 秒',
     apply:n=>{ game.castSpeed+=n*.15; game.hitDelay+=n; }
   },
   {
@@ -1664,12 +1689,13 @@ function returnToTitle() {
   showActions('開始守城');byId('actions').append(academyButton,bestiaryButton,settingsButton);
 }
 async function bankResult(run,cleared) {
-  const coins=Math.floor(run.gold/2),retry=byId('vault-retry');
+  const coins=Math.floor(run.gold * carryPercent / 100),retry=byId('vault-retry');
+  const breakdown='餘額 '+run.gold+' × '+carryPercent+'%　·　帶走 +'+coins;
   retry.hidden=true;
-  stat('result-vault','本局 '+run.gold+' 金幣　·　帶走 '+coins+'，正在存入金庫…');
+  stat('result-vault',breakdown+'，正在存入金庫…');
   try {
     await vaultAction({run:run.runId,role:run.siege.role,cleared,coins});
-    if(game===run)stat('result-vault','本局 '+run.gold+'　·　帶走 +'+coins+'　·　金庫 '+academyProfile.gold+' 金幣　·　最佳守住 '+academyProfile.best[run.siege.role]+' 波');
+    if(game===run)stat('result-vault',breakdown+'　·　金庫 '+academyProfile.gold+' 金幣　·　最佳守住 '+academyProfile.best[run.siege.role]+' 波');
   } catch {
     if(game!==run)return;
     stat('result-vault','金庫未能儲存，本局 '+coins+' 金幣待入帳。');

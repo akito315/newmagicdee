@@ -67,13 +67,13 @@ const gearCatalog = [
     {slot:'armor',name:'翠脊胸甲',rarity:'史詩',guard:3,pickupHeal:7,effect:'受傷 −3，吸收裝備時回復 7 HP'},
     {slot:'armor',name:'金翼盔',rarity:'史詩',stride:.23,grace:.28,effect:'移速 +23%，受擊無敵延長 0.28 秒'},
     {slot:'charm',name:'琥珀單鏡',rarity:'普通',reach:15,area:.04,effect:'施法距離 +15，範圍 +4%'},
-    {slot:'charm',name:'流沙時計',rarity:'普通',haste:.10,effect:'出牌間距回復速度 +10%'},
+    {slot:'charm',name:'流沙時計',rarity:'普通',haste:.10,effect:'額外出牌回復速度 +10%'},
     {slot:'charm',name:'汐音貝墜',rarity:'精良',regen:.14,reach:18,effect:'回魔速度 +14%，施法距離 +18'},
     {slot:'charm',name:'弦月羅盤',rarity:'精良',reach:35,linger:1,effect:'施法距離 +35，HIT 衰減延後 1 秒'},
     {slot:'charm',name:'虹晶星儀',rarity:'稀有',area:.16,regen:.12,effect:'範圍 +16%，回魔速度 +12%'},
-    {slot:'charm',name:'銀羽胸針',rarity:'稀有',haste:.25,linger:1.5,effect:'出牌間距回復速度 +25%，HIT 衰減延後 1.5 秒'},
+    {slot:'charm',name:'銀羽胸針',rarity:'稀有',haste:.25,linger:1.5,effect:'額外出牌回復速度 +25%，HIT 衰減延後 1.5 秒'},
     {slot:'charm',name:'月石天盤',rarity:'史詩',reach:55,area:.18,effect:'施法距離 +55，範圍 +18%'},
-    {slot:'charm',name:'風暴聖杯',rarity:'史詩',regen:.24,haste:.28,effect:'回魔速度 +24%，出牌間距回復速度 +28%'},
+    {slot:'charm',name:'風暴聖杯',rarity:'史詩',regen:.24,haste:.28,effect:'回魔速度 +24%，額外出牌回復速度 +28%'},
   ].map((item, relicCell) => ({...item, relicCell})),
 ];
 legendaryWeapon.slot = 'weapon';
@@ -150,6 +150,8 @@ function beginClone() {
   refillDeployCharges(s);
   if (s.role >= 2 ? s.deployCharges === 0 : s.cloneReady > game.time) return reject(kitNames[s.role]+'尚未就緒');
   if (s.role === 0) {
+    if (castStillCooling()) return;
+    startCastRecovery();
     const p = game.player;
     const duration = 3 * (5 + s.tier);
     const expiresAt = game.time + duration;
@@ -215,13 +217,15 @@ function summon(point) {
   }
   const sites=skillSites(s,point);
   if (!sites.length) return reject('這段位置放不下兩個召喚物');
-  game.player.castAt=game.time;
+  if (castStillCooling()) return;
   if (s.role >= 2) {
     refillDeployCharges(s);
     if (s.deployCharges === 0) return;
     if (s.deployCharges === chargeCapacity(s)) startFixedCooldown(3);
     s.deployCharges--;
   } else startFixedCooldown(3);
+  startCastRecovery();
+  game.player.castAt=game.time;
   for(const site of sites) {
     deployReserve(site);
     addSparks(site.x,site.y,'#a5f7ff',12,'star');
