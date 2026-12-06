@@ -962,9 +962,13 @@ html.touch-device, #training:not(:empty) {
 #hud #skills .skill-tile:disabled { border-color: #7f7180; }
 #hud #skills .skill-timer { color: #fff1db; font-weight: 750; text-shadow: 0 1px 4px #120a18,0 0 2px #000; }
 #hud #vitals {
-  gap: 2px; border-radius: 28px;
-  background: linear-gradient(180deg,#2a1d30e6,#1a1221f0);
-  box-shadow: 0 0 0 1px #987955,0 2px 6px #08040dc9;
+  --vital-drop: calc(var(--orb-size) * .20);
+  --old-clearance: 1.8cqh;
+  --dial-size: calc(var(--orb-size) - max(0px, var(--vital-drop) - var(--old-clearance)));
+  bottom: max(0px, calc(var(--old-clearance) - var(--vital-drop)));
+  grid-template-columns: var(--dial-size) var(--stat-width) var(--dial-size);
+  align-items: center; gap: 4px;
+  pointer-events: none;
   color: #ffedca; font-variant-numeric: tabular-nums;
 }
 #hud .orb { border: 2px solid #dcba85; box-shadow: inset 0 0 0 2px #352132,0 0 0 1px #4b3243; }
@@ -975,3 +979,36 @@ html.touch-device, #training:not(:empty) {
 #hud #vitals .center-stats { min-width: 0; }
 #hud #vitals .xp { background: #100d19; box-shadow: 0 0 0 1px #866c58; margin: .22em 0; }
 #hud #xp-fill { background: linear-gradient(90deg,#b98c55,#f3d697); }
+
+#hud #vitals .orb { width: var(--dial-size); height: var(--dial-size); }
+#hud .liquid-well { inset: 0; }
+#hud .liquid-well .full { background: var(--liquid); }
+#hud #vitals .center-stats { line-height: 1.1; text-shadow: 0 1px 3px #080510, 0 0 3px #080510; }
+#hud #battle-messages {
+  position: absolute; top: 12%; left: var(--hud-center); transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 3px; width: 53%; pointer-events: none;
+}
+#battle-messages :is(#notice, #training, #selection) {
+  position: static; transform: none; width: fit-content; max-width: 100%; text-align: center;
+}
+#battle-messages > :empty { display: none; }
+#hud #skills {
+  grid-auto-flow: row; grid-template-columns: 1fr;
+  right: max(5px, 1.1%); top: 20%; gap: 8px;
+}
+@container (max-height:520px) {
+  #hud #vitals { --old-clearance: 2cqh; }
+  #hud #skills { top: clamp(4px, calc(52cqh - 160px), 15cqh); }
+  #skills #third-skill:disabled { display: none; }
+}
+#hud .over-player {
+  --player-window: radial-gradient(circle var(--clear-radius) at var(--clear-x) var(--clear-y),
+    #0004 0% 50%, #000 100%);
+  -webkit-mask-image: var(--player-window);
+  mask-image: var(--player-window);
+}
+@container (max-height:345px) {
+  #hud #skills { top: 4px; gap: 5px; }
+  #hud #skills .skill-tile { width: 44px; }
+  #cards:has(.card:nth-child(11)) #hand-top { bottom: calc(100% + 6px); }
+}

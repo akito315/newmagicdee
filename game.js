@@ -544,6 +544,35 @@ function showNotice(message, seconds = 1.7) {
 
 const multiplier = () => 1 + Math.floor((game.hit + 1e-9) / 20) * .1;
 
+function updateOrb(fill, value, maximum) {
+  const fraction = clamp(value / maximum, 0, 1);
+  fill.style.height = (fraction * 100) + '%';
+  fill.style.setProperty('--swell', (.8 + 3 * fraction).toFixed(2) + 's');
+  fill.classList.toggle('full', fraction === 1);
+}
+
+// Fade only the small part of the lower HUD covering the player's sprite.
+// The mask changes paint only, so card selection and button hit areas stay put.
+const lowerHud = ['hand', 'hand-top', 'vitals', 'loot'].map(byId);
+function revealPlayerUnderHud() {
+  const field = canvas.getBoundingClientRect();
+  const scale = field.width / viewSpan;
+  const radius = 38 * modelScale * scale;
+  const x = field.left + (game.player.x - viewLeft) * scale;
+  const y = field.top + game.player.y * scale - radius * .75;
+  for (const el of lowerHud) {
+    const box = el.getBoundingClientRect();
+    const near = x + radius > box.left && x - radius < box.right &&
+      y + radius > box.top && y - radius < box.bottom;
+    el.classList.toggle('over-player', near);
+    if (near) {
+      el.style.setProperty('--clear-x', (x - box.left).toFixed(1) + 'px');
+      el.style.setProperty('--clear-y', (y - box.top).toFixed(1) + 'px');
+      el.style.setProperty('--clear-radius', radius.toFixed(1) + 'px');
+    }
+  }
+}
+
 function refreshHud() {
   if (!game) return;
   const { player } = game;
@@ -551,6 +580,7 @@ function refreshHud() {
   const globalWait = castWait();
   const wait = globalWait || castWait(true);
   const handHint = byId('selection');
+  handHint.hidden = game.wave !== 0;
   if (wait > 0) {
     const tenths = Math.max(1, Math.ceil(wait * 10 - 1e-9));
     handHint.dataset.recovery = (globalWait ? '共用冷卻 ' : '出牌回復 ') + (tenths / 10).toFixed(1) + ' 秒';
@@ -580,15 +610,16 @@ function refreshHud() {
   const suggestTower=towerHintActive(s);
   fixedSkillButton.classList.toggle('tower-hint',suggestTower);
   const deployHint=padActive ? '按 X／□／Y，右搖桿選位，扳機架塔' : touchDevice ? '按住右側箭塔圖示，左右滑動，放手架塔' : '按 Q，再點城牆前緣架塔';
-  stat('training', suggestTower && !notice ? deployHint+' · 箭塔可追擊多個敵人' : training ? tip : '');
+  stat('training', game.wave === 0 && suggestTower && !notice ? deployHint+' · 箭塔可追擊多個敵人' : training ? tip : '');
   comboHud(game, multiplier(), matchReducedMotion.matches);
   stat('hp', player.hp > 0 && player.hp < 1 ? '<1' : Math.floor(player.hp + 1e-9));
   stat('mp', player.mana + '/' + player.maxMana);
   stat('level', 'Lv ' + game.level);
   stat('gate', '城門 ' + game.gate + '%');
   stat('gold', game.gold);
-  byId('hp-fill').style.height = (100*player.hp/player.maxHp) + '%';
-  byId('mp-fill').style.height = (100 * player.mana / player.maxMana) + '%';
+  updateOrb(byId('hp-fill'), player.hp, player.maxHp);
+  updateOrb(byId('mp-fill'), player.mana, player.maxMana);
+  revealPlayerUnderHud();
   byId('xp-fill').style.width = (100 * game.xp / game.xpNeeded) + '%';
 }
 
