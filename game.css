@@ -653,3 +653,6 @@ html.touch-device body {
 #academy>p { margin:.4em 0; }
 #study-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,123px),1fr)); gap:clamp(5px,.8vw,12px); padding:4px; min-height:0; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
 #study-list button:disabled { opacity:.63; }
+
+#overlay[data-mode="paused"] #actions { flex-wrap:wrap; gap:.4em; }
+#overlay[data-mode="paused"] #actions button { padding-inline:.75em; }

@@ -339,6 +339,7 @@ function pollGamepad(dt) {
     return;
   }
   if (mode === 'shop' && (pressed(0) || pressed(8) || menuButton)) return shopBack();
+  if (mode==='leave' && (pressed(0) || menuButton)) return showPauseMenu();
   if (pressed(8) && (mode === 'playing' || mode === 'paused')) return openShop();
   if (menuButton && (mode === 'playing' || mode === 'paused')) return pause();
   if (mode !== 'playing') {
@@ -1480,6 +1481,10 @@ function pause() {
     return;
   }
   if (mode !== 'playing') return;
+  showPauseMenu();
+}
+
+function showPauseMenu() {
   setMode('paused');
   showOwnedAugments();
   showPanel('暫停', '本局裝備與增幅', false,
@@ -1487,7 +1492,18 @@ function pause() {
   showActions('繼續守城', true);
   const shop = document.createElement('button');
   shop.textContent = '城門商店'; shop.onclick=openShop;
-  byId('actions').append(shop);
+  const leave=document.createElement('button');
+  leave.textContent='返回主目錄';
+  leave.onclick=()=>{
+    setMode('leave');
+    showPanel('返回主目錄？','中途退出會放棄本局所有獎勵，金幣亦不會入庫。',false,'');
+    const cancel=document.createElement('button'), confirm=document.createElement('button');
+    cancel.className='primary';cancel.textContent='留在暫停選單';cancel.onclick=showPauseMenu;
+    confirm.textContent='放棄本局並退出';
+    confirm.onclick=()=>{ game=null;ghosts.replaceChildren();returnToTitle(); };
+    byId('actions').replaceChildren(cancel,confirm);cancel.focus();
+  };
+  byId('actions').append(shop,leave);
   if (padActive) stat('subheading','右搖桿捲動增幅 · View／− 開商店');
 }
 
@@ -1568,7 +1584,8 @@ window.addEventListener('keydown', event => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
-    if(mode === 'shop') shopBack();
+    if(mode==='leave') showPauseMenu();
+    else if(mode === 'shop') shopBack();
     else if(thumbAim) clearThumbAim();
     else if(game?.siege.placing) game.siege.placing=false;
     else if (pointer) clearPointer();
