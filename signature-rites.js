@@ -37,8 +37,10 @@ function updateSignatureRites(){
 }
 
 function drawSignatureRite(rite,time){
-  const age=time-rite.start;
-  if(age<0 || age>=riteDuration)return;
+  const elapsed=time-rite.start;
+  if(elapsed<0 || elapsed>=riteDuration)return;
+  const frame=matchReducedMotion.matches ? 7 : celIndex(elapsed/riteDuration);
+  const age=(frame+.5)*riteDuration/spellCelCount;
   const wind=clamp(age/riteImpact,0,1),release=clamp((age-riteImpact)/(riteDuration-riteImpact),0,1);
   const r=rite.radius,role=rite.node.hero,ink=riteColors[role];
   ctx.save();ctx.translate(rite.x,rite.y);ctx.rotate(rite.angle);
@@ -78,6 +80,6 @@ function drawSignatureRite(rite,time){
   if(age>=riteImpact){
     // Show the hand's own motif inside the talent's independent circular hit area.
     const f={x:rite.x,y:rite.y,ox:rite.x,oy:rite.y,mask:rite.mask,type:rite.node.pattern,blastRadius:r};
-    paintHandSpell(f,release*.89,matchReducedMotion.matches);
+    paintHandSpell(f,release*handLifetimes[f.type],matchReducedMotion.matches);
   }
 }

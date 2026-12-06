@@ -169,10 +169,27 @@ function spellBrush(mask,t){
       basalt(0,.22,.16,.70,0,'#eabaff');break;
   }
 }
+const spellCelCount=15;
+const spellCels=new Image(),weatherCels=new Image();
+spellCels.src='assets/spell-cels-15.webp';
+weatherCels.src='assets/weather-cels-15.webp';
+const handLifetimes={single:.64,pair:.74,triple:.81,straight:.84,flush:.88,house:.90,four:.87,royal:.94};
+function celIndex(progress){
+  return clamp(Math.floor(progress*spellCelCount),0,spellCelCount-1);
+}
+function drawCel(sheet,row,frame,x,y,width,height){
+  const cell=sheet.naturalWidth/spellCelCount;
+  if(!cell)return;
+  ctx.drawImage(sheet,frame*cell,row*cell,cell,cell,x,y,width,height);
+}
+
 function paintHandSpell(f,age,reduced){
-  const elapsed=clamp(age/.90,0,1);
-  const t=reduced ? .42 : elapsed;
-  if(age<0 || elapsed>=1)return;
+  const duration=handLifetimes[f.type];
+  if(age<0 || age>=duration)return;
+  const frame=reduced ? 6 : celIndex(age/duration);
+  const t=(frame+.5)/spellCelCount;
+  age=t*duration;
+  const elapsed=t;
   const mask=f.mask || 1<<f.element, ink=spellMaterials[mask].ink;
   const g=f.geometry, angle=g?.angle ?? Math.atan2(f.y-f.oy,f.x-f.ox);
   const linear=g && spells[f.type].shape!=='area';
@@ -183,7 +200,13 @@ function paintHandSpell(f,age,reduced){
   ctx.rotate(linear?angle:0);
   const unit=(x,y,size,phase,rotation=0)=>{
     ctx.save();ctx.translate(x,y);ctx.rotate(rotation-(linear?angle:0));
-    ctx.scale(size,size);spellBrush(mask,clamp(phase,.01,.99));ctx.restore();
+    const spread=size*(1.42+.48*Math.sin(Math.PI*clamp(phase,0,1)));
+    if(spellCels.naturalWidth){
+      drawCel(spellCels,spellMaterials[mask].tile,frame,-spread*.5,-spread*.70,spread,spread);
+    }else{
+      ctx.scale(size,size);spellBrush(mask,clamp(phase,.01,.99));
+    }
+    ctx.restore();
   };
   const reach=linear?g.reach:r*1.65;
   const start=linear?0:-reach*.5;
@@ -281,24 +304,27 @@ function drawWeatherFront(field,time){
   ctx.translate(LEFT,24);
   ctx.globalAlpha*=Math.max(0,Math.min(.73,(field.end-time)*2));
   const calm=matchReducedMotion.matches;
-  const flow=calm ? .43 : age;
+  const weatherLife=field.end-field.start;
+  const looped=field.kind==='frost' || field.kind==='sand' || field.kind==='gale' || field.kind==='fire';
+  const cycle=looped ? age%1 : age/weatherLife;
+  const frame=calm ? 6 : celIndex(cycle);
+  const flow=frame/spellCelCount;
   const n=calm ? 4 : 12;
   for(let i=0;i<n;i++){
     const seed=(i*.618+.12)%1,x=w*((i*.377+.11)%1),y=h*((i*.713+.13)%1);
-    const k=(flow*.82+seed)%1;
+    const k=(flow+seed)%1;
     ctx.save();
     switch(field.kind){
-      case 'frost': {
-        const sx=(x+w*k*.25)%w,sy=h*k;
-        spellCurve(sx-17,sy-23,sx-5,sy-7,sx,sy,'#acdff1',1.8);
-        ctx.translate(sx,sy);ctx.rotate(seed+k);
-        for(let j=0;j<3;j++){ctx.rotate(Math.PI/3);spellCurve(-5,0,0,0,5,0,'#e1faff',1.3);}
-        break;
-      }
+      case 'frost':
       case 'sand': {
-        const sx=w*((flow*.23+seed)%1);
-        spellBlade(sx-95,y,147,-12,22*Math.sin(k*TAU),12,'#c18a5188');
-        for(let j=0;j<5;j++){ctx.fillStyle='#e6c394';ctx.fillRect(sx-48+j*19,y+8*Math.sin(j+k*8),3,2);}
+        const sand=field.kind==='sand';
+        const offsetFrame=(frame+i*3)%spellCelCount;
+        const phase=(flow+seed)%1;
+        const sx=sand ? w*phase : x+19*Math.sin(phase*TAU);
+        const sy=sand ? y+10*Math.sin(phase*TAU) : h*phase;
+        const size=sand ? 210 : 125;
+        ctx.globalAlpha*=Math.min(1,phase*9,(1-phase)*9);
+        drawCel(weatherCels,sand?1:0,offsetFrame,sx-size*.5,sy-size*.26,size,size*.55);
         break;
       }
       case 'fire':
@@ -306,7 +332,7 @@ function drawWeatherFront(field,time){
           spellBlade(x+55*(1-fall),y-114*(1-fall),-18,36,-2,5,'#ff9b53');
         }else{ctx.translate(x,y);ctx.scale(32,39);spellBrush(1,(k-.72)/.28);}break;
       case 'tide': {
-        const crest=h*(1-clamp(age,0,1))+9*Math.sin(i*.7+age*8);
+        const crest=h*(1-flow)+9*Math.sin(i*.7+flow*TAU);
         spellBlade(w*i/n,crest,w/n*1.2,-5,-25,16,'#54bbdfa0');
         break;
       }
@@ -316,8 +342,8 @@ function drawWeatherFront(field,time){
       }
       case 'quake':
         ctx.translate(x,y);ctx.rotate(seed*TAU);
-        for(let j=0;j<4;j++)spellBlade(j*15,j%2*9,18,(j%2?-9:9),0,3+3*Math.sin(age*3),'#ceb483');
-        basalt(5,0,8,19*Math.sin(Math.min(1,age)*Math.PI),3,'#c4a183');break;
+        for(let j=0;j<4;j++)spellBlade(j*15,j%2*9,18,(j%2?-9:9),0,3+2*Math.sin(flow*Math.PI),'#ceb483');
+        basalt(5,0,8,19*Math.sin(flow*Math.PI),3,'#c4a183');break;
     }
     ctx.restore();
   }
