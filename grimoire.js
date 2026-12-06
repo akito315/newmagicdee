@@ -133,7 +133,7 @@ function showChapter(chapter){
   const intro=bookNode('div','','book-intro');
   intro.append(bookNode('p',note,'book-legend'));
   if(chapter==='hands'){
-    const play=bookNode('button','觀看施法示範','book-preview');
+    const play=bookNode('button','觀看施法示範','book-preview');play.dataset.ui='play';
     play.type='button';
     play.onclick=()=>{
       const running=bookContents.querySelector('video');

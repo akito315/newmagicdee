@@ -120,14 +120,32 @@ async function vaultAction(action={}) {
   });
 }
 
-const academyItems=[...studies.slice(0,5),...roster.map(([name,role,detail],i)=>({
+const specialTalents=[
+  {id:'afterimage',hero:0,name:'留影沙漏',cost:200,detail:'主角分身持續時間延長 2 秒，技能冷卻與持續時間的差距維持原值。',tactic:'在敵群抵達前召喚，讓同一批幻影多跟一手牌。'},
+  {id:'silk-core',hero:1,name:'牽絲銘印',cost:200,detail:'女主角傀儡的普通攻擊基礎威力提高 10%。',tactic:'傀儡會優先狙擊攻城敵人，遠處走位時仍能支援城門。'},
+  {id:'blast-ring',hero:2,name:'擴爆刻環',cost:200,detail:'宿敵地雷的爆炸半徑增加 12%。',tactic:'在敵彈密集的路線部署，蓄滿的地雷可以在更大範圍消除敵彈。'},
+  {id:'far-sight',hero:3,name:'遠星瞄鏡',cost:200,detail:'跟班元素戰塔的首次索敵及指揮射程增加 12%。',tactic:'架塔後瞄準遠處敵人出牌，可以提早指揮戰塔連射。'}
+];
+const academyItems=[...studies,...specialTalents,...roster.map(([name,role,detail],i)=>({
   id:'role-'+i,name,cost:i ? roleCost : 0,role:i,detail:role+'。'+detail
-})),...studies.slice(5)];
+}))];
 const academyDialog=document.getElementById('academy');
 const detailDialog=document.getElementById('academy-detail');
 const studyList=document.getElementById('study-list');
 let detailItem=null;
 let vaultReadable=false;
+const sectionButtons=[...document.querySelectorAll('#academy-sections button')];
+let academySection='shared';
+function selectAcademySection(section){
+  academySection=section;
+  sectionButtons.forEach(b=>b.setAttribute('aria-pressed',String(section===b.dataset.section)));
+  document.getElementById('equipped-study').hidden=section!=='skills';
+  studyList.setAttribute('aria-label',sectionButtons.find(b=>b.dataset.section===section).textContent);
+  studyList.scrollTop=0;
+}
+sectionButtons.forEach(b=>b.onclick=()=>{
+  selectAcademySection(b.dataset.section);renderAcademy();
+});
 
 function academyState(item) {
   if(item.role===0) return '初始角色';
@@ -140,6 +158,10 @@ function academyState(item) {
 }
 
 function academyArt(item) {
+  if(item.hero!==undefined){
+    const icon=document.createElement('i');icon.className='talent-emblem';
+    icon.style.setProperty('--x',item.hero*100/3+'%');return icon;
+  }
   if(item.role!==undefined) {
     const art=document.createElement('span');
     art.className='hero-'+item.role+(roleAvailable(item.role) ? '' : ' sealed');
@@ -162,11 +184,15 @@ function renderAcademy() {
   const equipped=studies.find(s=>s.id===academyProfile.equipped);
   document.getElementById('equipped-study').textContent='出陣技 2　'+(equipped ? equipped.name+'　·　冷卻 '+equipped.cd+' 秒' : '空置　·　學習技能後可裝備一招');
   const scroll=studyList.scrollTop;
-  studyList.replaceChildren(...academyItems.map(item=>{
+  const tree=academySection==='shared' || academySection==='special';
+  const visible=academySection==='special' ? specialTalents : academySection==='roles' ? academyItems.filter(i=>i.role!==undefined)
+    : academySection==='skills' ? studies.filter(i=>i.cd) : ['stride','masonry','mana','resonance'].map(id=>studies.find(i=>i.id===id));
+  studyList.dataset.section=academySection;
+  studyList.replaceChildren(...visible.map(item=>{
     const tile=document.createElement('button'),art=document.createElement('span'),name=document.createElement('strong');
     const state=academyState(item);
     tile.dataset.kind=item.role!==undefined ? 'role' : item.cd ? 'skill' : 'talent';
-    tile.className='academy-tile';tile.dataset.item=item.id;
+    tile.className='academy-tile';tile.dataset.state=state?'owned':academyProfile.gold>=item.cost?'ready':'saving';tile.dataset.item=item.id;
     tile.setAttribute('aria-haspopup','dialog');
     tile.setAttribute('aria-label',[item.name,item.cost+' 金幣',state,'查看詳情'].filter(Boolean).join(' · '));
     art.className='catalog-art';art.append(academyArt(item));
@@ -178,17 +204,31 @@ function renderAcademy() {
     tile.append(art,name,goldPrice(item.cost));tile.onclick=()=>showItem(item);
     return tile;
   }));
+  if(tree){
+    const branches=document.createElement('div');branches.className='talent-branches';
+    const labels=academySection==='shared'?['守城','施法']:roster.map(r=>r[0]);
+    for(const [i,label] of labels.entries()){
+      const branch=document.createElement('span'),icon=document.createElement('i');
+      icon.className='branch-emblem';icon.setAttribute('aria-hidden','true');
+      if(academySection==='special'){icon.classList.add('signature-art');icon.dataset.role=i;}
+      else icon.classList.add(i?'arcane-branch':'guard-branch');
+      branch.append(icon,label);branches.append(branch);
+    }
+    studyList.prepend(branches);
+    const root=document.createElement('div');root.className='talent-root';root.setAttribute('aria-hidden','true');root.append(document.createElement('i'));studyList.prepend(root);
+  }
   studyList.scrollTop=scroll;
 }
 function renderItem(item,message='') {
   const state=academyState(item), equip=!!item.cd && state==='已學習';
   const action=document.getElementById('detail-action');
-  document.getElementById('detail-kind').textContent=item.role!==undefined ? '角色契約' : item.cd ? '固定技能 · 技 2' : '共用天賦';
+  document.getElementById('detail-kind').textContent=item.role!==undefined ? '角色契約' : item.cd ? '固定技能 · 技 2' : item.hero!==undefined ? roster[item.hero][0]+'專屬天賦' : '共通天賦';
   document.getElementById('detail-name').textContent=item.name;
   document.getElementById('detail-copy').textContent=item.detail;
   document.getElementById('detail-tactic').textContent=item.tactic || ['分身跟牌施法。把大牌留到分身仍在場時打出。','走位和配牌交給你，傀儡自行選敵。適合專心熟習牌型。','先佈雷再用混合牌掃過地雷，準備迎擊密集敵群。','瞄準箭塔可單獨下令。瞄準敵人可一邊直擊，一邊指揮附近箭塔。'][item.role];
   document.getElementById('detail-art').replaceChildren(academyArt(item));
   document.getElementById('detail-price').replaceChildren(goldPrice(item.cost));
+  action.dataset.ui=equip ? 'confirm' : item.role!==undefined ? 'unlock' : 'talent';
   action.textContent=equip ? '裝備到技 2' : state || (item.role!==undefined ? '解鎖角色' : '學習');
   action.disabled=!vaultReadable || (state ? !equip : academyProfile.gold<item.cost);
   const shortage=!state && vaultReadable && academyProfile.gold<item.cost;
@@ -221,6 +261,7 @@ detailDialog.addEventListener('close',()=>{
 
 async function showAcademy(selectedRole=null) {
   if(academyDialog.open)return;
+  selectAcademySection(selectedRole===null ? 'shared' : 'roles');
   document.getElementById('carry-percent').textContent=carryPercent+'%';
   vaultReadable=false;
   studyList.replaceChildren();
@@ -234,15 +275,21 @@ async function showAcademy(selectedRole=null) {
   if(selectedRole!==null){
     const item=academyItems.find(item=>item.role===selectedRole);
     if(item)showItem(item);
-  } else studyList.firstElementChild?.focus();
+  } else studyList.querySelector('button')?.focus();
 }
 
 function navigateAcademy(dx,dy) {
   const close=academyDialog.querySelector('form button');
-  const tiles=[...studyList.children], index=tiles.indexOf(document.activeElement);
-  if(!tiles.length)return;
-  if(index<0){tiles[0].focus();return;}
-  if(dy<0 && index<6) {close.focus();return;}
+  const tiles=[...studyList.querySelectorAll('button')], index=tiles.indexOf(document.activeElement);
+  const active=document.activeElement,tab=sectionButtons.indexOf(active);
+  if(tab!==-1){
+    if(dx)sectionButtons[Math.max(0,Math.min(sectionButtons.length-1,tab+dx))].focus();
+    else if(dy>0)tiles[0]?.focus();
+    else if(dy<0)close.focus();
+    return;
+  }
+  if(index<0){sectionButtons.find(b=>b.dataset.section===academySection)?.focus();return;}
+  if(dy<0 && index<6){sectionButtons.find(b=>b.dataset.section===academySection)?.focus();return;}
   const next=dy ? Math.min(tiles.length-1,index+dy*6) : index+dx;
   if(next>=0 && next<tiles.length)tiles[next].focus();
 }
@@ -254,6 +301,8 @@ academyDialog.addEventListener('keydown',event=>{
 function applyStudies() {
   const owned=academyProfile.owned;
   game.talents=studies.filter(item=>!item.cd && owned.includes(item.id)).map(item=>item.id);
+  const specialty=specialTalents[game.siege.role];
+  if(owned.includes(specialty.id))game.talents.push(specialty.id);
   if(owned.includes('stride')) game.player.speed*=1.07;
   if(owned.includes('mana')){game.player.maxMana++;game.player.mana++;}
   if(owned.includes('masonry')) game.gateRepair+=2;

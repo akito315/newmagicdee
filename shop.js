@@ -99,8 +99,9 @@ function renderShop() {
   const actions = byId('actions');
   actions.className = 'shop-actions';
   actions.replaceChildren();
-  function button(label, run, disabled=false) {
+  function button(icon, label, run, disabled=false) {
     const b = document.createElement('button');
+    b.dataset.ui=icon;
     b.type = 'button';
     b.textContent = label;
     b.disabled = disabled;
@@ -114,8 +115,8 @@ function renderShop() {
       : order === 'sell' ? '出售「' + gearName(held) + '」收取 ' + resale(held) + ' 金幣'
       : '強化至 +' + forging.level + '・支付 ' + coins + ' 金幣及 ' + shards + ' 符鐵';
     stat('footnote',summary);
-    button('返回',shopBack).focus();
-    button('確認' + ({buy:'購買',sell:'出售',forge:'強化'})[order], () => {
+    button('back','返回',shopBack).focus();
+    button('confirm','確認' + ({buy:'購買',sell:'出售',forge:'強化'})[order], () => {
       if (order === 'buy' && offer && game.gold >= net) {
         game.gold -= net; game.siege[shopSlot] = offer; stock[shopSlot] = null;
       } else if (order === 'sell' && held) {
@@ -129,14 +130,14 @@ function renderShop() {
     return;
   }
   for (const slot of shopSlots) {
-    const b = button(slotLabels[slot], () => { shopSlot=slot; renderShop(); });
+    const b = button(slot,slotLabels[slot], () => { shopSlot=slot; renderShop(); });
     b.setAttribute('aria-pressed',slot===shopSlot);
     if (slot===shopSlot) b.focus();
   }
   const review = order => { pendingTrade=order; renderShop(); };
-  button(offer ? '買入 · ' + shopPrices[offer.rarity] : '售罄',()=>review('buy'),!offer || game.gold < net);
-  button(held ? '賣出 · ' + resale(held) : '賣出',()=>review('sell'),!held);
-  button(level===9 ? '強化已滿' : '強化 · ' + coins + ' 金／' + shards + ' 鐵',()=>review('forge'),!forging || game.gold<coins || game.shards<shards);
-  button('離開商店',shopBack);
+  button('buy',offer ? '買入 · ' + shopPrices[offer.rarity] : '售罄',()=>review('buy'),!offer || game.gold < net);
+  button('sell',held ? '賣出 · ' + resale(held) : '賣出',()=>review('sell'),!held);
+  button('forge',level===9 ? '強化已滿' : '強化 · ' + coins + ' 金／' + shards + ' 鐵',()=>review('forge'),!forging || game.gold<coins || game.shards<shards);
+  button('back','離開商店',shopBack);
 }
 byId('shop-open').onclick=openShop;

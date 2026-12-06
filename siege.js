@@ -17,6 +17,7 @@ function rolePortrait(index) {
   return portrait;
 }
 
+const rosterActions=['分身同步施法','傀儡自動迎敵','佈雷連環引爆','架塔指揮連射'];
 let academyReturnRole=0;
 async function chooseCharacter() {
   setMode('roster');
@@ -25,18 +26,26 @@ async function chooseCharacter() {
 }
 
 function renderRoster(focusRole) {
-  showPanel('選擇守城法師', '四人守護最後的城門', '選擇角色，再挑選開局增幅');
+  showPanel('選擇角色', '', '');
   const actions=byId('actions');
   actions.className='roster';
   actions.replaceChildren(...roster.map(([name, role, detail], i) => {
     const available=roleAvailable(i),button=document.createElement('button');
     button.className='hero-card hero-'+i+(available ? '' : ' sealed');
-    const label=document.createElement('strong'),speciality=document.createElement('span'),note=document.createElement('small');
-    label.textContent=name;speciality.textContent=role;
-    note.textContent=available ? detail : '天賦解鎖 · '+roleCost+' 金';
-    button.append(rolePortrait(i),label,speciality,note);
-    button.title=detail;
-    button.setAttribute('aria-label',name+' · '+(available ? role : '未解鎖，前往天賦，'+roleCost+' 金'));
+    const portrait=rolePortrait(i);
+    const image=document.createElement('img');
+    image.src='assets/hero-'+i+'.webp?v=0.2e';image.alt='';image.draggable=false;
+    portrait.prepend(image);
+    const label=document.createElement('strong'),hint=document.createElement('span');
+    label.textContent=name;hint.textContent=rosterActions[i];
+    if(!available){
+      const price=document.createElement('small'),coin=document.createElement('b');
+      price.className='roster-price';coin.className='gold-icon';
+      price.append(coin,String(roleCost));portrait.append(price);
+    }
+    button.append(portrait,label,hint);
+    button.setAttribute('aria-label',name+' · '+(available ? hint.textContent : '未解鎖，前往天賦，'+roleCost+' 金'));
+    button.setAttribute('aria-description',detail);
     button.onclick=async()=>{
       if(!roleAvailable(i)){
         academyReturnRole=i;
@@ -243,7 +252,7 @@ function clonesPerCast(s) {
 }
 
 function cloneDuration(s) {
-  return 3*(5+s.tier);
+  return 3*(5+s.tier)+(game.talents.includes('afterimage')?2:0);
 }
 
 function addClones(count) {
@@ -387,7 +396,7 @@ function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊
 }
 
 const autoRange = 280;
-const towerRange = 442;
+function towerRange(){return game.talents.includes('far-sight') ? 442*1.12 : 442;}
 const towerJumpRange = 156;
 const towerShotInterval = 2/1.3;
 const towerJumpTime = .10;
@@ -1003,7 +1012,7 @@ function deployReserve(point) {
 }
 function blastRadius(trap) {
   const prepared = game.time-trap.placed >= 1.5;
-  return (trap.size + trap.blastBonus + 10*game.siege.tier) * (prepared ? 1.8 : 1.15);
+  return (trap.size + trap.blastBonus + 10*game.siege.tier) * (prepared ? 1.8 : 1.15) * (game.talents.includes('blast-ring') ? 1.12 : 1);
 }
 
 function trapTriggered(trap) {
@@ -1168,7 +1177,7 @@ function reserveCast(cast,type,cards,field) {
       tower.element=cast.element;
       tower.spellType=type;
       tower.spellMask=tower.enchantment || cast.elementMask;
-      if (aimedTower || s.focusEnemy && distance(tower,s.focusEnemy)<=towerRange) {
+      if (aimedTower || s.focusEnemy && distance(tower,s.focusEnemy)<=towerRange()) {
         tower.commandUntil=game.time+3;
         tower.castPower=charge*.65;
         tower.next=game.time;
@@ -1313,7 +1322,7 @@ function tickReserve(dt) {
   const s=game.siege;
   if(s.role===3 && s.chains.length) advanceTowerChains(s);
   if(s.role===1) settlePuppets();
-  const attackRange = s.role === 1 ? Infinity : towerRange;
+  const attackRange = s.role === 1 ? Infinity : towerRange();
   for(const u of [...s.units]) {
     if(s.role===2) {
       if (u.flight && game.time >= u.placed) {
@@ -1346,7 +1355,8 @@ function tickReserve(dt) {
     const origin = s.role === 3 ? aimTurret(u,e) : u;
     const mask=s.role===1 ? u.aspect | (u.nextFusion || 0) : u.enchantment;
     const weights=s.role===1 ? u.nextWeights : u.enchantWeights;
-    const shot=bolt(origin,e,power,u.element,u.element,kitNames[s.role],mask,weights);
+    const basicPower=power*(s.role===1 && game.talents.includes('silk-core') ? 1.1 : 1);
+    const shot=bolt(origin,e,basicPower,u.element,u.element,kitNames[s.role],mask,weights);
     if (s.role===1) {
       const impact=queueBattleSpell(origin,e,u.chargedPattern || 'single',u.element,mask,true,u.chargedPattern ? 38 : 24);
       impact.target=e;
@@ -1356,7 +1366,7 @@ function tickReserve(dt) {
       u.chargedPattern=null;
     }
     if (u.enchantment) applyFusion(u.enchantment,e,s.focusPoint || e,undefined,weights);
-    if(s.role===1) weaponImpact(s.weapon,origin,e,power*(s.weapon?.pierce ? .65 : .5),u.element,attackRange,kitNames[s.role],mask,weights);
+    if(s.role===1) weaponImpact(s.weapon,origin,e,basicPower*(s.weapon?.pierce ? .65 : .5),u.element,attackRange,kitNames[s.role],mask,weights);
     if(s.role===3) {
       shot.flight=towerJumpTime;
       s.chains.push({last:e,struck:new Set([e]),power,element:u.element,mask:u.enchantment,weights,

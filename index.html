@@ -4,23 +4,23 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#160f20">
-  <title>鋤DEE魔法守城 · 0.3z</title>
+  <title>鋤DEE魔法守城 · 0.4a</title>
   <link rel="stylesheet" href="game.css?v=0.3y">
-  <link rel="stylesheet" href="menu.css?v=0.3y">
+  <link rel="stylesheet" href="menu.css?v=0.4a">
   <script defer src="audio.js?v=0.3c"></script>
   <script defer src="card-effects.js?v=0.3c"></script>
-  <script defer src="siege.js?v=0.3y"></script>
+  <script defer src="siege.js?v=0.4a"></script>
   <script defer src="battlefield-fx.js?v=0.3x"></script>
   <script defer src="model-art.js?v=0.3n"></script>
-  <script defer src="academy.js?v=0.3y"></script>
+  <script defer src="academy.js?v=0.4a"></script>
   <script defer src="devices.js?v=0.3t"></script>
   <script defer src="combo-hud.js?v=0.3i"></script>
   <script defer src="skill-ui.js?v=0.3x"></script>
   <script defer src="battle-view.js?v=0.3p"></script>
-  <script defer src="game.js?v=0.3z"></script>
+  <script defer src="game.js?v=0.4a"></script>
   <script defer src="hud-guide.js?v=0.3q"></script>
-  <script defer src="grimoire.js?v=0.3s"></script>
-  <script defer src="shop.js?v=0.3t"></script>
+  <script defer src="grimoire.js?v=0.4a"></script>
+  <script defer src="shop.js?v=0.4a"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -29,8 +29,8 @@
   <div id="focus-veil" aria-hidden="true"></div>
   <div id="hud" hidden>
     <div class="top-controls">
-      <button id="pause" aria-label="暫停" title="暫停 [Esc]">Ⅱ</button>
-      <button id="sound" aria-label="靜音切換" aria-pressed="false" title="靜音 [M]">♪</button>
+      <button id="pause" data-ui="pause" aria-label="暫停" title="暫停 [Esc]">Ⅱ</button>
+      <button id="sound" data-ui="sound" aria-label="靜音切換" aria-pressed="false" title="靜音 [M]">♪</button>
     </div>
     <div id="wave" aria-live="off"></div>
     <aside id="combo" aria-label="連擊與傷害倍率" aria-live="off">
@@ -55,7 +55,7 @@
         <span class="skill-timer" aria-hidden="true"></span><span class="skill-mark" aria-hidden="true"></span>
         <kbd class="skill-key" aria-hidden="true">E</kbd>
       </button>
-      <button id="third-skill" data-guide type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
+      <button id="third-skill" data-ui="unlock" data-guide type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
     </div>
     <div id="joystick-zone" aria-label="觸控移動區"><div id="joystick" aria-hidden="true"><i></i></div></div>
     <div id="loot"><button class="coin" id="shop-open" type="button" aria-label="金幣與商店" title="城門商店 · 手柄 View／−"><span class="gold-icon" aria-hidden="true"></span> <b id="gold">0</b></button><button type="button" class="equipment" id="weapon-slot" title="武器欄">⚔</button><button type="button" class="equipment" id="armor-slot" title="防具欄">⬡</button><button type="button" class="equipment" id="charm-slot" title="飾品欄">◇</button><small id="loot-toast" role="status"></small></div>
@@ -79,49 +79,51 @@
     </aside>
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
-    <video id="title-film" muted playsinline loop preload="metadata" poster="assets/title-invasion.webp" aria-hidden="true"><source src="assets/invasion-loop.mp4" type="video/mp4"></video>
+    <video id="title-film" muted playsinline loop preload="metadata" poster="assets/title-invasion.webp" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.4a" type="video/mp4"></video>
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.3z</div>
+      <div class="eyebrow" id="version">原型 · 0.4a</div>
+      <button type="button" id="roster-home" hidden aria-label="返回主目錄" title="返回主目錄 · Esc"><img src="assets/return-gate.webp" alt=""></button>
       <h1 id="heading"><img class="title-lettering" src="assets/title-lettering.webp" alt="鋤DEE魔法守城"></h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
       <section id="owned-augments" hidden aria-label="本局已選增幅"></section>
       <section id="run-report" hidden aria-label="守城戰報" tabindex="0">
-        <p id="result-stats"></p><p id="result-vault" role="status"></p><button id="vault-retry" type="button" hidden>重試入帳</button>
+        <p id="result-stats"></p><p id="result-vault" role="status"></p><button id="vault-retry" data-ui="restart" type="button" hidden>重試入帳</button>
         <div class="report-columns"><div><h2>傷害來源</h2><div id="result-damage"></div></div>
         <div><h2>結算裝備</h2><p id="result-gear"></p><h2>本局增幅</h2><p id="result-augments"></p></div></div>
       </section>
       <div id="shop-shelf" hidden></div>
-      <div id="actions"><button class="primary" id="start">開始守城</button><button id="restart" hidden>重新開始</button><button type="button" id="academy-open">天賦與技能</button><button type="button" id="grimoire-open">牌型法術圖鑑</button><button type="button" id="bestiary-open">敵人圖鑑</button><button type="button" id="settings-open">設定</button></div>
+      <div id="actions"><button class="primary" id="start" data-ui="battle">開始守城</button><button id="restart" data-ui="restart" hidden>重新開始</button><button type="button" id="academy-open" data-ui="talent">天賦與技能</button><button type="button" id="grimoire-open" data-ui="book">牌型法術圖鑑</button><button type="button" id="bestiary-open" data-ui="beast">敵人圖鑑</button><button type="button" id="settings-open" data-ui="settings">設定</button></div>
       <span id="author-edition" hidden>作者試玩</span><small id="footnote">20 波守城 · 支援鍵鼠、觸控同手柄</small>
     </div>
   </section>
   <div id="ghosts" aria-hidden="true"></div>
   <dialog id="academy" aria-labelledby="academy-title">
-    <header><h2 id="academy-title">天賦與技能</h2><strong id="vault-balance">金庫 <span class="gold-icon" aria-hidden="true"></span> <span id="vault-gold">0</span></strong><form method="dialog"><button aria-label="關閉天賦與技能">✕</button></form></header>
+    <header><h2 id="academy-title">天賦與技能</h2><strong id="vault-balance">金庫 <span class="gold-icon" aria-hidden="true"></span> <span id="vault-gold">0</span></strong><form method="dialog"><button data-ui="close" aria-label="關閉天賦與技能">✕</button></form></header>
+    <nav id="academy-sections" aria-label="學院分類"><button type="button" data-section="shared" data-ui="talent" aria-pressed="true">共通天賦</button><button type="button" data-section="special" data-ui="roles" aria-pressed="false">角色專屬</button><button type="button" data-section="skills" data-ui="book" aria-pressed="false">固定技能</button><button type="button" data-section="roles" data-ui="unlock" aria-pressed="false">角色解鎖</button></nav>
     <p id="equipped-study"></p>
     <div id="study-list" aria-label="天賦、固定技能及角色"></div>
     <small id="academy-status" role="status"></small>
     <footer>結算帶走 <span id="carry-percent"></span> 餘額，中途退出為零。</footer>
   </dialog>
   <dialog id="academy-detail" aria-labelledby="detail-name" aria-describedby="detail-copy">
-    <header><small id="detail-kind"></small><form method="dialog"><button aria-label="返回天賦清單">✕</button></form></header>
+    <header><small id="detail-kind"></small><form method="dialog"><button data-ui="close" aria-label="返回天賦清單">✕</button></form></header>
     <div class="detail-body"><div id="detail-art"></div><div><h2 id="detail-name"></h2><p id="detail-copy"></p></div></div>
     <p id="detail-tactic"></p>
-    <footer><span id="detail-price"></span><button id="detail-action" type="button"></button></footer>
+    <footer><span id="detail-price"></span><button id="detail-action" data-ui="unlock" type="button"></button></footer>
     <small id="detail-status" role="status"></small>
   </dialog>
   <dialog id="grimoire" aria-labelledby="grimoire-title">
-    <header><h2 id="grimoire-title">牌型法術圖鑑</h2><form method="dialog"><button aria-label="關閉牌型法術圖鑑">✕</button></form></header>
-    <nav aria-label="圖鑑章節"><button data-chapter="hands" aria-pressed="true">八種牌型</button><button data-chapter="weather" aria-pressed="false">全場法術</button><button data-chapter="fusion" aria-pressed="false">進階屬性配方</button><button data-chapter="roles" aria-pressed="false">角色施法</button></nav>
+    <header><h2 id="grimoire-title">牌型法術圖鑑</h2><form method="dialog"><button data-ui="close" aria-label="關閉牌型法術圖鑑">✕</button></form></header>
+    <nav aria-label="圖鑑章節"><button data-chapter="hands" data-ui="cards" aria-pressed="true">八種牌型</button><button data-chapter="weather" data-ui="weather" aria-pressed="false">全場法術</button><button data-chapter="fusion" data-ui="fusion" aria-pressed="false">進階屬性配方</button><button data-chapter="roles" data-ui="roles" aria-pressed="false">角色施法</button></nav>
     <section id="grimoire-content" tabindex="0" aria-label="圖鑑內容"></section>
   </dialog>
   <dialog id="bestiary" aria-labelledby="bestiary-title">
-    <header><h2 id="bestiary-title">敵人圖鑑</h2><form method="dialog"><button aria-label="關閉圖鑑">✕</button></form></header>
+    <header><h2 id="bestiary-title">敵人圖鑑</h2><form method="dialog"><button data-ui="close" aria-label="關閉圖鑑">✕</button></form></header>
     <div class="enemy-entry" aria-live="polite">
       <div class="enemy-plate"><i id="enemy-portrait" aria-hidden="true"></i></div>
       <article><small id="enemy-rank"></small><h3 id="enemy-name"></h3><div class="enemy-affinities"><span>本身屬性 <b id="enemy-element"></b></span><span>抗性 <b id="enemy-resist"></b></span><span>弱點 <b id="enemy-weakness"></b></span></div><p id="enemy-tactics"></p></article>
     </div>
-    <nav aria-label="翻閱圖鑑"><button id="prev-enemy">上一隻</button><span id="enemy-page"></span><button id="next-enemy">下一隻</button></nav>
+    <nav aria-label="翻閱圖鑑"><button id="prev-enemy" data-ui="back">上一隻</button><span id="enemy-page"></span><button id="next-enemy" data-ui="forward">下一隻</button></nav>
   </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog"><h2 id="settings-title">操作設定</h2>
@@ -151,8 +153,8 @@
         </div>
       </section>
 
-      <button type="button" id="test-entry">作者 Test Mode</button>
-      <button type="submit">完成</button>
+      <button type="button" id="test-entry" data-ui="unlock">作者 Test Mode</button>
+      <button data-ui="confirm" type="submit">完成</button>
     </form>
   </dialog>
   <dialog id="test-gate" aria-labelledby="test-title">
@@ -162,7 +164,7 @@
       <label for="test-pin">作者密碼</label>
       <input id="test-pin" type="password" inputmode="numeric" required autocomplete="off" autofocus>
       <p id="test-message" role="status"></p>
-      <footer><button type="button" id="test-back">返回</button><button type="submit">進入試玩</button></footer>
+      <footer><button type="button" id="test-back" data-ui="back">返回</button><button data-ui="confirm" type="submit">進入試玩</button></footer>
     </form>
   </dialog>
 </main>

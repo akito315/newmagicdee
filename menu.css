@@ -284,3 +284,115 @@
   .title-screen .title-lettering { width:min(100%,32vh); }
   #overlay.title-screen #actions { gap:2px; }
 }
+
+/* Registration points are the eye lines within the four original 324 × 730 portraits. */
+#overlay[data-mode="roster"] .panel { width:min(94%,68rem); padding:clamp(10px,2.4vh,26px); }
+#overlay[data-mode="roster"] :is(#version,#subheading,#footnote,#author-edition) { display:none; }
+#overlay[data-mode="roster"] #heading { font-size:clamp(22px,4.8vh,40px); margin:0 0 clamp(9px,2vh,18px); }
+#actions.roster { gap:clamp(5px,1.15vw,16px); margin:0; align-items:stretch; }
+#actions.roster .hero-card { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; padding:0 0 clamp(7px,1.6vh,16px); }
+#actions.roster .role-portrait { display:block; width:100%; height:auto; aspect-ratio:1/1.05; max-height:47vh;
+  margin:0; background:#191520; border-bottom:1px solid #91754d; transform:none; }
+#actions.roster .role-portrait img { position:absolute; top:32%; left:0; width:100%; height:auto; transform:translateY(var(--eye)); pointer-events:none; }
+#actions.roster .hero-0 { --eye:-26.5%; }
+#actions.roster .hero-1 { --eye:-22%; }
+#actions.roster .hero-2 { --eye:-25%; }
+#actions.roster .hero-3 { --eye:-25%; }
+#actions.roster .hero-card strong { margin:clamp(5px,1.25vh,13px) 8% 2px; font-size:clamp(17px,2.4vw,31px); line-height:1.2; }
+#actions.roster .hero-card > span { margin:0 8%; color:#dbcbb5; font-size:clamp(11px,1.45vw,17px); line-height:1.45; }
+#actions.roster .sealed img { filter:grayscale(.88) brightness(.78); }
+#actions.roster .roster-price { position:absolute; left:5px; top:5px; display:inline-flex; align-items:center; gap:4px; z-index:2;
+  margin:0; padding:2px 5px; border-radius:3px; background:#18131ce8; color:#f0d9a2; font:600 clamp(11px,1.3vw,16px)/1.3 Georgia,serif; }
+#actions.roster .roster-price .gold-icon { width:1.1em; height:1em; }
+
+#overlay[data-mode="roster"] .panel { --header-space:clamp(8px,1.8vh,20px); width:min(94vw,65rem); padding:var(--header-space); }
+#overlay[data-mode="roster"] #heading { display:grid; place-items:center; min-height:44px; padding-inline:70px; margin-bottom:var(--header-space); }
+#roster-home { position:absolute; top:var(--header-space); left:var(--header-space); width:58px; min-height:44px; display:grid; place-items:center; border:0; background:transparent; padding:0; }
+#roster-home img { width:100%; height:44px; object-fit:contain; filter:drop-shadow(0 2px 3px #090911); }
+#roster-home:is(:focus-visible,:hover) img { filter:drop-shadow(0 0 4px #ffd48d) brightness(1.13); }
+#roster-home:active img { transform:translateY(1px); }
+#stage button[data-ui] { --icon-size:clamp(22px,2.15vw,31px); }
+#stage :is(#overlay,dialog) button[data-ui] {
+  border:1px solid #ab8653; border-radius:4px; color:#fff0d7;
+  background:linear-gradient(140deg,#443346 0%,#251d2b 48%,#18151e 85%);
+  box-shadow:inset 0 0 0 1px #30212b,inset 0 0 0 2px #92764d4d,0 2px 5px #0d0a1380;
+  text-shadow:0 1px 2px #100a0d; padding-inline:.62em;
+}
+#stage button[data-ui]::before {
+  content:""; display:inline-block; vertical-align:middle; width:var(--icon-size); height:var(--icon-size); margin:0 .34em 0 0;
+  background:var(--icon-atlas,url('assets/menu-relics.webp')) var(--ix,0%) var(--iy,0%) / 400% 400% no-repeat;
+  -webkit-mask:none; mask:none; filter:drop-shadow(0 1px 2px #120d12); pointer-events:none;
+}
+#stage #overlay.title-screen button[data-ui]::before { margin:0; }
+#stage #overlay.title-screen #start { background:linear-gradient(115deg,#653623,#3f222a 65%,#815234); border-color:#e6bd75; }
+#stage :is(#overlay,dialog) button[data-ui]:is(:focus-visible,:hover):enabled { border-color:#ffe2a6; box-shadow:inset 0 0 0 1px #d1aa66,0 0 9px #e0bb7050; }
+#stage :is(#overlay,dialog) button[data-ui][aria-pressed="true"] { background:linear-gradient(145deg,#4c4940,#273b3e); border-color:#edc788; }
+#stage button[data-ui]:active:enabled { translate:0 1px; }
+#stage button[data-ui]:disabled { filter:saturate(.48); color:#bbad9d; }
+#stage :is(.top-controls,#skills,#loot) button[data-ui],#stage dialog form button[aria-label][data-ui="close"] { font-size:0; }
+#stage :is(.top-controls,#skills,#loot) button[data-ui]::before,#stage dialog form button[data-ui="close"]::before { margin:0; }
+#stage dialog form button[data-ui="close"] { min-width:44px; height:44px; padding:0; }
+#stage #pause,#stage #sound { width:clamp(44px,4cqw,62px);height:clamp(44px,4cqw,62px); }
+#stage #hud .equipment[data-ui]::before { opacity:.55; width:76%; height:76%; }
+#stage #third-skill::before { margin:0; }
+#stage #third-skill[data-ui] { --icon-atlas:url('assets/talent-relics.webp'); --ix:100%; --iy:66.66667%; }
+#stage #sound[aria-pressed="true"] { --ix:66.66667%; }
+#academy-sections { display:flex; gap:clamp(3px,.7vw,9px); margin:.3rem 0; flex:none; }
+#academy-sections button { flex:1; min-height:44px; white-space:nowrap; font-size:clamp(11px,1.4vw,16px); }
+#study-list:is([data-section="shared"],[data-section="special"]) { --branch-line:#9d835a; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0;
+  align-content:start; background:radial-gradient(ellipse at 50% 20%,#39454b66,transparent 55%),linear-gradient(140deg,#211d2a,#14171e);
+  border:1px solid #7e694650; border-radius:5px; padding:.3em 0 .5em; }
+.talent-root { grid-column:1/-1; display:grid; justify-items:center; }
+.talent-root i { width:clamp(32px,6.5vh,52px); aspect-ratio:1; border-radius:50%; background:#211825 url('assets/menu-relics.webp') 100% 66.66667%/400% 400%; outline:1px solid #d3ad6e; box-shadow:0 0 0 4px #352b30,0 0 0 5px #7e6545,0 0 13px #cfab5d44; }
+.talent-root::after { content:""; width:1px;height:9px;background:var(--branch-line); }
+.talent-branches { grid-column:1/-1; position:relative; display:flex; align-items:stretch; justify-content:space-around; }
+.talent-branches::before { content:""; position:absolute; top:0; left:25%; right:25%; border-top:1px solid var(--branch-line); }
+[data-section="special"] .talent-branches::before { left:12.5%;right:12.5%; }
+.talent-branches span { flex:1;display:flex; position:relative; align-items:center; justify-content:center; gap:.4em;padding:8px 0 12px;
+  font:600 clamp(11px,1.4vw,16px)/1.2 var(--menu-serif); color:#e5d1ae; }
+.talent-branches span::before { content:"";position:absolute; left:50%;top:0;height:100%;width:1px;background:var(--branch-line);z-index:0; }
+.talent-branches span { isolation:isolate; background:linear-gradient(transparent 18%,#26232a 18% 70%,transparent 70%); }
+.talent-branches span::before { z-index:-1; background:linear-gradient(var(--branch-line) 0 18%, transparent 18% 70%, var(--branch-line) 70%); }
+.talent-branches .branch-emblem { display:block;width:clamp(18px,3.6vh,28px);aspect-ratio:1; border-radius:50%; }
+.guard-branch,.arcane-branch { background:url('assets/menu-relics.webp') 0% 0%/400% 400%; }
+.arcane-branch { background-position:66.66667% 0%; }
+[data-section="shared"] .talent-branches span::after { content:"";position:absolute;bottom:0;left:25%;width:50%;border-top:1px solid var(--branch-line); }
+#study-list:is([data-section="shared"],[data-section="special"]) .academy-tile {
+  position:relative; padding:9px 2px 2px; margin:0; border:0; border-radius:4px; background:transparent; box-shadow:none; }
+#study-list:is([data-section="shared"],[data-section="special"]) .academy-tile::before { content:""; position:absolute;top:0;left:50%;width:1px;height:10px;background:var(--branch-line); }
+#study-list:is([data-section="shared"],[data-section="special"]) .catalog-art {
+  width:clamp(39px,min(8.5vw,11vh),78px); border-radius:50%; padding:3px; background:radial-gradient(#403345,#201924);
+  box-shadow:inset 0 0 0 1px #dfc998,0 0 0 2px #5e503c,0 0 0 3px #a3875d; }
+#study-list .academy-tile[data-state="owned"] .catalog-art { outline:2px solid #89d6bc; }
+#study-list .academy-tile[data-state="ready"] .catalog-art { outline:2px solid #ffdd88; }
+#study-list .academy-tile:is(:focus-visible,:hover) .catalog-art { filter:brightness(1.17); }
+.talent-emblem { display:block;width:100%;height:100%;background:url('assets/talent-relics.webp') var(--x) 0 / 400% 400%; }
+@media (max-height:420px) { #academy-sections button { min-height:40px; } #study-list .academy-tile strong { line-height:1.15; } }
+[data-ui="battle"] { --ix:0.0%; --iy:0.0%; }
+[data-ui="unlock"] { --ix:33.33333%; --iy:0.0%; }
+[data-ui="book"] { --ix:66.66667%; --iy:0.0%; }
+[data-ui="beast"] { --ix:100.0%; --iy:0.0%; }
+[data-ui="settings"] { --ix:0.0%; --iy:33.33333%; }
+[data-ui="shop"] { --ix:33.33333%; --iy:33.33333%; }
+[data-ui="forge"] { --ix:66.66667%; --iy:33.33333%; }
+[data-ui="roles"] { --ix:100.0%; --iy:33.33333%; }
+[data-ui="cards"] { --ix:0.0%; --iy:66.66667%; }
+[data-ui="weather"] { --ix:33.33333%; --iy:66.66667%; }
+[data-ui="fusion"] { --ix:66.66667%; --iy:66.66667%; }
+[data-ui="talent"] { --ix:100.0%; --iy:66.66667%; }
+[data-ui="back"] { --ix:0.0%; --iy:100.0%; }
+[data-ui="confirm"] { --ix:33.33333%; --iy:100.0%; }
+[data-ui="close"] { --ix:66.66667%; --iy:100.0%; }
+[data-ui="restart"] { --ix:100.0%; --iy:100.0%; }
+[data-ui="pause"] { --ix:0.0%; --iy:33.33333%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="sound"] { --ix:33.33333%; --iy:33.33333%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="mute"] { --ix:66.66667%; --iy:33.33333%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="play"] { --ix:100.0%; --iy:33.33333%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="weapon"] { --ix:0.0%; --iy:66.66667%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="armor"] { --ix:33.33333%; --iy:66.66667%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="charm"] { --ix:66.66667%; --iy:66.66667%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="lock"] { --ix:100.0%; --iy:66.66667%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="sell"] { --ix:0.0%; --iy:100.0%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="buy"] { --ix:33.33333%; --iy:100.0%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="forward"] { --ix:66.66667%; --iy:100.0%; --icon-atlas:url("assets/talent-relics.webp"); }
+[data-ui="exit"] { --ix:100.0%; --iy:100.0%; --icon-atlas:url("assets/talent-relics.webp"); }

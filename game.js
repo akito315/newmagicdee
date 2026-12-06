@@ -348,6 +348,7 @@ bindActionTap(cancelHandButton,clearSelection);
 
 function navigateMenu(dx, dy) {
   const buttons = [...document.querySelectorAll('#actions button:not([hidden]):not(:disabled)')];
+  if(mode==='roster')buttons.push(byId('roster-home'));
   const active = document.activeElement;
   if (!buttons.includes(active)) return buttons[0]?.focus();
   const origin = active.getBoundingClientRect();
@@ -429,6 +430,7 @@ function pollGamepad(dt) {
     else if (pressed(1)) document.activeElement.click();
     return;
   }
+  if(mode==='roster' && pressed(0))return returnToTitle();
   if (mode === 'shop' && (pressed(0) || pressed(8) || menuButton)) return shopBack();
   if (mode==='leave' && (pressed(0) || menuButton)) return showPauseMenu();
   if (pressed(8) && (mode === 'playing' || mode === 'paused')) return openShop();
@@ -443,7 +445,7 @@ function pollGamepad(dt) {
     if (pressed(1)) {
       const actions = byId('actions');
       const focus = document.activeElement;
-      const button = actions.contains(focus) ? focus : actions.querySelector('button');
+      const button = (actions.contains(focus) || (mode==='roster' && focus===byId('roster-home'))) ? focus : actions.querySelector('button');
       button?.click();
     }
     return;
@@ -645,6 +647,7 @@ function refreshHud() {
     const item = s[slot], el = byId(slot+'-slot');
     el.textContent = item ? '' : {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
     setGearArt(el,item);
+    if(item)delete el.dataset.ui;else el.dataset.ui=slot;
     el.title = item ? label+' · '+item.rarity+' '+gearName(item)+' · '+item.effect : label+'欄 · 空';
     el.style.color = item ? gearColors[item.rarity] : '';
     el.setAttribute('aria-label',el.title);
@@ -1238,7 +1241,8 @@ function spawnEnemy() {
   const siegeTier = Math.floor((game.wave+1)/3);
   const baseHp = boss ? 630 + game.wave * 25 : captain ? 215 + game.wave * 16 : rare ? normalHp * 2.5 : normalHp;
   const reinforcement = training ? 0 : game.spawned / (wave.count-1);
-  const hp = Math.round(baseHp * (1 + siegeTier*.20) * (1 + reinforcement*.12));
+  const veteranBonus=Math.max(0,siegeTier-1)*.025;
+  const hp = Math.round(baseHp * (1 + siegeTier*.20) * (1 + reinforcement*.12) * (1 + veteranBonus));
   const x = training && game.spawned < 3 ? W / 2 + [0, -110, 120][game.spawned] : random(LEFT + 40, RIGHT - 40);
   const skin = boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0;
   // From wave four, three consecutive arrivals share a flank. The lead raider can breach.
@@ -1721,6 +1725,7 @@ function rollRarity(source) {
 
 function setMode(next) {
   mode = next;
+  byId('roster-home').hidden=next!=='roster';
   syncTitleFilm();
   syncPlayClock();
   stage.classList.remove('card-focus');
@@ -1886,14 +1891,14 @@ function showPauseMenu() {
     '元素疲勞　' + elements.map((element, index) => element.name + ' ' + game.fatigue[index]).join('　'));
   showActions('繼續守城', true);
   const shop = document.createElement('button');
-  shop.textContent = '城門商店'; shop.onclick=openShop;
+  shop.dataset.ui='shop';shop.textContent = '城門商店'; shop.onclick=openShop;
   const leave=document.createElement('button');
-  leave.textContent='返回主目錄';
+  leave.dataset.ui='back';leave.textContent='返回主目錄';
   leave.onclick=()=>{
     setMode('leave');
     showPanel('返回主目錄？','中途退出會放棄本局所有獎勵，金幣亦不會入庫。','');
     const cancel=document.createElement('button'), confirm=document.createElement('button');
-    cancel.className='primary';cancel.textContent='留在暫停選單';cancel.onclick=showPauseMenu;
+    cancel.dataset.ui='back';confirm.dataset.ui='close';cancel.className='primary';cancel.textContent='留在暫停選單';cancel.onclick=showPauseMenu;
     confirm.textContent='放棄本局並退出';
     confirm.onclick=()=>{ game=null;ghosts.replaceChildren();returnToTitle(); };
     byId('actions').replaceChildren(cancel,confirm);cancel.focus();
@@ -1909,6 +1914,7 @@ byId('academy').addEventListener('close',()=>{
   if(mode==='roster') renderRoster(academyReturnRole);
 });
 bindActionTap(byId('extra-skill'), useExtraSkill);
+byId('roster-home').onclick=returnToTitle;
 function returnToTitle() {
   setMode('title');byId('hud').hidden=true;
   showPanel('',titleSubtitle,titleFootnote);byId('heading').innerHTML=titleMarkup;
@@ -1960,7 +1966,7 @@ function finish(won) {
   if(!totals.length) output.textContent='本局未造成傷害';
   byId('run-report').scrollTop=0;
   showActions('再玩一局');
-  const home=document.createElement('button');home.textContent='返回主畫面';home.onclick=returnToTitle;byId('actions').append(home);
+  const home=document.createElement('button');home.dataset.ui='back';home.textContent='返回主畫面';home.onclick=returnToTitle;byId('actions').append(home);
 }
 
 function toggleSound() {
@@ -1983,7 +1989,8 @@ window.addEventListener('keydown', event => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
-    if(mode==='leave') showPauseMenu();
+    if(mode==='roster')returnToTitle();
+    else if(mode==='leave') showPauseMenu();
     else if(mode === 'shop') shopBack();
     else if(thumbAim) clearThumbAim();
     else if(game?.siege.placing) game.siege.placing=false;
