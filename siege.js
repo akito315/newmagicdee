@@ -644,7 +644,13 @@ function deployReserve(point) {
     placed:game.time,size:46,blastBonus:0,boost:1,hp:s.role===3 ? 16 : undefined,maxHp:s.role===3 ? 16 : undefined});
 }
 function blastRadius(trap) {
-  return trap.size + trap.blastBonus + 8*game.siege.tier;
+  const prepared = game.time-trap.placed >= 1.5;
+  return (trap.size + trap.blastBonus + 8*game.siege.tier) * (prepared ? 1.3 : 1);
+}
+
+function trapTriggered(trap) {
+  const radius = game.time-trap.placed >= 1.5 ? Math.max(trap.size, blastRadius(trap)*.8) : trap.size;
+  return nearest(trap,game.enemies,radius);
 }
 
 function drawTrap(trap) {
@@ -680,7 +686,8 @@ function triggerTrap(unit) {
       affinity += affinityFor(i,e.element);
       count++;
     }
-    strike(e,(1+affinity/(count||1))*(22+5*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier(),elements[unit.element].light);
+    const power=(22+5*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier();
+    strike(e,(1+affinity/(count||1))*power*(charged ? 1.5 : 1),elements[unit.element].light);
     if(e.hp<=0) continue;
     const mask=unit.spellMask || 0;
     if(mask & 1) {
@@ -725,8 +732,8 @@ function reserveCast(cast,type,cards,field) {
       addSparks(u.x,u.y,elements[u.element].light,8,'star');
     }
     const names=elements.filter((_,i)=>targets[0].spellMask & (1<<i)).map(el=>el.name).join('・');
-    showNotice(targets.length===1 ? names+'地雷 · 爆炸半徑 '+blastRadius(targets[0]) : '元素注入 · '+targets.length+' 枚地雷');
-    for(const u of targets) if(nearest(u,game.enemies,u.size)) triggerTrap(u);
+    showNotice(targets.length===1 ? names+'地雷 · 爆炸半徑 '+Math.round(blastRadius(targets[0])) : '元素注入 · '+targets.length+' 枚地雷');
+    for(const u of targets) if(trapTriggered(u)) triggerTrap(u);
   } else {
     s.focusEnemy = nearest(cast.point, game.enemies, 80);
     s.focusUntil = game.time + 3;
@@ -738,7 +745,7 @@ function tickReserve(dt) {
   const attackRange = s.role === 1 ? Infinity : 310;
   for(const u of [...s.units]) {
     if(s.role===2) {
-      if(nearest(u,game.enemies,u.size)) triggerTrap(u);
+      if(trapTriggered(u)) triggerTrap(u);
       continue;
     }
     if(s.role===1) {
@@ -761,7 +768,9 @@ function tickReserve(dt) {
     const e = focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange);
     if(!e) continue;
     const chargedShot = s.role === 3 ? u.castPower || 0 : 0;
-    const power=(13+4*s.tier+chargedShot)*u.boost*game.power*multiplier();
+    const basePower = s.role === 1 ? 8+2*s.tier : 13+4*s.tier+chargedShot;
+    const hitMultiplier = s.role === 1 ? 1 + (multiplier()-1)*.5 : multiplier();
+    const power=basePower*u.boost*game.power*hitMultiplier;
     if(chargedShot) {
       queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
       u.castPower=0;

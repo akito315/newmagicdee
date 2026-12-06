@@ -979,8 +979,14 @@ function spawnEnemy() {
   const hp = Math.round(baseHp * (1 + siegeTier*.20) * (1 + reinforcement*.12));
   const x = training && game.spawned < 3 ? W / 2 + [0, -110, 120][game.spawned] : random(LEFT + 40, RIGHT - 40);
   const skin = boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0;
+  // From wave four, three consecutive arrivals share a flank. The lead raider can breach.
+  const flankSlot = game.spawned % 12 - 3;
+  const flank = game.wave >= 3 && flankSlot >= 0 && flankSlot < 3 && !boss && !captain;
+  const leftFlank = (Math.floor(game.spawned / 12) + game.wave) % 2 === 0;
+  const entryX = flank ? (leftFlank ? LEFT + 170 : RIGHT - 170) + (x-W/2)*.12 : x;
   game.enemies.push({
-    x: boss || captain ? W / 2 : x, y: 26,
+    x: boss || captain ? W / 2 : entryX, y: 26,
+    breacher: flank && flankSlot === 0,
     speed: (boss ? 34 : random(...wave.speed)) * (1+siegeTier*.025), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
     skin, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.65, 1.7),
@@ -1112,6 +1118,14 @@ function faceDirection(player, dx, dy) {
   if (dx || dy) player.facing = (Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) + 8) % 8;
 }
 
+const breachWindup = 1.8;
+function interruptBreach(enemy) {
+  enemy.breachStart=null;
+  enemy.breachSpent=true;
+  enemy.siegeTime=game.time+2.7;
+  addSparks(enemy.x,enemy.y,'#88e8ff',12,'shard');
+}
+
 function update(dt) {
   const { player } = game;
   game.time += dt;
@@ -1169,10 +1183,26 @@ function update(dt) {
       enemy.nextMelee=game.time+1.8;
       addSparks(decoy.x,decoy.y,'#b3e8fd',6);
     }
-    if((fort || enemy.y>=barrier) && !blind && !decoy) {
+    const atDefense = fort || enemy.y>=barrier;
+    if (enemy.breachStart != null && (!atDefense || blind || decoy || enemy.rootUntil>game.time ||
+        enemy.breachHp-enemy.hp>=enemy.maxHp*.15)) interruptBreach(enemy);
+    if(atDefense && !blind && !decoy) {
+      let breachBonus=0;
+      if (enemy.breacher && !enemy.breachSpent) {
+        if (enemy.rootUntil>game.time) continue;
+        if (enemy.breachStart == null) {
+          enemy.breachStart=game.time;
+          enemy.breachHp=enemy.hp;
+        }
+        if (game.time-enemy.breachStart<breachWindup) continue;
+        enemy.breachSpent=true;
+        enemy.breachStart=null;
+        breachBonus=2+Math.floor(enemy.siegeTier/2);
+        enemy.siegeTime=game.time;
+      }
       if(enemy.siegeTime===null) enemy.siegeTime=game.time+1.6;
       if(game.time>=enemy.siegeTime) {
-        const damage=(enemy.boss?7:enemy.captain?4:game.wave===0?1:2)+Math.floor((enemy.siegeTier || 0)/2);
+        const damage=(enemy.boss?7:enemy.captain?4:game.wave===0?1:2)+Math.floor((enemy.siegeTier || 0)/2)+breachBonus;
         enemy.attackedAt=game.time;
         if(fort) damageFort(fort,damage);
         else game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
@@ -1231,6 +1261,7 @@ function update(dt) {
       player.hp = Math.min(100,player.hp+game.waveHeal+(game.wave < 4 ? 12 : 0));
       game.gate = Math.min(100,game.gate+game.gateRepair);
       game.wave++;
+      if (game.wave===3) showNotice('側翼破城兵 · 橙圈蓄力時集中攻擊或定身',4);
       if ((game.wave+1)%3===0) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
       game.nextSpawn = game.time + .4;
       game.intermission = null;
@@ -1618,6 +1649,21 @@ function drawEnemy(enemy, time) {
   const { x, y, radius, shooter, boss, rare, captain } = enemy;
   const color = elements[enemy.element].light;
   drawEnemyBody(enemy,time);
+  if (enemy.breacher && !enemy.breachSpent) {
+    const charging=enemy.breachStart!=null;
+    ctx.save();
+    ctx.strokeStyle=charging ? '#ffad55' : '#ffdf93';
+    ctx.lineWidth=2.5;
+    ctx.beginPath();
+    ctx.moveTo(x-6,y-radius*3-9);ctx.lineTo(x,y-radius*3-3);ctx.lineTo(x+6,y-radius*3-9);
+    ctx.stroke();
+    if (charging) {
+      ctx.beginPath();
+      ctx.arc(x,y,radius+5,-Math.PI/2,-Math.PI/2+TAU*clamp((time-enemy.breachStart)/breachWindup,0,1));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   if (enemy.aimAngle != null) {
     ctx.save();
     ctx.translate(x,y);
