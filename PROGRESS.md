@@ -1,5 +1,9 @@
 # 原型進度
 
+## 0.3r · 2026-12-06
+
+Chromium 從 [進階屬性配方](https://akito315.github.io/newmagicdee/?book=fusion) 讀回 22 手牌，逐手經主角實戰施放，確認全部命中、元素組合及 MP 標示符合戰鬥資料。568、844、1280 三種視窗闊度均可捲到最後配方，沒有橫向溢出。
+
 ## 0.3q · 2026-12-06
 
 [牌型法術圖鑑](https://akito315.github.io/newmagicdee/?book=1) · [八招同尺度範圍圖](design/0.3q-ranges.webp) · [17.6 秒實機示範](design/0.3q-hand-spells.mp4) · [新版天賦學院](design/0.3q-academy.webp)

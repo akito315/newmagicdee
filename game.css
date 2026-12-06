@@ -946,3 +946,12 @@ html.touch-device, #training:not(:empty) {
 .book-preview { flex:none; min-height:36px; padding:.3em .7em; font-size:clamp(12px,1.24vw,16px);color:#f7ddaf; }
 #grimoire-content video { display:block; width:min(100%,52rem); max-height:52dvh; background:#091016; margin:0 auto 9px; }
 @media(max-width:550px) { .book-intro { align-items:flex-start;flex-wrap:wrap; } }
+
+.book-grid .recipe-section { grid-column:1/-1; border-bottom:1px solid #817259; padding:.3em 0; color:#e7d3a7; }
+.recipe-hand { display:flex; align-items:center; flex-wrap:wrap; gap:5px 9px; border-top:1px solid #526066; padding-top:6px; margin-top:6px; }
+.recipe-hand strong { color:#d2dfdf; font-size:clamp(12px,1.1vw,15px); }
+.recipe-cards { display:flex; flex-wrap:wrap; gap:3px; }
+.recipe-card { background:#e5d4ae url("assets/grimoire-deck.webp") no-repeat; background-size:1300% 400%;
+  box-sizing:border-box; display:inline-flex; align-items:flex-start; justify-content:center; width:clamp(27px,2.7vw,39px);
+  height:clamp(36px,3.6vw,52px); padding-top:1px; border:1px solid #bca574; border-radius:3px;
+  color:var(--card-ink); text-shadow:0 0 2px #fff1cc,0 0 3px #fff1cc; font:bold clamp(12px,1.2vw,15px)/1.4 Georgia,serif; }

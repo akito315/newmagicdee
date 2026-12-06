@@ -78,6 +78,29 @@ function bookEntry(name,recipe,detail,color){
   article.append(bookNode('small',recipe),bookNode('h3',name),bookNode('p',detail));
   return article;
 }
+function fusionPlate(mask, material, suits){
+  const recipe=suits.map(i=>elements[i].name).join('＋');
+  const article=bookEntry(material.name,recipe,reactionText(material),material.ink);
+  const minimal=suits.map(element=>({rank:7,element}));
+  // Four earth and one wind make a local sand reaction, bypassing the weather recipe.
+  const sequence=mask===12 ? [2,2,2,2,3] : suits;
+  const straight=[3,4,5,6,7].map((rank,i)=>({rank,element:sequence[i%sequence.length]}));
+  for(const cards of [minimal,straight]){
+    const type=handType(cards),spell=spells[type];
+    const line=bookNode('div','','recipe-hand');
+    line.append(bookNode('strong',(handNames[type] || spell.name)+' · '+spell.cost+' MP'));
+    const faces=bookNode('span','','recipe-cards');
+    for(const {rank,element} of cards){
+      const face=bookNode('span',elements[element].name+rank,'recipe-card');
+      face.style.setProperty('--card-ink',elements[element].ink);
+      face.style.backgroundPosition=((rank-3)*100/12)+'% '+(element*100/3)+'%';
+      faces.append(face);
+    }
+    line.append(faces);
+    article.append(line);
+  }
+  return article;
+}
 function showChapter(chapter){
   bookNav.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.chapter===chapter)));
   const grid=bookNode('div','','book-grid '+chapter);
@@ -92,10 +115,16 @@ function showChapter(chapter){
       grid.append(bookEntry(f[0],recipe+'　·　'+f[2]+' 秒',detail,({fire:'#ed9970',frost:'#a1dff4',quake:'#d9b78d',gale:'#96d4b5',tide:'#90c7ed',sand:'#e9c488'})[id]));
     }
   } else if(chapter==='fusion'){
-    note='混合元素命中後追加反應。土風組成的普通沙塵只影響命中目標，指定土風蛇才會引發全場沙塵暴。';
-    for(const [mask,m] of Object.entries(spellMaterials).filter(([k])=>(k & (k-1))!==0)){
-      const recipe=elements.filter((_,i)=>mask & (1<<i)).map(e=>e.name).join('＋');
-      grid.append(bookEntry(m.name,recipe,reactionText(m),m.ink));
+    note='同一手合法牌集齊指定元素，就會引發對應融合。每款列出兩手實例。點數可以換，出牌形狀與 MP 跟牌型。土風蛇若為三土兩風或兩土三風，會改放全場沙塵暴。';
+    const entries=Object.entries(spellMaterials).map(([key,material])=>{
+      const mask=Number(key);
+      return {mask,material,suits:elements.map((_,i)=>i).filter(i=>mask & (1<<i))};
+    });
+    for(const count of [2,3,4]){
+      grid.append(bookNode('h3',count+' 元素配方','recipe-section'));
+      for(const {mask,material,suits} of entries){
+        if(suits.length===count)grid.append(fusionPlate(mask,material,suits));
+      }
     }
   } else {
     note='四人共用同一副牌，各自用不同方式將牌型送到戰場。';
@@ -119,11 +148,11 @@ function showChapter(chapter){
   bookContents.replaceChildren(intro,grid);
   bookContents.scrollTop=0;
 }
-function openGrimoire(){
-  if(!grimoireDialog.open){showChapter('hands');grimoireDialog.showModal();bookNav[0].focus();}
+function openGrimoire(chapter='hands'){
+  if(!grimoireDialog.open){showChapter(chapter);grimoireDialog.showModal();bookNav.find(b=>b.dataset.chapter===chapter).focus();}
 }
 bookNav.forEach(b=>b.onclick=()=>showChapter(b.dataset.chapter));
-grimoireButton.onclick=openGrimoire;
+grimoireButton.onclick=()=>openGrimoire();
 grimoireDialog.addEventListener('close',()=>{if(!grimoireDialog.open)bookContents.replaceChildren();});
 function handleGrimoirePad(menu,pressed,right,dt){
   if(!grimoireDialog.open)return false;
@@ -136,4 +165,6 @@ function handleGrimoirePad(menu,pressed,right,dt){
   } else bookContents.scrollTop+=right.y*320*dt+(pressed(13)?100:pressed(12)?-100:0);
   return true;
 }
-if(new URLSearchParams(location.search).get('book')==='1')openGrimoire();
+const requestedBook=new URLSearchParams(location.search).get('book');
+if(requestedBook==='1')openGrimoire();
+else if(requestedBook==='fusion')openGrimoire('fusion');
