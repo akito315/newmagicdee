@@ -186,15 +186,43 @@ function stick(x = 0, y = 0, deadzone = .19) {
 
 const quickPickSetting = byId('quick-pick');
 const findHandButton = byId('find-hand');
+const focusSetting = byId('focus-mode');
+focusSetting.onchange = () => {
+  try { localStorage.setItem('newmagicdee.cardFocus', focusSetting.checked ? 'on' : 'off'); } catch {}
+};
+const assistSetting = byId('assist-mode');
+const assistButton = byId('assist-cast');
 const settingsDialog = byId('settings');
 const settingsButton = byId('settings-open');
 settingsButton.onclick = () => settingsDialog.showModal();
 try {
+  focusSetting.checked = localStorage.getItem('newmagicdee.cardFocus') !== 'off';
+  assistSetting.checked = localStorage.getItem('newmagicdee.assistMode') === 'on';
   quickPickSetting.checked = localStorage.getItem('newmagicdee.autoPickOnDeal') === 'on';
 } catch {}
 quickPickSetting.addEventListener('change', () => {
   try { localStorage.setItem('newmagicdee.autoPickOnDeal', quickPickSetting.checked ? 'on' : 'off'); } catch {}
 });
+assistButton.hidden = !assistSetting.checked;
+assistSetting.onchange = () => {
+  assistButton.hidden = !assistSetting.checked;
+  try { localStorage.setItem('newmagicdee.assistMode', assistSetting.checked ? 'on' : 'off'); } catch {}
+};
+let assistPointer = null;
+assistButton.onpointerdown = event => {
+  if (event.button !== 0 || assistPointer !== null) return;
+  assistPointer = event.pointerId;
+  assistButton.setPointerCapture(event.pointerId);
+};
+assistButton.onpointerup = event => {
+  if (event.pointerId !== assistPointer) return;
+  assistPointer = null;
+  if (overElement(event, assistButton)) castAssistedHand();
+};
+assistButton.onlostpointercapture = assistButton.onpointercancel = event => {
+  if (event.pointerId === assistPointer) assistPointer = null;
+};
+assistButton.onclick = event => { if (event.detail === 0) castAssistedHand(); };
 findHandButton.onclick = findHand;
 
 function navigateMenu(dx, dy) {
@@ -247,14 +275,21 @@ function pollGamepad(dt) {
   const menuButton = pressed(9) || pressed(6);
   if (settingsDialog.open) {
     if (menuButton || pressed(0)) settingsDialog.close();
-    else if (pressed(12) || pressed(13)) (document.activeElement === quickPickSetting ? settingsDialog.querySelector('button') : quickPickSetting).focus();
+    else if (pressed(12) || pressed(13)) {
+      const controls = [...settingsDialog.querySelectorAll('input,button')].filter(control => control.offsetWidth);
+      const index = controls.indexOf(document.activeElement);
+      controls[(index + (pressed(13) ? 1 : -1) + controls.length) % controls.length].focus();
+    }
     else if (pressed(1)) document.activeElement.click();
     return;
   }
+  if (mode === 'shop' && (pressed(0) || pressed(8) || menuButton)) return shopBack();
+  if (pressed(8) && (mode === 'playing' || mode === 'paused')) return openShop();
   if (menuButton && (mode === 'playing' || mode === 'paused')) return pause();
   if (mode !== 'playing') {
     const dx = Number(Boolean(pressed(15))) - Number(Boolean(pressed(14)));
     const dy = Number(Boolean(pressed(13))) - Number(Boolean(pressed(12)));
+    if (mode === 'paused' && right.y) byId('owned-augments').scrollTop += right.y * 320 * dt;
     if (dx || dy) navigateMenu(dx, dy);
     if (pressed(0) && mode === 'paused') return pause();
     if (pressed(1)) {
@@ -282,7 +317,7 @@ function pollGamepad(dt) {
     return;
   }
   if (pressed(11) && !padAim) findHand();
-  if (pressed(3) && !padAim) return autoCast();
+  if (pressed(3) && !padAim) return assistSetting.checked ? castAssistedHand() : autoCast();
   if (pressed(0)) {
     if (padAim) {
       padAim = null;
@@ -300,6 +335,7 @@ function pollGamepad(dt) {
     const spell = spells[handType(chosenCards())];
     if (!spell) return reject(selected.size ? '牌型未成立' : '按左搖桿選牌');
     if (spell.cost > game.player.mana) return reject('Mana 不足');
+    game.choosing = true;
     padAim = { x: game.player.x, y: game.player.y - spell.reach * .7 };
   }
   if (!padAim) return;
@@ -371,7 +407,7 @@ function startGame(role = 0) {
     manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0,
     enemies: [], bullets: [], particles: [], casts: [], drops: [],
     xp: 0, level: 1, xpNeeded: 120, levelsSinceHandGrowth: 0,
-    gold: 0, rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
+    gold: 0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
   const skillLabel = roster[role][0] + ' · ' + kitNames[role];
@@ -414,7 +450,7 @@ function refreshHud() {
     const item = s[slot], el = byId(slot+'-slot');
     el.textContent = item ? '' : {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
     setGearArt(el,item);
-    el.title = item ? label+' · '+item.rarity+' '+item.name+' · '+item.effect : label+'欄 · 空';
+    el.title = item ? label+' · '+item.rarity+' '+gearName(item)+' · '+item.effect : label+'欄 · 空';
     el.style.color = item ? gearColors[item.rarity] : '';
     el.setAttribute('aria-label',el.title);
   }
@@ -431,7 +467,7 @@ function refreshHud() {
   stat('training', training ? tip : '');
   stat('hit', Math.floor(game.hit + 1e-9));
   stat('mult', '×' + multiplier().toFixed(2));
-  stat('hp', player.hp);
+  stat('hp', player.hp > 0 && player.hp < 1 ? '<1' : Math.floor(player.hp + 1e-9));
   stat('mp', player.mana + '/' + player.maxMana);
   stat('level', 'Lv ' + game.level);
   stat('gate', '城門 ' + game.gate + '%');
@@ -498,6 +534,7 @@ function orderFinderGroups(groups) {
 function findHand() {
   if (mode !== 'playing' || pointer || thumbAim || padAim || game.siege.placing) return;
   pickAffordableGroup();
+  game.choosing = selected.size > 0;
   refreshSelection();
   soundscape.play('select');
 }
@@ -516,6 +553,7 @@ function pickAffordableGroup() {
 function renderHand(deal = false, delay = 0) {
   legalGroups = listLegalGroups(game.hand);
   finderGroups = orderFinderGroups(legalGroups);
+  if (deal) { game.focusLeft = 3; game.choosing = false; }
   if (deal && quickPickSetting.checked) pickAffordableGroup();
   const cards = game.hand.map((card, index) => {
     const node = cardNode(card, true);
@@ -613,6 +651,7 @@ handElement.addEventListener('pointerdown', event => {
     const target = nearest(game.player, game.enemies.filter(e => aiming(spell,e).legal));
     origin = target ? {x:target.x, y:target.y} : {x:game.player.x, y:game.player.y - spell.reach * .5};
   }
+  if (spell && !placing) game.choosing = true;
   thumbAim = {id:event.pointerId, x:event.clientX, y:event.clientY, start:event.timeStamp,
     origin, cardId, placing, point:null, maxTravel:0, cancel:false};
   handElement.setPointerCapture(event.pointerId);
@@ -646,6 +685,7 @@ function changeSelection(cardId) {
   if (selected.has(cardId)) selected.delete(cardId);
   else if (allowedCards.has(cardId)) selected.add(cardId);
   else return;
+  game.choosing = selected.size > 0;
   soundscape.play('select');
   refreshSelection();
 }
@@ -680,6 +720,7 @@ stage.addEventListener('pointermove', event => {
     preview.append(...chosenCards().map(card => cardNode(card)));
     ghosts.append(preview);
     pointer.preview = preview;
+    game.choosing = true;
     pointer.dragging = true;
     stage.classList.add('dragging');
   }
@@ -731,18 +772,51 @@ stage.addEventListener('contextmenu', event => {
   if (mode === 'playing') clearSelection();
 });
 
+function insideCastArea(point) {
+  return point.x >= LEFT && point.x <= RIGHT && point.y >= 24 && point.y <= WALL_BOTTOM;
+}
+
+function needsDeployment(type, cards) {
+  const s = game.siege;
+  return (s.role === 1 || s.role === 3) && !s.units.length && !fieldType(type, cards);
+}
+
+function castAssistedHand() {
+  if ((!touchDevice && !padActive) || !assistSetting.checked || mode !== 'playing' || orientationBlocked || pointer || thumbAim || padAim) return;
+  if (game.siege.placing) return reject('請先完成部署');
+  if (game.cooldown > 0) return reject('等候施法間距');
+  if (game.player.mana < spells.single.cost) return reject('Mana 不足');
+  const target = nearest(game.player, game.enemies.filter(insideCastArea));
+  if (!target) return reject('射程內未有敵人');
+  const point = {x:target.x, y:target.y};
+  const current = chosenCards();
+  const type = handType(current);
+  const inReach = type => spells[type].cost <= game.player.mana && aiming(spells[type], target).legal;
+  if (type && inReach(type) && !needsDeployment(type, current)) return castAt(point, current);
+
+  // The nearest living target is reachable whenever any target is in range.
+  const typesInReach = new Set(Object.keys(spells).filter(inReach));
+  let missingUnit = false;
+  for (const group of finderGroups) {
+    if (!typesInReach.has(group.type)) continue;
+    const cards = game.hand.filter((_, i) => group.mask & (1 << i));
+    if (!needsDeployment(group.type, cards)) return castAt(point, cards);
+    missingUnit = true;
+  }
+  reject(missingUnit ? '請先用技 1 部署' + kitNames[game.siege.role] : '射程內未有敵人');
+}
+
 function aiming(spell, point) {
   const origin = { x: game.player.x, y: game.player.y };
   const reach = Math.min(CAST_LIMIT, spell.reach + game.rangeBonus + (game.siege.charm?.reach || 0));
   return {
     origin, point, reach, size: spell.size * (1 + game.areaBonus + (game.siege.charm?.area || 0) + (game.siege.weapon?.name === weapons[2].name ? .15 : 0)), spell,
     angle: Math.atan2(point.y - origin.y, point.x - origin.x),
-    legal: point.x >= LEFT && point.x <= RIGHT && point.y >= 24 && point.y <= WALL_BOTTOM && distance(point, origin) <= reach,
+    legal: insideCastArea(point) && distance(point, origin) <= reach,
   };
 }
 
-function castAt(point) {
-  const cards = chosenCards();
+function castAt(point, cards = chosenCards()) {
   const type = handType(cards);
   const spell = spells[type];
   if (!spell) return reject('牌型未成立');
@@ -751,7 +825,7 @@ function castAt(point) {
   if (game.player.mana < spell.cost) return reject('Mana 不足');
   if (game.cooldown > 0) return reject('等候施法間距');
   const siege = game.siege;
-  if ((siege.role === 1 || siege.role === 3) && !siege.units.length && !fieldType(type, cards)) {
+  if (needsDeployment(type, cards)) {
     return reject('請先用技 1 部署' + kitNames[siege.role]);
   }
   faceDirection(game.player, point.x - game.player.x, point.y - game.player.y);
@@ -770,7 +844,7 @@ function castAt(point) {
   game.player.castAt = game.time;
   launchMagic(cast,type,cards);
   game.player.mana -= spell.cost;
-  game.cooldown = .23/(1+game.castSpeed);
+  game.cooldown = .23/(1+game.castSpeed+(siege.charm?.haste || 0));
   game.fatigue = game.fatigue.map((layer, index) => clamp(layer + (weights[index] ? 1 : -1), 0, 5));
   soundscape.play('cast', element);
   animateCastCards(type, cards, aim);
@@ -905,9 +979,10 @@ function advanceLoot(drop, player, dt) {
 function collect(drop) {
   if (drop.gear) {
     game.siege.gearQueue.push(drop.gear);
-    game.player.hp = Math.min(100,game.player.hp+game.pickupHeal);
+    game.player.hp = Math.min(100,game.player.hp+game.pickupHeal+(game.siege.armor?.pickupHeal || 0));
   }
   game.gold += drop.gold;
+  if (drop.gear || drop.reward) game.shards++;
   game.xp += drop.xp;
   while (game.xp >= game.xpNeeded) {
     game.xp -= game.xpNeeded;
@@ -930,6 +1005,10 @@ function damagePlayer(amount) {
   const player = game.player;
   if (player.invulnerable > 0) return;
   player.hp = Math.max(0, player.hp - Math.max(1, amount - (game.siege.armor?.guard || 0)));
+  const thorns = game.siege.armor?.thorns;
+  if (thorns) for (const enemy of game.enemies) {
+    if (enemy.hp > 0 && distance(enemy,player) <= 160) strike(enemy,thorns,'#a0d8aa',0);
+  }
   player.hitAt=game.time;
   player.invulnerable = .65 + game.ward + (game.siege.armor?.grace || 0);
   if (game.hurtPenalty <= 0) {
@@ -967,6 +1046,7 @@ function faceDirection(player, dx, dy) {
 function update(dt) {
   const { player } = game;
   game.time += dt;
+  if (player.hp > 0 && player.hp < 100) player.hp = Math.min(100, player.hp + 0.4 * dt);
   game.impact = Math.max(0, game.impact - dt);
   player.invulnerable -= dt;
   game.hurtPenalty -= dt;
@@ -1036,7 +1116,7 @@ function update(dt) {
   game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
   if (game.enemies.length && player.mana >= 1) {
     game.missTimer += dt;
-    if (game.missTimer >= game.hitDelay + 1) {
+    if (game.missTimer >= game.hitDelay + (game.siege.charm?.linger || 0) + 1) {
       game.hit = Math.max(0, game.hit - Math.ceil(game.hit * .10));
       game.missTimer -= 1;
     }
@@ -1129,6 +1209,10 @@ function rollRarity(source) {
 
 function setMode(next) {
   mode = next;
+  stage.classList.remove('card-focus');
+  byId('owned-augments').hidden = true;
+  byId('shop-shelf').hidden = mode !== 'shop';
+  byId('overlay').dataset.mode = mode;
   byId('overlay').classList.toggle('title-screen', next === 'title');
   if (mode !== 'playing') {
     if (game) game.siege.placing=false;
@@ -1159,8 +1243,14 @@ function displayReward() {
     const button = document.createElement('button');
     button.type = 'button';
     button.style.setProperty('--rarity', color);
-    button.innerHTML = '<strong>' + option.name + '</strong><small>' + label + '</small><span>' + option.describe(potency) + '</span>';
+    const effect = option.describe(potency);
+    button.innerHTML = '<strong>' + option.name + '</strong><small>' + label + '</small><span>' + effect + '</span>';
+    const sigil = rewards.indexOf(option);
+    const iconIndex = sigil < 0 ? 19 : sigil;
+    button.prepend(augmentIcon(iconIndex));
     button.onclick = () => {
+      if (mode !== 'reward' || !button.isConnected) return;
+      game.augments.push({name:option.name,rarity:label,color,iconIndex,effect});
       option.apply(potency);
       if (game.rewards.length) displayReward();
       else {
@@ -1171,7 +1261,7 @@ function displayReward() {
     return button;
   });
   const actions = byId('actions');
-  actions.classList.add('choices');
+  actions.className='choices';
   actions.replaceChildren(...buttons);
   buttons[0].focus();
 }
@@ -1188,12 +1278,45 @@ function showPanel(title, subtitle, controls, note) {
 
 function showActions(startLabel, restart = false) {
   const actions = byId('actions');
-  actions.classList.remove('choices');
+  actions.className='';
   startButton.textContent = startLabel;
   restartButton.hidden = !restart;
   actions.replaceChildren(startButton, restartButton);
   if (mode === 'paused') actions.append(settingsButton);
   startButton.focus();
+}
+
+function augmentIcon(index) {
+  const icon = document.createElement('i');
+  icon.className = 'augment-sigil';
+  icon.setAttribute('aria-hidden','true');
+  icon.style.backgroundPosition = (index%4*100/3)+'% '+(Math.floor(index/4)*25)+'%';
+  return icon;
+}
+
+function showOwnedAugments() {
+  const ledger = byId('owned-augments');
+  ledger.replaceChildren();
+  const title = document.createElement('h2');
+  title.textContent = '本局增幅 · ' + game.augments.length;
+  ledger.append(title);
+  const groups = new Map();
+  for (const a of game.augments) {
+    const key = a.name + a.rarity + a.effect;
+    const row = groups.get(key);
+    if (row) row.count++;
+    else groups.set(key,{...a,count:1});
+  }
+  for (const a of groups.values()) {
+    const row = document.createElement('article');
+    row.style.setProperty('--rarity',a.color);
+    const detail = document.createElement('div');
+    detail.innerHTML = '<strong>'+a.name+(a.count>1?' ×'+a.count:'')+'</strong> <small>'+a.rarity+'</small><p>'+a.effect+'</p>';
+    row.append(augmentIcon(a.iconIndex),detail);
+    ledger.append(row);
+  }
+  ledger.hidden = false;
+  ledger.scrollTop = 0;
 }
 
 function pause() {
@@ -1203,9 +1326,14 @@ function pause() {
   }
   if (mode !== 'playing') return;
   setMode('paused');
-  showPanel('暫停', '揀牌後拖去戰場，放手施法。', true,
+  showOwnedAugments();
+  showPanel('暫停', '本局裝備與增幅', false,
     '元素疲勞　' + elements.map((element, index) => element.name + ' ' + game.fatigue[index]).join('　'));
   showActions('繼續守城', true);
+  const shop = document.createElement('button');
+  shop.textContent = '城門商店'; shop.onclick=openShop;
+  byId('actions').append(shop);
+  if (padActive) stat('subheading','右搖桿捲動增幅 · View／− 開商店');
 }
 
 function finish(won) {
@@ -1237,7 +1365,8 @@ window.addEventListener('keydown', event => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
-    if(thumbAim) clearThumbAim();
+    if(mode === 'shop') shopBack();
+    else if(thumbAim) clearThumbAim();
     else if(game?.siege.placing) game.siege.placing=false;
     else if (pointer) clearPointer();
     else if (padAim) padAim = null;
@@ -1506,7 +1635,10 @@ function frame(now) {
   lastTime = now;
   pollGamepad(dt);
   if (!orientationBlocked && mode === 'playing') {
-    update(dt);
+    const focusTime = focusSetting.checked && game.choosing && selected.size ? Math.min(dt, game.focusLeft) : 0;
+    game.focusLeft -= focusTime;
+    stage.classList.toggle('card-focus', focusTime > 0);
+    update(dt - focusTime * .65);
     if (now >= hudRefresh || mode !== 'playing') {
       refreshHud();
       hudRefresh = now + 85;
@@ -1522,7 +1654,7 @@ for (const [slot,label] of Object.entries(slotLabels)) {
     if (mode !== 'playing') return;
     const item = game.siege[slot];
     setMode('paused');
-    showPanel(item?.name || label+'欄',item?.effect || '拾取後自動裝備',false,item ? item.rarity+' · '+label : label);
+    showPanel(item ? gearName(item) : label+'欄',item?.effect || '拾取後自動裝備',false,item ? item.rarity+' · '+label : label);
     showActions('繼續守城');
   };
 }

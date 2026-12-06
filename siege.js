@@ -45,6 +45,32 @@ const gearCatalog = [
   {slot:'charm',name:'潮汐吊墜',rarity:'精良',icon:'潮',regen:.20,effect:'MP 自然回復速度 +20%'},
   {slot:'charm',name:'擴散稜鏡',rarity:'稀有',icon:'晶',area:.22,effect:'手牌法術作用範圍 +22%'},
   {slot:'charm',name:'星潮之印',rarity:'史詩',icon:'印',regen:.30,area:.12,effect:'MP 回復速度 +30%，法術作用範圍 +12%'},
+  ...[
+    {slot:'weapon',name:'夜紋匕首',rarity:'普通',element:null,damage:4,interval:1.35,effect:'每 1.35 秒發動 4 點單體攻擊'},
+    {slot:'weapon',name:'巡城短弓',rarity:'普通',element:null,damage:7,interval:2.2,effect:'每 2.2 秒射出 7 點單體箭矢'},
+    {slot:'weapon',name:'珊瑚潮杖',rarity:'精良',element:1,damage:5,interval:1.8,effect:'每 1.8 秒發射水彈，定身 0.6 秒'},
+    {slot:'weapon',name:'玄岩戰錘',rarity:'精良',element:2,damage:12,push:12,effect:'土系重擊 12 點，擊退 12 距離'},
+    {slot:'weapon',name:'餘燼香爐',rarity:'稀有',element:0,damage:8,splash:90,effect:'火擊濺射半徑 90，火系牌傷害 +15%'},
+    {slot:'weapon',name:'風葉長弓',rarity:'稀有',element:3,damage:8,interval:1.65,effect:'每 1.65 秒發射風箭並分射，普攻加速 20%'},
+    {slot:'weapon',name:'冰棘三叉戟',rarity:'史詩',element:1,damage:10,root:1,effect:'水擊 10 點，命中定身 1 秒'},
+    {slot:'weapon',name:'隕星權杖',rarity:'史詩',element:2,damage:18,push:22,interval:3,effect:'每 3 秒造成 18 點土傷，擊退 22 距離'},
+    {slot:'armor',name:'哨兵護脛',rarity:'普通',stride:.08,effect:'牆上移速 +8%'},
+    {slot:'armor',name:'灰巷斗篷',rarity:'普通',grace:.12,effect:'受擊無敵延長 0.12 秒'},
+    {slot:'armor',name:'鐵趾戰靴',rarity:'精良',guard:1,stride:.1,effect:'受傷 −1，移速 +10%'},
+    {slot:'armor',name:'常春藤肩甲',rarity:'精良',pickupHeal:4,effect:'吸收裝備時回復 4 HP'},
+    {slot:'armor',name:'荊棘盾',rarity:'稀有',guard:2,thorns:8,effect:'受傷 −2，受擊時對附近敵人造成 8 點反擊'},
+    {slot:'armor',name:'霜絨披肩',rarity:'稀有',grace:.34,stride:.12,effect:'受擊無敵延長 0.34 秒，移速 +12%'},
+    {slot:'armor',name:'翠脊胸甲',rarity:'史詩',guard:3,pickupHeal:7,effect:'受傷 −3，吸收裝備時回復 7 HP'},
+    {slot:'armor',name:'金翼盔',rarity:'史詩',stride:.23,grace:.28,effect:'移速 +23%，受擊無敵延長 0.28 秒'},
+    {slot:'charm',name:'琥珀單鏡',rarity:'普通',reach:15,area:.04,effect:'施法距離 +15，範圍 +4%'},
+    {slot:'charm',name:'流沙時計',rarity:'普通',haste:.10,effect:'出牌間距回復速度 +10%'},
+    {slot:'charm',name:'汐音貝墜',rarity:'精良',regen:.14,reach:18,effect:'回魔速度 +14%，施法距離 +18'},
+    {slot:'charm',name:'弦月羅盤',rarity:'精良',reach:35,linger:1,effect:'施法距離 +35，HIT 衰減延後 1 秒'},
+    {slot:'charm',name:'虹晶星儀',rarity:'稀有',area:.16,regen:.12,effect:'範圍 +16%，回魔速度 +12%'},
+    {slot:'charm',name:'銀羽胸針',rarity:'稀有',haste:.25,linger:1.5,effect:'出牌間距回復速度 +25%，HIT 衰減延後 1.5 秒'},
+    {slot:'charm',name:'月石天盤',rarity:'史詩',reach:55,area:.18,effect:'施法距離 +55，範圍 +18%'},
+    {slot:'charm',name:'風暴聖杯',rarity:'史詩',regen:.24,haste:.28,effect:'回魔速度 +24%，出牌間距回復速度 +28%'},
+  ].map((item, relicCell) => ({...item, relicCell})),
 ];
 legendaryWeapon.slot = 'weapon';
 
@@ -172,14 +198,15 @@ const autoRange = 280;
 function weaponFire(weapon, origin, enemy) {
   const power = game.power * multiplier();
   bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element);
-  if (weapon.element === 1) enemy.rootUntil = Math.max(enemy.rootUntil || 0,game.time+.6);
+  if (weapon.element === 1) enemy.rootUntil = Math.max(enemy.rootUntil || 0,game.time+(weapon.root ?? .6));
+  if (weapon.push) enemy.y=Math.max(24,enemy.y-weapon.push);
   if (weapon.burst) {
     for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies,autoRange); if(next) bolt(origin,next,4*power,7); }
   } else if (weapon.element === 3) {
     const other = nearest(enemy,game.enemies.filter(e => e !== enemy && distance(origin,e)<=autoRange),240);
     if (other) bolt(origin,other,5*power,3,3);
   } else if (weapon.element === 0) {
-    for (const other of game.enemies) if (other !== enemy && distance(enemy,other)<68) strike(other,3*power,'#ffa46d');
+    for (const other of game.enemies) if (other !== enemy && distance(enemy,other)<(weapon.splash ?? 68)) strike(other,3*power,'#ffa46d');
   }
 }
 
@@ -276,7 +303,7 @@ function tickSiege(dt) {
   }
   if (enemy && s.weapon && time>=s.nextWeapon) {
     weaponFire(s.weapon, game.player,enemy);
-    s.nextWeapon=time+(s.weapon.element===3?1.9:2.6)/(s.attackSpeed+(s.weapon?.element === 3 ? .2 : 0));
+    s.nextWeapon=time+(s.weapon.interval ?? (s.weapon.element===3?1.9:2.6))/(s.attackSpeed+(s.weapon?.element === 3 ? .2 : 0));
   }
   for (const c of s.clones) {
     const e = nearest(c,game.enemies);
@@ -313,18 +340,18 @@ function equipLoot() {
   }
   if (!current) { equip(next); return; }
   setMode('equipment');
-  showPanel('比較'+slotLabels[next.slot], '選一件保留，另一件分解為 8 金幣',false,'裝備效果僅在穿戴期間生效');
+  showPanel('比較'+slotLabels[next.slot], '選一件保留，另一件分解為 8 金幣及 1 符鐵',false,'裝備效果僅在穿戴期間生效');
   const actions = byId('actions');
   actions.className = 'choices';
   actions.replaceChildren(...[current,next].map((item,i)=>{
     const button = document.createElement('button');
     button.style.setProperty('--rarity',gearColors[item.rarity]);
-    button.innerHTML = '<strong>'+item.name+'</strong><small>'+(i?'新拾取':'已裝備')+' · '+item.rarity+'</small><span>'+item.effect+'</span>';
+    button.innerHTML = '<strong>'+gearName(item)+'</strong><small>'+(i?'新拾取':'已裝備')+' · '+item.rarity+'</small><span>'+item.effect+'</span>';
     const icon=document.createElement('i');
     icon.setAttribute('aria-hidden','true');
     setGearArt(icon,item);
     button.prepend(icon);
-    button.onclick = () => { equip(item); game.gold+=8; setMode('playing'); };
+    button.onclick = () => { equip(item); game.gold+=8; game.shards++; setMode('playing'); };
     return button;
   }));
   actions.firstElementChild.focus();

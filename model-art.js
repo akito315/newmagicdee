@@ -10,16 +10,21 @@ const enemyModels = ['raider','archer','void-bat','void-wolf','siege-ogre','over
 const towerModel = loadModel('watchtower');
 const trapModel = loadModel('rune-snare');
 const lootModel = loadModel('loot-relics');
+const relicModel = loadModel('reliquary');
 const emplacementModel = loadModel('emplacements');
 
 function gearCell(item) {
+  item = item.base || item;
+  if (item.relicCell !== undefined) return item.relicCell;
   return item===legendaryWeapon ? 13 : gearCatalog.indexOf(item);
 }
 
 function setGearArt(node,item) {
   const id=item ? gearCell(item) : -1;
   node.classList.toggle('gear-art',id>=0);
-  node.style.backgroundPosition=id>=0 ? (id%4*100/3)+'% '+(Math.floor(id/4)*100/3)+'%' : '';
+  const relic = item?.relicCell !== undefined;
+  node.classList.toggle('relic-art',relic);
+  node.style.backgroundPosition=id>=0 ? (id%4*100/3)+'% '+(Math.floor(id/4)*100/(relic ? 5 : 3))+'%' : '';
 }
 
 function drawEnemyBody(enemy,time) {
@@ -119,7 +124,7 @@ function drawLoot(drop,time) {
     ctx.strokeStyle=gearColors[drop.gear.rarity];
     ctx.beginPath();ctx.ellipse(x,y+3,12,4,0,0,Math.PI*2);ctx.stroke();
   }
-  atlasStamp(lootModel,Math.max(0,id),x,y-7-lift,size,.065*Math.sin(time*4+x));
+  atlasStamp(drop.gear?.relicCell !== undefined ? relicModel : lootModel,Math.max(0,id),x,y-7-lift,size,.065*Math.sin(time*4+x));
 }
 
 function drawHostileShot(b,time) {
