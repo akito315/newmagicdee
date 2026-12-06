@@ -3,8 +3,28 @@
 const carryPercent = 20;
 const roleCost = 150;
 const rolePurchases = ['','hero-puppeteer','hero-trapper','hero-engineer'];
-let authorEdition = false;
+const trialSessionKey='newmagicdee.authorTrial';
+const trialDigest='707bb36a906474b4da9bc8f498314d5273ca1ac50735359f1f4b9d59fd42ff89';
+let trialActive=false;
+const authorAccess=()=>trialActive || authorEdition;
+let authorEdition=false;
+async function validTrialProof(proof){
+  if(!/^[0-9a-f]{64}$/.test(proof || ''))return false;
+  const bits=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(proof));
+  return Array.from(new Uint8Array(bits),v=>v.toString(16).padStart(2,'0')).join('')===trialDigest;
+}
+async function trialProof(value){
+  const encoder=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',encoder.encode(value),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt:encoder.encode('dee-fortress.trial.v1'),iterations:120000,hash:'SHA-256'},key,256);
+  return Array.from(new Uint8Array(bits),v=>v.toString(16).padStart(2,'0')).join('');
+}
 const editionReady = (async () => {
+  try{trialActive=await validTrialProof(sessionStorage.getItem(trialSessionKey));}catch{}
+  if(trialActive){
+    const badge=document.getElementById('author-edition');
+    badge.hidden=false;badge.textContent='作者 Test Mode · 四名角色已開放';
+  }
   const token = new URLSearchParams(location.hash.slice(1)).get('atelier');
   if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token) || !globalThis.crypto?.subtle) return;
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)));
@@ -14,7 +34,7 @@ const editionReady = (async () => {
 
 function roleAvailable(index) {
   return index === 0 || (index > 0 && index < rolePurchases.length &&
-    (authorEdition || academyProfile.owned.includes(rolePurchases[index])));
+    (authorAccess() || academyProfile.owned.includes(rolePurchases[index])));
 }
 
 const studies = [
@@ -32,7 +52,7 @@ let academyProfile={gold:0,owned:[],equipped:null,best:[0,0,0,0]};
 let vaultConnection;
 function openVault() {
   if (!vaultConnection) vaultConnection=new Promise((resolve,reject)=>{
-    const request=indexedDB.open(authorEdition ? 'newmagicdee-author-academy' : 'newmagicdee-academy',1);
+    const request=indexedDB.open(trialActive ? 'newmagicdee-trial-academy' : authorEdition ? 'newmagicdee-author-academy' : 'newmagicdee-academy',1);
     request.onupgradeneeded=()=>request.result.createObjectStore('vault');
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error);
@@ -43,7 +63,7 @@ function openVault() {
 function initialProfile() {
   const best=[0,0,0,0];
   try {
-    for(let i=0;!authorEdition && i<best.length;i++){
+    for(let i=0;!authorAccess() && i<best.length;i++){
       const old=JSON.parse(localStorage.getItem('newmagicdee.honours.'+i));
       if(Number.isInteger(old?.best)) best[i]=Math.max(0,Math.min(20,old.best));
     }
@@ -74,7 +94,7 @@ async function vaultAction(action={}) {
         };
       } else if (action.unlockRole) {
         const index=action.unlockRole, id=rolePurchases[index];
-        if (!id || authorEdition || profile.owned.includes(id)) return;
+        if (!id || authorAccess() || profile.owned.includes(id)) return;
         if (profile.gold<roleCost) {message='金庫金幣不足';return;}
         profile.gold-=roleCost;
         profile.owned.push(id);
@@ -113,7 +133,7 @@ function academyState(item) {
   if(item.role===0) return '初始角色';
   if(item.role!==undefined) {
     if(academyProfile.owned.includes(rolePurchases[item.role])) return '已解鎖';
-    return authorEdition ? '作者試玩' : '';
+    return authorAccess() ? '作者試玩' : '';
   }
   if(academyProfile.equipped===item.id) return '已裝備';
   return academyProfile.owned.includes(item.id) ? '已學習' : '';

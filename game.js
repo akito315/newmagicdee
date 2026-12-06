@@ -139,12 +139,14 @@ function syncOrientation() {
   const blocked = touchDevice && portrait.matches;
   if (blocked === orientationBlocked) return;
   orientationBlocked = blocked;
+  syncTitleFilm();
   syncPlayClock();
   rotateScreen.hidden = !blocked;
   stage.inert = blocked;
   if (blocked) {
     if(typeof resetHudGuide==='function')resetHudGuide();
     stage.classList.remove('card-focus');
+    if (trialDialog.open) trialDialog.close();
     if (settingsDialog.open) settingsDialog.close();
     if (bestiary.open) bestiary.close();
     if (detailDialog.open) detailDialog.close();
@@ -259,7 +261,45 @@ bestiary.addEventListener('keydown', event => {
   displaySpecies(speciesIndex + (event.key === 'ArrowLeft' ? -1 : 1));
 });
 const settingsButton = byId('settings-open');
-settingsButton.onclick = () => settingsDialog.showModal();
+const trialDialog=byId('test-gate');
+const trialEntry=byId('test-entry');
+settingsButton.onclick=()=>{
+  trialEntry.hidden=mode!=='title';
+  trialEntry.textContent=trialActive ? '退出作者 Test Mode' : '作者 Test Mode';
+  settingsDialog.showModal();
+};
+trialEntry.onclick=()=>{
+  if(mode!=='title')return;
+  if(trialActive){sessionStorage.removeItem(trialSessionKey);location.reload();return;}
+  byId('test-form').reset();byId('test-message').textContent='';
+  trialDialog.showModal();byId('test-pin').focus();
+};
+byId('test-back').onclick=()=>trialDialog.close();
+byId('test-form').onsubmit=async event=>{
+  event.preventDefault();
+  const submit=event.currentTarget.querySelector('[type=submit]');
+  if(submit.disabled)return;
+  submit.disabled=true;
+  try{
+    const input=byId('test-pin'),value=input.value;
+    const proof=await trialProof(value);
+    if(!trialDialog.open || input.value!==value)return;
+    if(!await validTrialProof(proof)){
+      byId('test-message').textContent='密碼不符，請再輸入。';input.select();input.focus();return;
+    }
+    sessionStorage.setItem(trialSessionKey,proof);location.reload();
+  }catch{byId('test-message').textContent='瀏覽器未能啟用試玩，請使用 HTTPS 並允許分頁儲存。';}
+  finally{submit.disabled=false;}
+};
+const titleFilm=byId('title-film');
+function syncTitleFilm(){
+  if(mode==='title' && !document.hidden && !orientationBlocked && !matchReducedMotion.matches)titleFilm.play().catch(()=>{});
+  else titleFilm.pause();
+}
+document.addEventListener('visibilitychange',syncTitleFilm);
+document.addEventListener('pointerdown',()=>{if(titleFilm.paused && mode==='title')syncTitleFilm();});
+matchReducedMotion.addEventListener('change',syncTitleFilm);
+syncTitleFilm();
 try {
   focusSetting.checked = localStorage.getItem('newmagicdee.cardFocus') !== 'off';
   assistSetting.checked = localStorage.getItem('newmagicdee.assistMode') === 'on';
@@ -377,10 +417,11 @@ function pollGamepad(dt) {
     else if (pressed(14) || pressed(15) || pressed(1)) displaySpecies(speciesIndex + (pressed(14) ? -1 : 1));
     return;
   }
-  if (settingsDialog.open) {
-    if (menuButton || pressed(0)) settingsDialog.close();
+  if (trialDialog.open || settingsDialog.open) {
+    const dialog=trialDialog.open ? trialDialog : settingsDialog;
+    if (menuButton || pressed(0)) dialog.close();
     else if (pressed(12) || pressed(13)) {
-      const controls = [...settingsDialog.querySelectorAll('input,button')].filter(control => control.offsetWidth);
+      const controls = [...dialog.querySelectorAll('input,button')].filter(control => control.offsetWidth);
       const index = controls.indexOf(document.activeElement);
       controls[(index + (pressed(13) ? 1 : -1) + controls.length) % controls.length].focus();
     }
@@ -1347,6 +1388,7 @@ function hurtActor(actor,amount) {
     if(enemy.hp>0 && distance(enemy,actor)<=160) strike(enemy,armor.thorns*(echo ? cloneOutput : 1),'#a0d8aa',0,echo ? '分身' : '荊棘反擊');
   }
   if(echo && actor.hp===0) {
+    retireClone(actor);
     addSparks(actor.x,actor.y,'#9ce4ea',12,'star');
     game.siege.clones=game.siege.clones.filter(c=>c!==actor);
   }
@@ -1678,6 +1720,7 @@ function rollRarity(source) {
 
 function setMode(next) {
   mode = next;
+  syncTitleFilm();
   syncPlayClock();
   stage.classList.remove('card-focus');
   byId('owned-augments').hidden = true;
@@ -2298,6 +2341,61 @@ function pendingSkillButton() {
     byId('extra-skill').matches(':enabled:active');
 }
 
+// Only the transparent foreground canvas contains actors, loot, missiles and spell effects.
+// Sampling its hand-sized corner keeps new object types and their actual animation in sync.
+const handProbe=document.createElement('canvas');
+const probeInk=handProbe.getContext('2d',{willReadFrequently:true});
+let probeReadable=location.protocol!=='file:';
+function revealOfflineObjects(nodes,rects,board){
+  const s=game.siege;
+  const objects=[game.player,...s.clones,...s.fadingClones,...s.units,...s.towers,...game.enemies,...game.drops,...game.bullets];
+  const dx=board.width/viewSpan,dy=board.height/H;
+  const bounds=objects.map(o=>{
+    const x=board.left+(o.x-viewLeft)*dx,y=board.top+o.y*dy;
+    const r=o.r || o.radius || (o.gear?16:24)*modelScale;
+    return {left:x-r*dx,right:x+r*dx,top:y-2.2*r*dy,bottom:y+r*.55*dy};
+  });
+  nodes.forEach((node,i)=>{
+    const r=rects[i];
+    node.classList.toggle('reveal-field',bounds.some(b=>b.right>=r.left && b.left<=r.right && b.bottom>=r.top && b.top<=r.bottom));
+  });
+}
+function revealBattleObjects(){
+  const nodes=Array.from(handElement.children);
+  if(!nodes.length)return;
+  const rects=nodes.map(card=>card.querySelector('.card-face').getBoundingClientRect());
+  const board=canvas.getBoundingClientRect();
+  if(!probeReadable)return revealOfflineObjects(nodes,rects,board);
+  const left=Math.max(board.left,Math.min(...rects.map(r=>r.left)));
+  const top=Math.max(board.top,Math.min(...rects.map(r=>r.top)));
+  const right=Math.min(board.right,Math.max(...rects.map(r=>r.right)));
+  const bottom=Math.min(board.bottom,Math.max(...rects.map(r=>r.bottom)));
+  if(right<=left || bottom<=top)return;
+  const w=Math.ceil((right-left)/4), h=Math.ceil((bottom-top)/4);
+  if(handProbe.width!==w)handProbe.width=w;
+  if(handProbe.height!==h)handProbe.height=h;
+  const sx=canvas.width/board.width, sy=canvas.height/board.height;
+  probeInk.clearRect(0,0,w,h);
+  probeInk.drawImage(canvas,(left-board.left)*sx,(top-board.top)*sy,(right-left)*sx,(bottom-top)*sy,0,0,w,h);
+  let pixels;
+  try{pixels=probeInk.getImageData(0,0,w,h).data;}
+  catch(error){
+    if(error.name!=='SecurityError')throw error;
+    probeReadable=false;return revealOfflineObjects(nodes,rects,board);
+  }
+  const dx=w/(right-left),dy=h/(bottom-top);
+  const overlaps=rects.map(r=>{
+    const x0=Math.max(0,Math.floor((r.left-left)*dx)),x1=Math.min(w,Math.ceil((r.right-left)*dx));
+    const y0=Math.max(0,Math.floor((r.top-top)*dy)),y1=Math.min(h,Math.ceil((r.bottom-top)*dy));
+    for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
+      if(pixels[(y*w+x)*4+3]>=38)return true;
+    }
+    return false;
+  });
+  nodes.forEach((card,i)=>card.classList.toggle('reveal-field',overlaps[i]));
+}
+
+let handProbeAt=0;
 let hudRefresh = 0;
 function frame(now) {
   const dt = Math.min((now - lastTime) / 1000, .045);
@@ -2307,14 +2405,17 @@ function frame(now) {
     const focused=focusSetting.checked && (selected.size>0 || pointer?.cardId!=null || thumbAim?.cardId!=null ||
       game.siege.placing || assistPointer!==null || pendingSkillButton());
     stage.classList.toggle('card-focus',focused);
-    update(focused ? dt*.20 : dt);
+    update(focused ? dt*.5 : dt);
     if (now >= hudRefresh || mode !== 'playing') {
       refreshHud();
       hudRefresh = now + 85;
     }
   }
   if (game && !byId('hud').hidden) comboHud(game, multiplier(), matchReducedMotion.matches);
-  render(game ? game.time : now / 1000);
+  if(mode!=='title')render(game ? game.time : now / 1000);
+  if(mode==='playing' && !orientationBlocked && now>=handProbeAt){
+    revealBattleObjects();handProbeAt=now+100;
+  }
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

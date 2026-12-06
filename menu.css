@@ -275,3 +275,12 @@
   #settings #instructions { grid-column: 2; grid-row: 2/5; }
   #settings button[type="submit"] { grid-column: 1/-1; }
 }
+
+#overlay.title-screen::before { display:none; }
+#overlay.title-screen::after { z-index:0; }
+.title-screen #title-film { z-index:-1; }
+#overlay.title-screen .panel { z-index:1; }
+@media (max-height:560px) {
+  .title-screen .title-lettering { width:min(100%,32vh); }
+  #overlay.title-screen #actions { gap:2px; }
+}

@@ -133,7 +133,7 @@ const baseDeployCharges = 3;
 const chargeCapacity = s => baseDeployCharges*s.summonFactor;
 
 function freshSiege(role) {
-  return { role, summonFactor:1, deployCharges:baseDeployCharges, focusEnemy:null, focusUntil:0, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, skillStartedAt:0, skillCooldownScale:1, placing:false, cursor:null, landings:[], chains:[], shots:[], falls:[], spellShows:[], fields:[],
+  return { role, summonFactor:1, deployCharges:baseDeployCharges, focusEnemy:null, focusUntil:0, units:[], unitsPlaced:0, clones:[], fadingClones:[], tier:0, cloneReady:0, skillStartedAt:0, skillCooldownScale:1, placing:false, cursor:null, landings:[], chains:[], shots:[], falls:[], spellShows:[], fields:[],
     nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, chippedFence:new Set(), wallArmor:0, weapon:null,
     nextWeapon:0, gearCarriers:equipmentCarriers(), gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
 }
@@ -188,6 +188,41 @@ function onTowerEdge(point) {
 const cloneOutput = .9;
 const cloneVulnerability = 1.1;
 
+// Keep feet and silhouettes distinct even on the narrow walkway.
+function cloneRoom(point,other){
+  return Math.hypot((point.x-other.x)/52,(point.y-other.y)/72);
+}
+function cloneSite(player,side,rank,occupied){
+  const angle=player.facing*Math.PI/4;
+  const spread=56+rank*54, back=42+rank*5;
+  const ideal={x:player.x+side*Math.cos(angle)*spread-Math.sin(angle)*back,
+    y:player.y+side*Math.sin(angle)*spread+Math.cos(angle)*back};
+  const wall=walkableWall;
+  let best=null,score=Infinity,spare=null,space=-1;
+  function consider(x,y){
+    const point={x,y};
+    if(x<wall.left || x>wall.right || y<wall.top || y>wall.bottom)return;
+    let clearance=cloneRoom(point,player);
+    for(const c of occupied)clearance=Math.min(clearance,cloneRoom(point,c));
+    if(clearance<1){
+      if(clearance>space){space=clearance;spare=point;}
+      return;
+    }
+    const cost=(x-ideal.x)**2+(y-ideal.y)**2;
+    if(cost<score){best=point;score=cost;}
+  }
+  consider(ideal.x,ideal.y);
+  if(best)return best;
+  for(let y=wall.top;y<=wall.bottom+11;y+=12){
+    for(let x=wall.left;x<=wall.right+11;x+=12)consider(Math.min(x,wall.right),Math.min(y,wall.bottom));
+  }
+  return best || spare;
+}
+function retireClone(c){
+  game.siege.fadingClones.push({x:c.x,y:c.y,facing:c.facing,walkPhase:c.walkPhase,
+    moving:false,invulnerable:0,castAt:-10,fadeAt:game.time});
+}
+
 function summonClone(end) {
   const s = game.siege;
   return {
@@ -214,7 +249,11 @@ function cloneDuration(s) {
 function addClones(count) {
   const s=game.siege;
   const end=game.time+cloneDuration(s);
-  for (let i=0;i<count;i++) s.clones.push(summonClone(end));
+  for(let i=0;i<count;i++){
+    const side=i%2 ? 1 : -1;
+    const site=cloneSite(game.player,side,Math.floor(i/2),s.clones);
+    s.clones.push({...summonClone(end),...site,bornAt:game.time});
+  }
   addSparks(game.player.x,game.player.y,'#a5f7ff',18,'star');
 }
 
@@ -587,6 +626,8 @@ function tickSiege(dt) {
   s.falls=s.falls.filter(f=>time-f.start<.6);
   s.spellShows = s.spellShows.filter(effect=>time-effect.start<(effect.contributors?1.14:.96));
   s.shots = s.shots.filter(shot=>time-shot.start<.32);
+  s.fadingClones=s.fadingClones.filter(c=>time-c.fadeAt<1);
+  for(const c of s.clones)if(c.hp<=0 || time>=c.end)retireClone(c);
   s.clones = s.clones.filter(c=>c.hp>0 && time<c.end);
   s.landings = s.landings.filter(impact => time-impact.start < .36);
   refillDeployCharges(s);
@@ -816,6 +857,33 @@ function drawPuppet(u,time) {
   ctx.restore();
 }
 
+function drawClonePhase(c,time,leaving){
+  const frame=clamp(Math.floor((time-(leaving?c.fadeAt:c.bornAt))*12),0,11);
+  const visible=(leaving ? 11-frame : frame+1)/12;
+  const age=(frame+.5)/12;
+  const top=c.y-68*modelScale, height=76*modelScale;
+  ctx.save();
+  ctx.beginPath();
+  for(let i=0;i<14;i++){
+    const y=top+i*height/14;
+    const fragment=clamp(visible*1.6-((i*7)%13)/22,0,1);
+    ctx.rect(c.x-48*fragment,y,96*fragment,height/14+.3);
+  }
+  ctx.clip();ctx.globalAlpha=.68*visible;ctx.filter='hue-rotate(150deg) saturate(1.45)';
+  drawMage(c,time);ctx.restore();
+  ctx.save();ctx.translate(c.x,c.y);ctx.globalCompositeOperation='screen';
+  ctx.strokeStyle='#a2f5ff';ctx.fillStyle='#b6ebff';ctx.globalAlpha=.85*Math.sin(Math.PI*age);
+  ctx.lineWidth=1.8;
+  for(let i=0;i<2;i++){
+    ctx.beginPath();ctx.ellipse(0,1-i*36*age,13+19*age,4+4*age,0,age*6+i,age*6+i+5.4);ctx.stroke();
+  }
+  for(let i=0;i<14;i++){
+    const t=(age+i*.17)%1,a=i*2.4+age*2,r=leaving?12+21*t:28-20*t;
+    const x=Math.cos(a)*r,y=-t*64+Math.sin(a)*6;
+    ctx.fillRect(x,y,2,3+4*(1-t));
+  }
+  ctx.restore();
+}
 function drawSiege(time) {
   const s=game.siege;
   for(const f of s.fields){
@@ -842,9 +910,13 @@ function drawSiege(time) {
     ctx.fillRect(fort.x-14,fort.y+9,28*fort.hp/fort.maxHp,3);
   }
   drawPalisade(s,time);
+  for(const c of s.fadingClones)drawClonePhase(c,time,true);
   for(const c of s.clones){
-    ctx.save();ctx.globalAlpha=.68;ctx.filter='hue-rotate(150deg) saturate(1.3)';
-    drawMage(c,time);ctx.restore();
+    if(time-c.bornAt<1)drawClonePhase(c,time,false);
+    else {
+      ctx.save();ctx.globalAlpha=.68;ctx.filter='hue-rotate(150deg) saturate(1.3)';
+      drawMage(c,time);ctx.restore();
+    }
     atlasStamp(magicArt,5,c.x,c.y+8,28,time*.8);
     const y=c.y+12-67*modelScale, width=28*modelScale;
     ctx.fillStyle='#131724';ctx.fillRect(c.x-width/2-1,y-1,width+2,5);
