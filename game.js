@@ -1642,7 +1642,7 @@ function displayReward() {
   setMode('reward');
   soundscape.play('level');
   const source = game.rewards.shift();
-  showPanel(source==='opening' ? '開局三選一' : '三選一增幅', rewardSources[source] + ' · 選擇一項增幅', false, '手牌上限 ' + game.handLimit + ' 張');
+  showPanel(source==='opening' ? '開局三選一' : '三選一增幅', rewardSources[source] + ' · 選擇一項增幅', '手牌上限 ' + game.handLimit + ' 張');
   const options = rewards.filter(r=>!r.available || r.available());
   shuffle(options);
   if (source==='milestone') {
@@ -1699,10 +1699,9 @@ function displayReward() {
 const startButton = byId('start');
 const restartButton = byId('restart');
 
-function showPanel(title, subtitle, controls, note) {
+function showPanel(title, subtitle, note) {
   stat('heading', title);
   stat('subheading', subtitle);
-  byId('instructions').hidden = !controls;
   stat('footnote', note);
 }
 
@@ -1775,7 +1774,7 @@ function pause() {
 function showPauseMenu() {
   setMode('paused');
   showOwnedAugments();
-  showPanel('暫停', '本局裝備與增幅', false,
+  showPanel('暫停', '本局裝備與增幅',
     '元素疲勞　' + elements.map((element, index) => element.name + ' ' + game.fatigue[index]).join('　'));
   showActions('繼續守城', true);
   const shop = document.createElement('button');
@@ -1784,7 +1783,7 @@ function showPauseMenu() {
   leave.textContent='返回主目錄';
   leave.onclick=()=>{
     setMode('leave');
-    showPanel('返回主目錄？','中途退出會放棄本局所有獎勵，金幣亦不會入庫。',false,'');
+    showPanel('返回主目錄？','中途退出會放棄本局所有獎勵，金幣亦不會入庫。','');
     const cancel=document.createElement('button'), confirm=document.createElement('button');
     cancel.className='primary';cancel.textContent='留在暫停選單';cancel.onclick=showPauseMenu;
     confirm.textContent='放棄本局並退出';
@@ -1804,7 +1803,7 @@ byId('academy').addEventListener('close',()=>{
 byId('extra-skill').onclick=useExtraSkill;
 function returnToTitle() {
   setMode('title');byId('hud').hidden=true;
-  showPanel('',titleSubtitle,true,titleFootnote);byId('heading').innerHTML=titleMarkup;
+  showPanel('',titleSubtitle,titleFootnote);byId('heading').innerHTML=titleMarkup;
   showActions('開始守城');byId('actions').append(academyButton,grimoireButton,bestiaryButton,settingsButton);
 }
 async function bankResult(run,cleared) {
@@ -1828,7 +1827,7 @@ function finish(won) {
   const role=game.siege.role, cleared=won ? waves.length : game.wave;
   const detail=won ? '成功守住城門' : game.gate ? '守城法師已倒下' : '城門失守';
   const clock=Math.floor(game.time/60)+':'+String(Math.floor(game.time)%60).padStart(2,'0');
-  showPanel(won ? '裂縫已封閉' : '守城失敗',roster[role][0]+' · '+detail+' · 第 '+(game.wave+1)+'／'+waves.length+' 波',false,
+  showPanel(won ? '裂縫已封閉' : '守城失敗',roster[role][0]+' · '+detail+' · 第 '+(game.wave+1)+'／'+waves.length+' 波',
     'Lv '+game.level+'　·　城門 '+game.gate+'%　·　剩餘金幣 '+game.gold);
   stat('result-stats',clock+' 戰鬥時間　·　擊倒 '+game.defeated+'　·　出牌 '+game.handsPlayed+' 次');
   void bankResult(game,cleared);
@@ -2245,7 +2244,7 @@ for (const [slot,label] of Object.entries(slotLabels)) {
     if (mode !== 'playing') return;
     const item = game.siege[slot];
     setMode('paused');
-    showPanel(item ? gearName(item) : label+'欄',item?.effect || '拾取後自動裝備',false,item ? item.rarity+' · '+label : label);
+    showPanel(item ? gearName(item) : label+'欄',item?.effect || '拾取後自動裝備',item ? item.rarity+' · '+label : label);
     showActions('繼續守城');
   };
 }

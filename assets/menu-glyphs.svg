@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="120" viewBox="0 0 24 120" fill="none" stroke="white" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+  <!-- Castle gate -->
+  <path d="M3 21h18M5 20V9H3V4h3v2h3V4h2v5H9v3h6V9h-2V4h2v2h3V4h3v5h-2v11M10 20v-4a2 2 0 0 1 4 0v4"/>
+  <!-- Constellation -->
+  <g transform="translate(0 24)"><path d="m6.6 15.6 4.2-7.4m2.9-.2 3.6 3m.2 3.5-3.5 3m-2.9 1.1-3.5-.8"/><circle cx="5.5" cy="17.5" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="19" cy="12.8" r="2"/><circle cx="12" cy="19" r="1.6"/></g>
+  <!-- Spellbook -->
+  <g transform="translate(0 48)"><path d="M12 6c-3.2-2-6.1-2.2-9-1v13c3.1-1.1 6-.8 9 1.3 3-2.1 6-2.4 9-1.3V5c-2.9-1.2-5.8-1-9 1Zm0 0v13M6 8.8l3 .7m6-.1 3-.7"/></g>
+  <!-- Horned enemy -->
+  <g transform="translate(0 72)"><path d="m3 3 5.8 4.2a9 9 0 0 1 6.4 0L21 3l-1.6 8.8-1 5-4.4 3.4h-4l-4.4-3.4-1-5ZM7.4 12l2.6 1.6m6.6-1.6L14 13.6M10.8 17h2.4"/></g>
+  <!-- Controls -->
+  <g transform="translate(0 96)"><path d="M3 6h6m4 0h8M3 12h12m4 0h2M3 18h3m4 0h11"/><circle cx="11" cy="6" r="2"/><circle cx="17" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></g>
+</svg>

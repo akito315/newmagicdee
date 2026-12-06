@@ -437,39 +437,6 @@ html.touch-device, #training:not(:empty) {
   content:attr(data-recovery); content:attr(data-recovery) / ""; display:block; color:#f2d198;
   font-variant-numeric:tabular-nums;
 }
-#overlay.title-screen {
-  justify-items: start;
-  background:
-    linear-gradient(90deg, #0c0915e8 0%, #110b17c9 21%, #160f203d 39%, transparent 55%),
-    url("assets/void-siege.webp") center / cover;
-}
-.title-screen .panel {
-  width: 36%; padding: 0; margin-left: 5%;
-  text-align: left; background: none; border: none; box-shadow: none;
-}
-.title-screen .eyebrow {
-  display: flex; align-items: center; gap: .8em; color: #ffdd9a;
-  font-size: max(9px, .85cqw); letter-spacing: .18em;
-}
-.title-screen .eyebrow::before { content: ""; width: 2.5em; height: 2px; background: #f9c67b; }
-.title-screen .panel h1 {
-  margin: .3em 0 .22em; font-size: 6.05cqw; font-weight: 900; line-height: 1.04;
-  color: #fff1cd; text-shadow: 0 .035em #6d462e, 0 .07em .2em #160818;
-}
-.title-screen h1 span { display: block; color: #ffc973; }
-.title-screen h1 b { font: italic 800 .86em/1 Georgia, serif; letter-spacing: -.05em; }
-.title-screen .panel p { margin: 1em 0; color: #ffead8; font-size: max(10px,1.12cqw); }
-.title-screen .controls { grid-template-columns: 1fr; gap: .26em; }
-.title-screen .controls div { padding: .08em 0; background: none; color: #e0d9dd; }
-.title-screen kbd { min-width: 3.4em; color: #f7c883; }
-.title-screen #actions { justify-content: start; margin-top: 1em; }
-.title-screen #actions .primary {
-  min-width: 10em; padding: .65em 1.4em; border-radius: .22em;
-  background: linear-gradient(110deg, #ffdfa1, #e9ad5f); color: #332116;
-  letter-spacing: .1em; box-shadow: 0 .22em .9em #09061090;
-}
-.title-screen #footnote { margin-top: .8em; color: #d4c8cc; }
-
 #actions.roster { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.55em; }
 #overlay:has(.roster) .panel { width:min(78%,54em); padding:1.2em 1.5em; }
 #actions .hero-card { padding:0 0 .7em; background:#191721; overflow:hidden; border:1px solid #ba9155; }
@@ -622,7 +589,6 @@ html.touch-device, #training:not(:empty) {
 .enemy-affinities { display:flex; flex-wrap:wrap; gap:.6em; }
 .enemy-affinities span { border:1px solid #88765d88; padding:.25em .65em; border-radius:3px; font-size:clamp(12px,1.7vw,15px); }
 .enemy-entry p { margin:.7em 0 0; font-size:clamp(13px,1.8vw,16px); line-height:1.55; }
-.title-screen #actions { flex-wrap:wrap; }
 
 #overlay:is([data-mode="win"],[data-mode="lose"]) .panel { width:min(88%,54em); padding:.65em 1.25em; }
 #overlay:is([data-mode="win"],[data-mode="lose"]) h1 { margin:.15em; font-size:clamp(20px,3cqw,36px); }
@@ -791,9 +757,6 @@ html.touch-device, #training:not(:empty) {
 #overlay,.touch-device #overlay { font-size:clamp(14px,min(1.55cqw,2.8cqh),25px); }
 #overlay { padding:var(--safe-insets); overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
 #overlay .panel { min-width:0; max-height:min(96cqh,var(--usable-height)); overflow:auto; touch-action:pan-y; }
-#overlay.title-screen .panel { width:min(49%,48em); padding:.45em 0; }
-.title-screen #actions button { padding:.5em .8em; min-height:44px; }
-.title-screen .controls,.title-screen .panel p { font-size:clamp(13px,1.17cqw,20px); }
 #overlay[data-mode="reward"] #actions span { font-size:clamp(13px,1.15cqw,20px); }
 #overlay[data-mode="reward"] .panel,#overlay:has(.roster) .panel { width:min(94%,57em); }
 #settings,#bestiary,#academy,#academy-detail {
@@ -821,8 +784,6 @@ html.touch-device, #training:not(:empty) {
 #combo { top:max(16%,54px); }
 #loot #shop-open { min-width:44px; min-height:44px; }
 @container (max-height:520px) {
-  #overlay.title-screen .panel { width:min(70%,43em); }
-  .title-screen .panel h1 { font-size:clamp(32px,5.5cqw,55px); }
   #overlay:has(.roster) .panel { padding:.5em .9em; }
   #overlay:has(.roster) small { font-size:12px; }
   #overlay .controls { gap:.18em; }

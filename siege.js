@@ -25,7 +25,7 @@ async function chooseCharacter() {
 }
 
 function renderRoster(focusRole) {
-  showPanel('選擇守城法師', '四人守護最後的城門', false, '選擇角色，再挑選開局增幅');
+  showPanel('選擇守城法師', '四人守護最後的城門', '選擇角色，再挑選開局增幅');
   const actions=byId('actions');
   actions.className='roster';
   actions.replaceChildren(...roster.map(([name, role, detail], i) => {
@@ -588,7 +588,7 @@ function equipLoot() {
   }
   if (!current) { equip(next); return; }
   setMode('equipment');
-  showPanel('比較'+slotLabels[next.slot], '選一件保留，另一件按稀有度分解成金幣及 1 符鐵',false,'裝備效果僅在穿戴期間生效');
+  showPanel('比較'+slotLabels[next.slot], '選一件保留，另一件按稀有度分解成金幣及 1 符鐵','裝備效果僅在穿戴期間生效');
   const actions = byId('actions');
   actions.className = 'choices';
   actions.replaceChildren(...[current,next].map((item,i)=>{

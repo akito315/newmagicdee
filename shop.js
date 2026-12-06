@@ -91,7 +91,7 @@ function renderShop() {
   const forging = held && level < 9 ? upgradeItem(held) : null;
   const coins = 8 + 4 * level, shards = 1 + Math.floor(level / 3);
   const net = offer ? shopPrices[offer.rarity] - resale(held) : 0;
-  showPanel('城門商店','金幣 ' + game.gold + '　符鐵 ' + game.shards, false,padActive ? '方向鍵選擇 · 右側動作鍵確認 · 下方動作鍵返回' : '每波換貨 · 吸收裝備或精英戰利品可得符鐵');
+  showPanel('城門商店','金幣 ' + game.gold + '　符鐵 ' + game.shards,padActive ? '方向鍵選擇 · 右側動作鍵確認 · 下方動作鍵返回' : '每波換貨 · 吸收裝備或精英戰利品可得符鐵');
   const shelf = byId('shop-shelf');
   shelf.replaceChildren(gearPlate('已裝備',held,'裝備欄空置'), pendingTrade === 'forge'
     ? gearPlate('強化後',forging,'已達上限')
