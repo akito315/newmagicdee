@@ -183,84 +183,54 @@ function drawCel(sheet,row,frame,x,y,width,height){
   ctx.drawImage(sheet,frame*cell,row*cell,cell,cell,x,y,width,height);
 }
 
+const footprintSheets=new Map();
+function footprintSheet(pattern,mask){
+  const key=pattern+'-'+spellMaterials[mask].tile;
+  let sheet=footprintSheets.get(key);
+  if(!sheet){
+    sheet=new Image();
+    sheet.src='assets/spell-footprints/'+key+'.webp';
+    if(footprintSheets.size>=24)footprintSheets.delete(footprintSheets.keys().next().value);
+  }else if(footprintSheets.size>=24){
+    footprintSheets.delete(key);
+  }
+  footprintSheets.set(key,sheet);
+  return sheet;
+}
+
 function paintHandSpell(f,age,reduced){
-  const duration=handLifetimes[f.type];
+  const type=f.type || 'single',duration=handLifetimes[type];
   if(age<0 || age>=duration)return;
-  const frame=reduced ? 6 : celIndex(age/duration);
-  const t=(frame+.5)/spellCelCount;
-  age=t*duration;
-  const elapsed=t;
-  const mask=f.mask || 1<<f.element, ink=spellMaterials[mask].ink;
-  const g=f.geometry, angle=g?.angle ?? Math.atan2(f.y-f.oy,f.x-f.ox);
-  const linear=g && spells[f.type].shape!=='area';
-  const r=g && !linear ? g.size : f.blastRadius || (f.echo ? 26 : 50);
-  const beat=Math.max(0,1-(age%.14)/.14)*(age<.14*spells[f.type].pulses ? 1 : 0);
-  ctx.save();ctx.globalAlpha*=Math.min(1,(1-elapsed)*4)*(f.echo?.65:1);
-  ctx.translate(linear?f.ox:f.x,linear?f.oy:f.y);
-  ctx.rotate(linear?angle:0);
-  const unit=(x,y,size,phase,rotation=0)=>{
-    ctx.save();ctx.translate(x,y);ctx.rotate(rotation-(linear?angle:0));
-    const spread=size*(1.42+.48*Math.sin(Math.PI*clamp(phase,0,1)));
-    if(spellCels.naturalWidth){
-      drawCel(spellCels,spellMaterials[mask].tile,frame,-spread*.5,-spread*.70,spread,spread);
-    }else{
-      ctx.scale(size,size);spellBrush(mask,clamp(phase,.01,.99));
-    }
-    ctx.restore();
-  };
-  const reach=linear?g.reach:r*1.65;
-  const start=linear?0:-reach*.5;
-  const width=linear?(spells[f.type].shape==='cone'?Math.sin(g.size)*reach:g.size):r*.55;
-  const extent=(f.type==='triple'||f.type==='house') && linear?Math.cos(g.size)*reach:reach;
-  ctx.lineCap='round';ctx.lineJoin='round';
-  switch(f.type){
-    case 'single':
-      spellBlade(start,0,reach,0,-width*.18,width*(.55+.4*beat),ink);
-      unit(start+reach*(.12+.88*Math.min(1,t*3)),0,Math.min(37,width*1.35),t);break;
-    case 'pair':
-      for(const sign of [-1,1]){
-        const x=sign*r*(.8-.72*Math.sin(Math.PI*Math.min(1,t*1.8)/2));
-        spellCurve(sign*r,0,sign*r*.62,-sign*r*.55,x,0,ink,2+2*beat);
-        unit(x,sign*r*.12*Math.sin(t*TAU),r*.55,t,sign*(.32-t*.46));
-      }break;
-    case 'triple':
-      for(let i=-1;i<=1;i++){
-        const k=clamp((age-(i+1)*.085)/.36,0,1),x=start+extent*(.4+.6*k),y=i*width*k;
-        spellBlade(start,0,extent,y,-i*width*.15,4+4*beat,ink);
-        unit(x,y,Math.max(18,width*.34),k*.96,i*.27);
-      }break;
-    case 'straight':
-      for(let i=0;i<5;i++){
-        const k=clamp((age-i*.055)/.42,0,1),x=start+reach*(i+.5)/5;
-        const y=Math.sin(i*1.5+t*6)*width*.34;
-        spellCurve(x-reach*.1,0,x,y*2,x+reach*.1,0,ink,2+beat*3);
-        if(k>0)unit(x,y,Math.min(42,width*.85),k*.96);
-      }break;
-    case 'flush':
-      for(let i=0;i<5;i++){
-        const a=i*TAU/5+t*.42,k=r*(.18+.66*Math.min(1,t*2.5));
-        ctx.save();ctx.rotate(a);spellBlade(0,0,k,0,-k*.42,k*.22,ink);ctx.restore();
-        unit(k*Math.cos(a),k*Math.sin(a),r*.28,t,a);
-      }break;
-    case 'house':
-      for(const sign of [-1,1])spellBlade(start,0,extent,sign*width,-sign*width*.29,5+beat*5,ink);
-      for(let i=0;i<3;i++){const k=clamp((age-i*.12)/.32,0,1);
-        unit(start+extent*(i+1)/3,-(1-k)*width*.27,Math.max(20,width*(.24+i*.085)),k*.98);}
-      break;
-    case 'four':
-      for(let i=0;i<4;i++){
-        const a=i*Math.PI/2+.32,d=r*(.82-.66*Math.sin(Math.min(1,t*2.6)*Math.PI/2)+.37*t*t);
-        ctx.save();ctx.rotate(a);spellBlade(d,0,r-d,0,-r*.06,r*.09,ink);ctx.restore();
-        unit(Math.cos(a)*d,Math.sin(a)*d,r*.43,t,a);
-      }break;
-    case 'royal':
-      for(let i=0;i<8;i++){
-        const a=i*TAU/8-.5*Math.PI,k=clamp(age*4-i*.14,0,1);
-        ctx.beginPath();ctx.arc(0,0,r*.91,a,a+k*TAU/8);
-        ctx.strokeStyle=ink;ctx.lineWidth=2+3*beat;ctx.stroke();
-        if(k>0)unit(r*.80*Math.cos(a),r*.80*Math.sin(a),r*.21,k*.78,a);
+  const g=f.geometry, mask=f.mask || 1<<f.element;
+  const shape=g ? spells[type].shape : 'area';
+  const pattern=shape==='area' && spells[type].shape!=='area' ? 'pair' : type;
+  const sheet=footprintSheet(pattern,mask);
+  const frame=reduced ? 7 : celIndex(age/duration);
+  const directed=shape!=='area';
+  const radius=g?.size ?? (f.blastRadius || 40);
+  const length=directed ? g.reach : radius*2;
+  const halfWidth=shape==='cone' ? Math.sin(radius)*length : radius;
+  ctx.save();
+  ctx.globalAlpha*=f.echo ? .65 : 1;
+  ctx.translate(directed?f.ox:f.x,directed?f.oy:f.y);
+  if(directed)ctx.rotate(g.angle);
+  if(sheet.naturalWidth){
+    const cell=sheet.naturalWidth/spellCelCount;
+    ctx.drawImage(sheet,cell*frame,0,cell,sheet.naturalHeight,directed?0:-radius,-halfWidth,length,2*halfWidth);
+  }else{
+    // Keep the same footprint while a newly encountered combination downloads.
+    const stamp=(x,y,w,h)=>drawCel(spellCels,spellMaterials[mask].tile,frame,x-w/2,y-h/2,w,h);
+    if(shape==='line'){
+      const head=clamp((frame-1)/10,0,1)*length;
+      stamp(head,0,Math.max(24,halfWidth*2),halfWidth*2);
+    }else if(shape==='cone'){
+      for(let i=-2;i<=2;i++){
+        ctx.save();ctx.rotate(radius*i/2.5);stamp(length*.48,0,length,halfWidth*.84);ctx.restore();
       }
-      if(age>.32)unit(0,0,r*(.30+.61*Math.sin(Math.PI*(age-.32)/.58)),t);break;
+    }else{
+      const diameter=radius*(.25+1.75*frame/14);
+      stamp(0,0,diameter,diameter);
+    }
   }
   ctx.restore();
 }
@@ -327,23 +297,18 @@ function drawWeatherFront(field,time){
         drawCel(weatherCels,sand?1:0,offsetFrame,sx-size*.5,sy-size*.26,size,size*.55);
         break;
       }
-      case 'fire':
-        if(k<.72){const fall=k/.72;
-          spellBlade(x+55*(1-fall),y-114*(1-fall),-18,36,-2,5,'#ff9b53');
-        }else{ctx.translate(x,y);ctx.scale(32,39);spellBrush(1,(k-.72)/.28);}break;
+      case 'fire': {
+        const fall=Math.min(1,k/.72);
+        drawCel(spellCels,fall<1 ? 12 : 0,frame,x+55*(1-fall)-24,y-114*(1-fall)-40,48,56);break;
+      }
       case 'tide': {
         const crest=h*(1-flow)+9*Math.sin(i*.7+flow*TAU);
-        spellBlade(w*i/n,crest,w/n*1.2,-5,-25,16,'#54bbdfa0');
-        break;
+        drawCel(spellCels,1,frame,w*(i-.25)/n,crest-50,w/n*1.65,90);break;
       }
-      case 'gale': {
-        const sy=h*(1-k);
-        spellBlade(x-25,sy+30,48,-80,40*Math.sin(seed*7),5,'#a5ebd5');break;
-      }
+      case 'gale':
+        drawCel(spellCels,3,frame,x-42,h*(1-k)-48,84,96);break;
       case 'quake':
-        ctx.translate(x,y);ctx.rotate(seed*TAU);
-        for(let j=0;j<4;j++)spellBlade(j*15,j%2*9,18,(j%2?-9:9),0,3+2*Math.sin(flow*Math.PI),'#ceb483');
-        basalt(5,0,8,19*Math.sin(flow*Math.PI),3,'#c4a183');break;
+        drawCel(spellCels,2,frame,x-45,y-48,90,72);break;
     }
     ctx.restore();
   }

@@ -891,6 +891,7 @@ function refreshSelection() {
     return;
   }
   const cards = chosenCards(), type = handType(cards), ready = spells[type];
+  if(ready)footprintSheet(type,cardElementMask(cards));
   const action = padActive ? 'R2 瞄準施法' : touchDevice ? '滑牌瞄準' : '拖出施法';
   const hintSpell = hint && spells[hint.type];
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
@@ -1309,9 +1310,6 @@ function advanceCasts() {
       enemy.flash = .13;
       game.hit += cast.hitRate;
       game.missTimer = 0;
-      if (cast.pulse===0 && cast.totalHits<2 && cast.spell.shape!=='area' && distance(cast.point,enemy)>50) {
-        queueBattleSpell(enemy,enemy,'single',cast.element,cast.elementMask,true,30);
-      }
       cast.totalHits++;
       addSparks(enemy.x, enemy.y, elements[cast.element].light, 5);
       if (enemy.hp <= 0) defeat(enemy);

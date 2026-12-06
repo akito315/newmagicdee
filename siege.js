@@ -452,7 +452,13 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange, source,
     next=other;
     nearestDepth=depth;
   }
-  if (next) bolt(target,next,damage,element,element,source,mask,weights);
+  if (next) {
+    bolt(target,next,damage,element,element,source,mask,weights);
+    if(element!=null){
+      const burst=queueBattleSpell(origin,next,'single',element,mask,true);
+      burst.geometry={reach:distance(origin,next),size:12,angle:Math.atan2(dy,dx)};
+    }
+  }
 }
 
 function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source=weapon.name) {
@@ -493,11 +499,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   const directTool = s.role===3 && !nearest(cast.point,s.units,30);
   if (s.role===0 || s.role===1 || directTool || kind) {
     const event=queueBattleSpell(cast.origin,cast.point,type,cast.element,cast.elementMask);
-    if(!kind && (s.role===0 || directTool))event.geometry=cast;
-    if(s.role===1){
-      const target=nearest(cast.point,game.enemies,40);
-      if(target && distance(target,cast.point)<=target.radius+5) event.target=target;
-    }
+    event.geometry=cast;
   }
   if (s.role===1 || s.role===2 || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind);
   const weatherPower=new Map();

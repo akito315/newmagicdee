@@ -41,45 +41,18 @@ function drawSignatureRite(rite,time){
   if(elapsed<0 || elapsed>=riteDuration)return;
   const frame=matchReducedMotion.matches ? 7 : celIndex(elapsed/riteDuration);
   const age=(frame+.5)*riteDuration/spellCelCount;
-  const wind=clamp(age/riteImpact,0,1),release=clamp((age-riteImpact)/(riteDuration-riteImpact),0,1);
-  const r=rite.radius,role=rite.node.hero,ink=riteColors[role];
-  ctx.save();ctx.translate(rite.x,rite.y);ctx.rotate(rite.angle);
-  ctx.globalAlpha*=Math.min(1,(1-release)*3);
-  const lanes={single:1,pair:2,triple:3,straight:5,flush:5,house:3,four:4,royal:8}[rite.node.pattern];
-  for(let i=0;i<lanes;i++){
-    const angle=i*TAU/lanes;
-    ctx.save();ctx.rotate(angle);
-    switch(role){
-      case 0:{
-        const echo=Math.max(0,1-Math.abs(age-riteImpact-.18)/.12);
-        spellBlade(r*(1-wind),-r*.18,r*(.26+.48*wind),r*.35,r*.14,r*.09,ink);
-        if(echo>0)spellBlade(r*.81,r*.12,-r*.72*echo,-r*.29,-r*.19,r*.07,'#a5e4ff');
-        break;
-      }
-      case 1:{
-        const knot=r*(.85-.61*wind+.26*release);
-        for(let j=-1;j<2;j++)spellCurve(r*.92,j*r*.32,knot,r*(1-wind)*.6,knot,-j*r*.19,ink,1.8);
-        basalt(knot,0,3,8,1,'#ffeab3');break;
-      }
-      case 2:{
-        const jaw=r*(.81-.54*wind+.31*release);
-        basalt(jaw,r*.07,r*.16,r*.39,-r*.12,ink);
-        if(release)spellBlade(jaw,0,-r*.46,r*.12,-r*.11,5,rite.color);
-        break;
-      }
-      case 3:{
-        const recoil=r*.12*Math.sin(release*Math.PI);
-        for(const j of [-1,1])spellCurve(r*.92+recoil,j*6,r*.65,j*6,r*.52+recoil,j*6,ink,3);
-        if(release)spellBlade(r*.52,0,-r*.54,0,0,6*(1-release),rite.color);
-        break;
-      }
-    }
-    ctx.restore();
+  const {node,radius}=rite;
+  // Talent damage resolves in a disk even when the triggering hand is directional.
+  const type=spells[node.pattern].shape==='area' ? node.pattern : ['four','flush','pair','royal'][node.hero];
+  const f={x:rite.x,y:rite.y,mask:rite.mask,type,blastRadius:radius};
+  if(age<riteImpact){
+    const diameter=radius*(.12+.33*age/riteImpact);
+    drawCel(spellCels,spellMaterials[rite.mask].tile,frame,rite.x-diameter/2,rite.y-diameter/2,diameter,diameter);
+    return;
   }
-  ctx.restore();
-  if(age>=riteImpact){
-    // Show the hand's own motif inside the talent's independent circular hit area.
-    const f={x:rite.x,y:rite.y,ox:rite.x,oy:rite.y,mask:rite.mask,type:rite.node.pattern,blastRadius:r};
-    paintHandSpell(f,release*handLifetimes[f.type],matchReducedMotion.matches);
+  const release=(age-riteImpact)/(riteDuration-riteImpact);
+  paintHandSpell(f,release*handLifetimes[type],matchReducedMotion.matches);
+  if(node.hero===0 && age>=riteImpact+.18){
+    paintHandSpell({...f,type:'pair',echo:true},(age-riteImpact-.18)*1.2,matchReducedMotion.matches);
   }
 }
