@@ -61,8 +61,8 @@ const spells = {
 const waves = Array.from({ length: 20 }, (_, index) => {
   const number = index + 1;
   return {
-    count: 12 + index * 2,
-    delay: index === 0 ? 2.4 : Math.max(.62, 1.65 - index * .065),
+    count: 16 + index * 3,
+    delay: index === 0 ? 1.7 : Math.max(.52, 1.47 - index * .055),
     speed: [24 + Math.min(28, index * 3), 32 + Math.min(42, index * 4)],
     kind: number % 10 === 0 ? 'boss' : number % 5 === 0 ? 'captain' : 'normal',
   };
@@ -488,7 +488,7 @@ function refreshHud() {
   const s = game.siege;
   const waiting = s.role === 3 ? s.turretKits === 0 : s.cloneReady > game.time;
   fixedSkillButton.textContent = s.placing ? '指定' : waiting ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
-  if (s.role === 2 || s.role === 3) {
+  if (s.role !== 0) {
     const count = s.units.length+'/'+reserveLimit(s);
     fixedSkillButton.dataset.count = s.role === 3 ? '場上 '+count : count;
   } else delete fixedSkillButton.dataset.count;
@@ -975,7 +975,8 @@ function spawnEnemy() {
   const normalHp = (training ? 24 : 34 + game.wave * 5) + (shooter ? 12 : 0);
   const siegeTier = Math.floor((game.wave+1)/3);
   const baseHp = boss ? 630 + game.wave * 25 : captain ? 215 + game.wave * 16 : rare ? normalHp * 2.5 : normalHp;
-  const hp = Math.round(baseHp * (1 + siegeTier*.20));
+  const reinforcement = training ? 0 : game.spawned / (wave.count-1);
+  const hp = Math.round(baseHp * (1 + siegeTier*.20) * (1 + reinforcement*.12));
   const x = training && game.spawned < 3 ? W / 2 + [0, -110, 120][game.spawned] : random(LEFT + 40, RIGHT - 40);
   const skin = boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0;
   game.enemies.push({
@@ -1130,7 +1131,7 @@ function update(dt) {
 
   if (game.spawned < waves[game.wave].count && game.time >= game.nextSpawn) {
     spawnEnemy();
-    game.nextSpawn = game.time + waves[game.wave].delay;
+    game.nextSpawn = game.time + (game.wave === 0 && game.spawned < 3 ? 2.4 : waves[game.wave].delay);
   }
   tickSiege(dt);
   const storm = kind => game.siege.fields.some(f=>f.kind===kind);
@@ -1302,7 +1303,13 @@ function displayReward() {
   showPanel(source==='opening' ? '開局三選一' : '三選一增幅', rewardSources[source] + ' · 選擇一項增幅', false, '手牌上限 ' + game.handLimit + ' 張');
   const options = rewards.filter(r=>!r.available || r.available());
   shuffle(options);
-  if (source==='milestone') options.unshift({name:kitNames[game.siege.role]+'強化',describe:()=> game.siege.role===2 ? '陷阱爆炸半徑 +8，提升威力' : kitNames[game.siege.role]+'上限 +1，提升技能威力',apply:()=>game.siege.tier++});
+  if (source==='milestone') {
+    const s=game.siege;
+    let effect=kitNames[s.role]+'上限 +1，提升技能威力';
+    if (s.role===2) effect='陷阱爆炸半徑 +8，提升威力';
+    if (s.role===1 && reserveLimit(s)===elements.length) effect='提升四元素傀儡攻擊威力';
+    options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>s.tier++});
+  }
   const buttons = Array.from({length:3}, () => {
     const rarity = rollRarity(source);
     const index = options.findIndex(option => !option.legendaryOnly || rarity === rarities.length - 1);

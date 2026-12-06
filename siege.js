@@ -2,7 +2,7 @@
 
 const roster = [
   ['主角', '元素法師', '自行走位的幻影分身，跟隨出牌同步施法。'],
-  ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，全場攻擊最近敵人，可用對應元素牌強化。'],
+  ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，以元素普攻打全場最近敵人；同元素牌提升普攻威力。'],
   ['宿敵', '陷阱法師', '最多九陣。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。'],
   ['跟班', '魔導器工匠', '建造元素箭塔，魔箭在敵群之間彈跳衰減。'],
 ];
@@ -25,7 +25,7 @@ function chooseCharacter() {
 }
 
 const weapons = [
-  {name:'燼晶杖', rarity:'精良', icon:'焰', effect:'火彈濺射 · 火系牌傷害 +15%', element:0},
+  {name:'燼晶杖', rarity:'精良', icon:'焰', effect:'火彈濺射半徑 68 · 火系牌傷害 +15%', element:0, splash:68},
   {name:'雙弦風弩', rarity:'稀有', icon:'羽', effect:'分射兩敵 · 攻速 +20%', element:3},
   {name:'星紋重錘', rarity:'稀有', icon:'鎚', effect:'重擊單體 · 作用範圍 +15%', element:null},
 ];
@@ -52,7 +52,7 @@ const gearCatalog = [
     {slot:'weapon',name:'玄岩戰錘',rarity:'精良',element:2,damage:12,push:12,effect:'土系重擊 12 點，擊退 12 距離'},
     {slot:'weapon',name:'餘燼香爐',rarity:'稀有',element:0,damage:8,splash:90,effect:'火擊濺射半徑 90，火系牌傷害 +15%'},
     {slot:'weapon',name:'風葉長弓',rarity:'稀有',element:3,damage:8,interval:1.65,effect:'每 1.65 秒發射風箭並分射，普攻加速 20%'},
-    {slot:'weapon',name:'冰棘三叉戟',rarity:'史詩',element:1,damage:10,root:1,effect:'水擊 10 點，命中定身 1 秒'},
+    {slot:'weapon',name:'冰棘三叉戟',rarity:'史詩',element:1,damage:10,root:1,pierce:true,effect:'水擊 10 點，定身 1 秒，穿透至後方一名敵人'},
     {slot:'weapon',name:'隕星權杖',rarity:'史詩',element:2,damage:18,push:22,interval:3,effect:'每 3 秒造成 18 點土傷，擊退 22 距離'},
     {slot:'armor',name:'哨兵護脛',rarity:'普通',stride:.08,effect:'牆上移速 +8%'},
     {slot:'armor',name:'灰巷斗篷',rarity:'普通',grace:.12,effect:'受擊無敵延長 0.12 秒'},
@@ -155,7 +155,7 @@ function beginClone() {
     deployReserve({x,y});
     startFixedCooldown(3);
     addSparks(x,y,'#f1cd80',18,'star');
-    showNotice('已召喚隨行傀儡');
+    showNotice('已召喚'+elements[s.units.at(-1).element].name+'傀儡 · '+s.units.length+'/'+reserveLimit(s));
     return;
   }
   s.placing = !s.placing;
@@ -211,6 +211,29 @@ function bolt(origin, enemy, damage, art, element = null) {
 
 const autoRange = 280;
 
+function weaponImpact(weapon, origin, target, damage, element, maxRange) {
+  if (weapon?.splash) {
+    for (const other of game.enemies) {
+      if (other === target || other.hp <= 0 || distance(target,other) >= weapon.splash) continue;
+      strike(other,damage*(1+affinityFor(element,other.element)),elements[element].light);
+    }
+  }
+  if (!weapon?.pierce) return;
+  const length=distance(origin,target);
+  if (!length) return;
+  const dx=(target.x-origin.x)/length, dy=(target.y-origin.y)/length;
+  let next=null, nearestDepth=Infinity;
+  for (const other of game.enemies) {
+    if (other===target || other.hp<=0 || distance(origin,other)>maxRange) continue;
+    const x=other.x-target.x, y=other.y-target.y;
+    const depth=x*dx+y*dy;
+    if (depth<=0 || depth>=nearestDepth || Math.abs(x*dy-y*dx)>other.radius+4) continue;
+    next=other;
+    nearestDepth=depth;
+  }
+  if (next) bolt(target,next,damage,element,element);
+}
+
 function weaponFire(weapon, origin, enemy) {
   const power = game.power * multiplier();
   bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element);
@@ -221,9 +244,8 @@ function weaponFire(weapon, origin, enemy) {
   } else if (weapon.element === 3) {
     const other = nearest(enemy,game.enemies.filter(e => e !== enemy && distance(origin,e)<=autoRange),240);
     if (other) bolt(origin,other,5*power,3,3);
-  } else if (weapon.element === 0) {
-    for (const other of game.enemies) if (other !== enemy && distance(enemy,other)<(weapon.splash ?? 68)) strike(other,3*power*(1+affinityFor(0,other.element)),'#ffa46d');
   }
+  weaponImpact(weapon,origin,enemy,weapon.pierce ? weapon.damage*.65*power : 3*power,weapon.element,autoRange);
 }
 
 function pulseField(field) {
@@ -607,13 +629,18 @@ function drawSiege(time) {
 const trapLimit = 9;
 const kitNames = ['分身','傀儡','陷阱','箭塔'];
 function reserveLimit(s) {
+  if (s.role === 1) return Math.min(2 + s.tier, elements.length);
   return s.role === 2 ? trapLimit : 1 + s.tier;
 }
 
 function deployReserve(point) {
   const s=game.siege;
   if (s.units.length >= reserveLimit(s)) s.units.shift();
-  s.units.push({...point,element:s.unitsPlaced++%4,next:game.time+.7,
+  let element = s.unitsPlaced++ % elements.length;
+  if (s.role === 1) {
+    while (s.units.some(unit => unit.element === element)) element = (element + 1) % elements.length;
+  }
+  s.units.push({...point,element,next:game.time+.7,
     placed:game.time,size:46,blastBonus:0,boost:1,hp:s.role===3 ? 16 : undefined,maxHp:s.role===3 ? 16 : undefined});
 }
 function blastRadius(trap) {
@@ -676,9 +703,6 @@ function reserveCast(cast,type,cards,field) {
     for(const u of s.units) {
       const matches = cards.filter(c=>c.element===u.element).length;
       u.boost += matches*.18/u.boost;
-      u.spellType=type;u.spellMask=cast.elementMask;
-      u.castPower = charge*(matches ? .85 : .4);
-      u.next=game.time;
     }
   } else if(s.role===2) {
     const targets=s.units.filter(trap => field || distance(trap,cast.point)<=35 ||
@@ -736,12 +760,16 @@ function tickReserve(dt) {
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
     const e = focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange);
     if(!e) continue;
-    const power=(13+4*s.tier+(u.castPower || 0))*u.boost*game.power*multiplier();
-    if(u.castPower) queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
-    u.castPower=0;
+    const chargedShot = s.role === 3 ? u.castPower || 0 : 0;
+    const power=(13+4*s.tier+chargedShot)*u.boost*game.power*multiplier();
+    if(chargedShot) {
+      queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
+      u.castPower=0;
+    }
     if(s.role===1) {u.firedAt=game.time;u.lookRight=e.x>u.x;}
     const origin = s.role === 3 ? aimTurret(u,e) : u;
     bolt(origin,e,power,u.element,u.element);
+    if(s.role===1) weaponImpact(s.weapon,origin,e,power*(s.weapon?.pierce ? .65 : .5),u.element,attackRange);
     if(s.role===3) {
       const struck=new Set([e]);
       let last=e;
