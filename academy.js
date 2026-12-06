@@ -37,6 +37,12 @@ function roleAvailable(index) {
     (authorAccess() || academyProfile.owned.includes(rolePurchases[index])));
 }
 
+const puppetTechniqueNotes = {
+  ward:'操偶師無敵 3.5 秒。',
+  frost:'操偶師定身 340 單位內敵人 3 秒。',
+  surge:'操偶師護住前方 165 單位、左右各 260 單位，擊退 120，領主 30。',
+  arc:'操偶師可連擊五敵，跳距 220，基礎傷害依次為 40、34、28、22、16。'
+};
 const studies = [
   {id:'stride',name:'輕步',cost:80,detail:'四名角色移速 +7%。',tactic:'遠攻波橫移避彈時，更快穿過兩輪射擊之間的空隙。'},
   {id:'mana',name:'魔力儲備',cost:150,detail:'開局 MP 與上限各 +1。',tactic:'同花順消耗 5 MP。留多一點魔力，可以接出一手對子。'},
@@ -321,7 +327,7 @@ function renderItem(item,message='') {
   const action=document.getElementById('detail-action');
   document.getElementById('detail-kind').textContent=item.role!==undefined ? '角色契約' : item.cd ? '固定技能 · 技 2' : item.hero!==undefined ? roster[item.hero][0]+'專屬天賦' : '共通天賦';
   document.getElementById('detail-name').textContent=item.name;
-  document.getElementById('detail-copy').textContent=item.detail;
+  document.getElementById('detail-copy').textContent=[item.detail,puppetTechniqueNotes[item.id]].filter(Boolean).join(' ');
   document.getElementById('detail-tactic').textContent=item.tactic || ['分身跟牌施法。把大牌留到分身仍在場時打出。','走位和配牌交給你，傀儡自行選敵。適合專心熟習牌型。','先佈雷再用混合牌掃過地雷，準備迎擊密集敵群。','瞄準箭塔可單獨下令。瞄準敵人可一邊直擊，一邊指揮附近箭塔。'][item.role];
   document.getElementById('detail-art').replaceChildren(academyArt(item));
   document.getElementById('detail-price').replaceChildren(goldPrice(item.cost));
@@ -433,6 +439,10 @@ function applyStudies() {
   if(owned.includes('mana')){game.player.maxMana++;game.player.mana++;}
   if(owned.includes('masonry')) game.gateRepair+=2;
   game.extraSkill=studies.find(item=>item.cd && item.id===academyProfile.equipped);
+  if(game.siege.role===1 && game.extraSkill){
+    const skill=game.extraSkill;
+    game.extraSkill={...skill,detail:'技 2 · '+puppetTechniqueNotes[skill.id]+' 冷卻 '+skill.cd+' 秒。'};
+  }
   game.extraReady=0;
   game.hasResonance=owned.includes('resonance');
   game.lastHandElement=null;
@@ -443,14 +453,17 @@ function useExtraSkill() {
   if(mode!=='playing' || orientationBlocked || !game.extraSkill || game.extraReady>game.time) return;
   if (castStillCooling()) return;
   const {player,extraSkill}=game;
+  const conductor=game.siege.role===1;
+  const depth=conductor ? 165 : 120, width=conductor ? 260 : 180;
+  const arcPower=conductor ? [40,34,28,22,16] : [32,24,16];
   let targets;
   if(extraSkill.id==='surge'){
-    targets=game.enemies.filter(e=>e.hp>0 && e.y>=WALL_TOP-120 && e.y<=WALL_TOP && Math.abs(e.x-player.x)<=180);
+    targets=game.enemies.filter(e=>e.hp>0 && e.y>=WALL_TOP-depth && e.y<=WALL_TOP && Math.abs(e.x-player.x)<=width);
   } else if(extraSkill.id==='arc'){
     const first=game.enemies.reduce((best,e)=>e.hp>0 && (!best || e.y>best.y) ? e : best,null);
     targets=first ? [first] : [];
-    while(targets.length && targets.length<3){
-      const next=nearest(targets.at(-1),game.enemies.filter(e=>e.hp>0 && !targets.includes(e)),160);
+    while(targets.length && targets.length<arcPower.length){
+      const next=nearest(targets.at(-1),game.enemies.filter(e=>e.hp>0 && !targets.includes(e)),conductor ? 220 : 160);
       if(!next)break;
       targets.push(next);
     }
@@ -458,31 +471,32 @@ function useExtraSkill() {
   if(targets && !targets.length)return reject(extraSkill.id==='surge' ? '這段城牆前方沒有敵人' : '場上沒有敵人');
   startCastRecovery();
   if(extraSkill.id==='ward'){
-    player.invulnerable=Math.max(player.invulnerable,2);
-    game.wardUntil=game.time+2;
+    game.wardDuration=conductor ? 3.5 : 2;
+    player.invulnerable=Math.max(player.invulnerable,game.wardDuration);
+    game.wardUntil=game.time+game.wardDuration;
     addSparks(player.x,player.y,'#ffdfa0',18,'star');
   } else if(extraSkill.id==='surge'){
     for(const enemy of targets){
-      enemy.y=Math.max(24,enemy.y-(enemy.boss ? 20 : 80));
+      enemy.y=Math.max(24,enemy.y-(enemy.boss ? 20 : 80)*(conductor ? 1.5 : 1));
       if(enemy.breachStart!=null) interruptBreach(enemy);
       addSparks(enemy.x,enemy.y,'#91e7d6',6,'shard');
     }
-    game.techEffect={kind:'surge',start:game.time,x:player.x,y:WALL_TOP};
+    game.techEffect={kind:'surge',depth,width,start:game.time,x:player.x,y:WALL_TOP};
   } else if(extraSkill.id==='arc'){
     const points=[{x:player.x,y:player.y-18}];
     for(const [i,enemy] of targets.entries()){
       points.push({x:enemy.x,y:enemy.y-10});
-      strike(enemy,[32,24,16][i]*game.power,'#dac1ff',1,extraSkill.name);
+      strike(enemy,arcPower[i]*game.power,'#dac1ff',1,extraSkill.name);
     }
     game.techEffect={kind:'arc',start:game.time,points};
   } else if(extraSkill.id==='frost'){
     for(const enemy of game.enemies){
-      if(enemy.hp<=0 || distance(player,enemy)>250)continue;
-      enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+2);
+      if(enemy.hp<=0 || distance(player,enemy)>(conductor ? 340 : 250))continue;
+      enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+(conductor ? 3 : 2));
       addSparks(enemy.x,enemy.y,'#a8e4ff',6,'shard');
     }
     game.frostPulse=game.time;
-    game.frostOrigin={x:player.x,y:player.y};
+    game.frostOrigin={x:player.x,y:player.y,radius:conductor ? 340 : 250};
   }
   game.extraStarted=game.time;
   game.extraReady=game.time+extraSkill.cd*game.siege.skillCooldownScale;

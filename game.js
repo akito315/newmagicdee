@@ -10,6 +10,14 @@ const ghosts = byId('ghosts');
 const apprentice = new Image();
 apprentice.src = 'assets/apprentice-eight.webp';
 const heroArtNames = ['apprentice', 'puppeteer', 'trap-mage', 'artificer'];
+const conductorArt = new Image();
+conductorArt.src = 'assets/puppeteer-conduct.webp';
+const conductorHands = [[43,91,116,92],[44,86,122,89],[92,94,121,82],[62,92,122,86],[61,89,118,90],[37,86,97,92],[39,82,68,94],[38,89,116,86]];
+function conductorPose(player,time) {
+  const dir=player.moving ? player.walkFacing ?? player.facing : player.facing;
+  const phase=Math.floor(time*9)%12;
+  return {dir,phase};
+}
 const heroStrides = [];
 const heroSprites = heroArtNames.map(name => {
   const sprite = new Image();
@@ -122,6 +130,24 @@ const relativeAimSensitivity = .8;
 let padAim = null;
 let thumbAim = null;
 let padCursor = -1;
+let handStickHeld = false;
+function readHandStick(axis, available) {
+  const strength = Math.max(Math.abs(axis.x), Math.abs(axis.y));
+  if (strength < .28) handStickHeld = false;
+  if (strength < .58 || handStickHeld) return;
+  handStickHeld = true;
+  if (!available || !game?.hand.length) return;
+  if (Math.abs(axis.x) > Math.abs(axis.y)) {
+    const step = Math.sign(axis.x);
+    padCursor = padCursor < 0 ? (step > 0 ? 0 : game.hand.length - 1) :
+      (padCursor + step + game.hand.length) % game.hand.length;
+  } else {
+    padCursor = Math.max(0,padCursor);
+    const id = game.hand[padCursor].id;
+    if (selected.has(id) !== (axis.y < 0)) changeSelection(id);
+  }
+  refreshSelection();
+}
 let padId = null;
 let previousButtons = [];
 let padActive = false;
@@ -173,6 +199,7 @@ function updateJoystick(event) {
 
 function useGamepad(active) {
   if (padActive === active) return;
+  if(active && guideInput && guideInput!=='pad')resetHudGuide();
   padActive = active;
   stage.classList.toggle('using-gamepad', active);
   if (game) refreshSelection();
@@ -407,6 +434,7 @@ function pollGamepad(dt) {
   const index = pad?.index ?? null;
   if (index !== padId) {
     previousButtons = [];
+    handStickHeld=false;
     padAim = null;
     padId = index;
   }
@@ -427,6 +455,7 @@ function pollGamepad(dt) {
   const right = stick(pad.axes[2], pad.axes[3]);
   if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
 
+  readHandStick(right, mode==='playing' && !guideOwner && !game.siege.placing && !pointer && !thumbAim && !padAim && !buttons[7] && !buttons[2] && !buttons[3]);
   if(mode==='playing' && pollGuidePad(pressed,right,left)) return;
   if(mode==='playing' && pressed(6)){
     padMove=left;
@@ -526,7 +555,7 @@ function pollGamepad(dt) {
   }
   if (pressed(7)) {
     const spell = spells[handType(chosenCards())];
-    if (!spell) return reject(selected.size ? '牌型未成立' : '按左搖桿選牌');
+    if (!spell) return reject(selected.size ? '牌型未成立' : '右搖桿左右移，向上揀牌');
     if (spell.cost > game.player.mana) return reject('Mana 不足');
     padAim = { x: game.player.x, y: game.player.y - spell.reach * .7 };
   }
@@ -900,6 +929,11 @@ function moveThumbAim(event) {
   const dx = event.clientX - a.x, dy = event.clientY - a.y;
   const travel = Math.hypot(dx, dy);
   a.maxTravel = Math.max(a.maxTravel, travel);
+  if (a.placing && game.siege.role===2) {
+    a.velocity = travel < 4 ? {x:0,y:0} : {x:dx / Math.max(20,travel), y:dy / Math.max(20,travel)};
+    a.point ??= {...a.origin};
+    return;
+  }
   a.cancel = a.maxTravel >= 5 && travel < 5;
   if (!a.origin || a.maxTravel < 5) return;
   const scale = viewSpan / canvas.getBoundingClientRect().width * 2.5 * relativeAimSensitivity;
@@ -1418,7 +1452,13 @@ function collect(drop) {
         game.levelsSinceHandGrowth = 0;
       }
     }
-    if (game.level % 6 === 0 && (game.siege.role === 0 || game.level <= 18)) game.rewards.push('milestone');
+    if (game.level % 6 === 0 && game.level <= 18) {
+      const s=game.siege;
+      s.tier++;
+      if (s.role===0) addClones(s.summonFactor);
+      if (s.role===1) musterPuppets();
+      showNotice(signatureNames[s.role]+' · Lv '+(s.tier+1),2);
+    }
   }
   if (drop.reward && (drop.reward !== 'rare' || (game.wave + 1) % 5 === 3)) game.rewards.push(drop.reward);
   soundscape.play('drop');
@@ -1667,19 +1707,6 @@ function update(dt) {
   }
 }
 
-const cloneGrowth = {
-  name:'分身強化', skillRole:0,
-  describe:()=>{
-    const s=game.siege, next=clonesPerCast(s)+s.summonFactor;
-    return '即時召出 '+s.summonFactor+' 個分身；本局每次施技由 '+clonesPerCast(s)+' 增至 '+next+' 個，可重複選取。';
-  },
-  apply:()=>{
-    const s=game.siege;
-    s.tier++;
-    addClones(s.summonFactor);
-  }
-};
-
 const rewards = [
   {
     name:'倍化術式', icon:18, legendaryOnly:true,
@@ -1798,19 +1825,7 @@ function displayReward() {
   const source = game.rewards.shift();
   showPanel(source==='opening' ? '開局三選一' : '三選一增幅', rewardSources[source] + ' · 選擇一項增幅', '手牌上限 ' + game.handLimit + ' 張');
   const options = rewards.filter(r=>!r.available || r.available());
-  const isCloneReward=game.siege.role===0;
-  if (isCloneReward && source!=='milestone') options.push(cloneGrowth);
   shuffle(options);
-  if (source==='milestone' && isCloneReward) {
-    options.unshift(cloneGrowth);
-  } else if (source==='milestone') {
-    const s=game.siege;
-    let effect=kitNames[s.role]+'上限 +'+s.summonFactor+'，提升技能威力';
-    if (s.role===3) effect='箭塔基礎威力由 '+(13+4*s.tier)+' 升至 '+(17+4*s.tier)+'，同時提高各跳傷害';
-    if (s.role===2) effect='每枚最多爆 '+trapBlastLimit(s,s.tier+1)+' 次，基礎半徑 +10，提升威力';
-    if (s.role===1 && s.tier>=2) effect='提升全體傀儡攻擊威力';
-    options.unshift({name:kitNames[s.role]+'強化',skillRole:s.role,describe:()=>effect,apply:()=>{s.tier++;musterPuppets();}});
-  }
   const canFinish=option=>deviceEvolutions.some(recipe=>
     !game.devices.evolved.has(recipe.id) && recipe.parts.includes(option.name) &&
     recipe.parts.some(part=>part!==option.name && game.augments.some(a=>a.name===part)));
@@ -2162,7 +2177,7 @@ function drawHeroAction(sprite, player, time) {
   const acting = age < .36;
   const pose = acting ? castPoses[clamp(Math.floor(age/.36*10),0,9)] : null;
   const breath = player.moving ? 0 : .6 * Math.sin(time * 3);
-  if (acting) {
+  if (acting && game.siege.role!==1) {
     const role = game.siege.role;
     const colors = ['#ffad65','#ffd486','#9dbbff','#80e8ce'];
     ctx.save();
@@ -2174,14 +2189,21 @@ function drawHeroAction(sprite, player, time) {
     const radius = 16+age*30;
     ctx.lineWidth=2;
     ctx.beginPath();
-    if (role===1) {
-      for (const x of [-12,0,12]) {ctx.moveTo(x,-50);ctx.lineTo(x+5,6);}
-    } else if (role===2) {
+    if (role===2) {
       for(let i=0;i<=4;i++){const a=i*Math.PI/2;ctx.lineTo(radius*Math.cos(a),radius*Math.sin(a));}
     } else {
       for(let i=0;i<3;i++){const a=i*TAU/3;ctx.moveTo(radius*Math.cos(a),radius*Math.sin(a));ctx.arc(0,0,radius,a,a+1.55);}
     }
     ctx.stroke();ctx.restore();
+  }
+  if (game.siege.role===1 && conductorArt.naturalWidth) {
+    const {dir,phase}=conductorPose(player,time);
+    const cell=conductorArt.naturalWidth/8;
+    const step=player.moving ? Math.floor(player.walkPhase*12)%12 : 0;
+    const seam=Math.round(cell*.68);
+    ctx.drawImage(conductorArt,dir*cell,phase*cell,cell,seam,-35,-56,70,70*seam/cell);
+    ctx.drawImage(conductorArt,dir*cell,step*cell+seam,cell,cell-seam,-35,-56+70*seam/cell,70,70*(1-seam/cell));
+    return;
   }
   const stride = strideArt(game.siege.role);
   if (player.moving && stride.naturalWidth) {
@@ -2358,7 +2380,7 @@ function render(time) {
     const t=clamp((time-game.frostPulse)/.65,0,1);
     ctx.save();
     ctx.globalCompositeOperation='screen';ctx.globalAlpha=(1-t)*.76;
-    const radius=250*(1-Math.pow(1-t,3)), center=game.frostOrigin;
+    const radius=game.frostOrigin.radius*(1-Math.pow(1-t,3)), center=game.frostOrigin;
     ctx.strokeStyle='#a4e6ff';ctx.lineWidth=2;
     ctx.beginPath();ctx.arc(center.x,center.y,radius,0,TAU);ctx.stroke();
     for(let i=0;i<(matchReducedMotion.matches?4:12);i++){
@@ -2369,9 +2391,9 @@ function render(time) {
   }
   drawAcademyTechnique(time);
   if(game.wardUntil>time){
-    const age=2-(game.wardUntil-time);
+    const age=game.wardDuration-(game.wardUntil-time);
     ctx.save();ctx.translate(game.player.x,game.player.y-17);
-    ctx.globalCompositeOperation='screen';ctx.globalAlpha=Math.min(1,age*8,(2-age)*4)*.8;
+    ctx.globalCompositeOperation='screen';ctx.globalAlpha=Math.min(1,age*8,(game.wardDuration-age)*4)*.8;
     for(let i=0;i<3;i++){
       const a=age*2+i*TAU/3;
       ctx.beginPath();ctx.strokeStyle=i===1?'#adbcff':'#fbd696';
@@ -2467,6 +2489,12 @@ function frame(now) {
     const focused=focusSetting.checked && assistPointer===null && (selected.size>0 || pointer?.cardId!=null || thumbAim?.cardId!=null ||
       game.siege.placing || padAim || pendingSkillButton());
     stage.classList.toggle('card-focus',focused);
+    if (thumbAim?.placing && game.siege.role===2 && thumbAim.velocity) {
+      const a=thumbAim;
+      a.point.x=clamp(a.point.x+a.velocity.x*560*dt,LEFT,RIGHT);
+      a.point.y=clamp(a.point.y+a.velocity.y*560*dt,24,WALL_BOTTOM);
+      game.siege.cursor=a.point;
+    }
     update(focused ? dt*.5 : dt);
     if (now >= hudRefresh || mode !== 'playing') {
       refreshHud();

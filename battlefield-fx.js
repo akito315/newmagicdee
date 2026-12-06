@@ -465,13 +465,13 @@ function drawAcademyTechnique(time){
   ctx.globalCompositeOperation='screen';
   ctx.globalAlpha=Math.min(1,(1-t)*2);
   if(fx.kind==='surge'){
-    const depth=120*(1-(1-t)**2);
+    const depth=fx.depth*(1-(1-t)**2);
     for(let i=0;i<3;i++){
       const y=fx.y-depth+i*6;
-      const wave=ctx.createLinearGradient(fx.x-180,0,fx.x+180,0);
+      const wave=ctx.createLinearGradient(fx.x-fx.width,0,fx.x+fx.width,0);
       wave.addColorStop(0,'#80edd600');wave.addColorStop(.25,'#a6f1d9');wave.addColorStop(.75,'#a6f1d9');wave.addColorStop(1,'#80edd600');
-      ctx.strokeStyle=wave;ctx.lineWidth=4-i;ctx.beginPath();ctx.moveTo(fx.x-180,y+6);
-      ctx.bezierCurveTo(fx.x-95,y-12,fx.x+85,y-12,fx.x+180,y+6);ctx.stroke();
+      ctx.strokeStyle=wave;ctx.lineWidth=4-i;ctx.beginPath();ctx.moveTo(fx.x-fx.width,y+6);
+      ctx.bezierCurveTo(fx.x-95,y-12,fx.x+85,y-12,fx.x+fx.width,y+6);ctx.stroke();
     }
   } else {
     for(let j=1;j<fx.points.length;j++){

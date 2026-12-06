@@ -15,7 +15,7 @@ function guideDetails(button) {
   if(button===fixedSkillButton){
     const descriptions=[
       '分身複製召喚時嘅 HP、能力、裝備同增幅，跟你同步出牌。各自有血量，造成 90% 傷害，承受 110% 傷害。',
-      '你同傀儡可以一齊邊行邊射，傀儡喺你 25 個身位內沿牆頂巡守。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。普通傀儡可合擊。',
+      '你同傀儡可以一齊邊行邊射，傀儡喺你 25 個身位內沿牆頂巡守。每具射程 450。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。普通傀儡可合擊。',
       '將地雷拋向指定位置。用元素牌打中可附魔，每枚最多引爆 '+trapBlastLimit(s)+' 次。',
       '在城牆前緣架塔，再向敵人出牌指揮連射。彈射最多連跳十一個敵人。'
     ];
@@ -97,7 +97,10 @@ document.addEventListener('pointermove',event=>{
   if(mode!=='playing' || orientationBlocked)return;
   if(event.pointerType==='touch'){
     if(guidePress?.id!==event.pointerId)return;
-    if(guidePress.inspecting){event.stopPropagation();return;}
+    if(guidePress.inspecting){
+      if(!overElement(event,guidePress.button))closeGuide();
+      event.stopPropagation();return;
+    }
     if(Math.hypot(event.clientX-guidePress.x,event.clientY-guidePress.y)>=5){
       clearTimeout(guideTimer);guidePress=null;
     }
@@ -133,8 +136,14 @@ stage.addEventListener('click',event=>{
 stage.addEventListener('contextmenu',event=>{
   if(guidePress || guideAt(event)){event.preventDefault();event.stopImmediatePropagation();}
 },true);
+let keyboardGuideFocus=false;
+document.addEventListener('keydown',()=>{keyboardGuideFocus=true;},true);
+document.addEventListener('pointerdown',()=>{keyboardGuideFocus=false;},true);
+window.addEventListener('lostpointercapture',event=>{
+  if(guidePress?.id===event.pointerId){clearTimeout(guideTimer);guidePress=null;closeGuide();}
+},true);
 stage.addEventListener('focusin',event=>{
-  if(event.target.matches('[data-guide]:focus-visible') && (guideInput!=='touch' && !guidePress))openGuide(event.target,'keyboard');
+  if(keyboardGuideFocus && event.target.matches('[data-guide]:focus-visible') && (guideInput!=='touch' && !guidePress))openGuide(event.target,'keyboard');
 });
 stage.addEventListener('focusout',()=>{if(guideInput==='keyboard')closeGuide();});
 window.addEventListener('blur',resetHudGuide);
@@ -150,7 +159,7 @@ function pollGuidePad(pressed,right,left) {
   }
   if(guideInput!=='pad')return false;
   padMove=left;
-  if(pressed(0)){resetHudGuide();return true;}
+  if(pressed(0)||pressed(1)){resetHudGuide();return true;}
   if(pressed(9)){resetHudGuide();pause();return true;}
   const axis=Math.abs(right.x)>Math.abs(right.y)?right.x:right.y;
   const direction=Math.abs(axis)>.55?Math.sign(axis):0;

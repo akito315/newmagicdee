@@ -1078,3 +1078,12 @@ html.touch-device, #training:not(:empty) {
     width:min(calc(100% - var(--hand-start) - var(--rail-clearance)),37%,680px);
   }
 }
+
+.using-gamepad #hud #hand .pad-cursor { z-index:35; }
+.using-gamepad #hud #hand .pad-cursor .card-face {
+  outline:3px solid #fff4c1; outline-offset:1px;
+  box-shadow:0 0 0 4px #be812a,0 0 12px 4px #ffd777;
+  animation:hand-cursor-pulse .85s ease-in-out infinite alternate;
+}
+@keyframes hand-cursor-pulse { to { outline-color:white; box-shadow:0 0 0 4px #ebad47,0 0 18px 5px #ffe89c; } }
+@media (prefers-reduced-motion:reduce) { .using-gamepad #hud #hand .pad-cursor .card-face { animation:none; } }

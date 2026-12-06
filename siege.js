@@ -803,6 +803,8 @@ function atlasStamp(image, id, x,y,size, rotation=0) {
   ctx.restore();
 }
 
+const puppetGait = new Image();
+puppetGait.src='assets/puppet-gait.webp';
 const puppetAtlas = new Image();
 puppetAtlas.src='assets/puppet-directions.webp';
 
@@ -812,7 +814,15 @@ function isOrdinaryPuppet(u) {
 
 function drawPuppetWire(u,time){
   const p=game.player,side=u.x>=p.x?1:-1;
-  const x=p.x+side*9*modelScale,y=p.y+12-29*modelScale;
+  const {dir,phase}=conductorPose(p,time);
+  const anchors=conductorHands[dir],i=side<0?0:2,t=phase*Math.PI/6;
+  const x=p.x+(-35+70*(anchors[i]/160+side*(.016+.016*Math.cos(t))))*modelScale;
+  const y=p.y+12+(-68+70*(anchors[i+1]/160-.054-side*.038*Math.sin(t)))*modelScale;
+  const castAge=time-(p.castAt ?? -1);
+  if(castAge>=0 && castAge<.36){
+    ctx.save();ctx.globalAlpha*=1-castAge/.36;ctx.strokeStyle='#ffe1a5';ctx.lineWidth=1;
+    ctx.beginPath();ctx.arc(x,y,2+castAge*12,0,TAU);ctx.stroke();ctx.restore();
+  }
   const dx=u.x-x,dy=u.y-19-y;
   const slack=5+Math.min(18,Math.abs(dx)*.10);
   ctx.save();
@@ -838,7 +848,7 @@ function drawPuppet(u,time) {
   const kick=age>=0 && age<.30 ? Math.sin(Math.PI*age/.30)*(1-age/.30) : 0;
   const step=u.moving ? Math.sin((u.stride || 0)*Math.PI/2) : 0;
   const flying=advanced && (u.element===1 || u.element===3);
-  const lift=flying ? 4+2*Math.sin(time*5+u.element) : Math.abs(step)*1.6;
+  const lift=flying ? 4+2*Math.sin(time*5+u.element) : Math.abs(step)*.65;
   const material=spellMaterials[u.aspect].ink;
   const pose=(advanced?2:0)+(age>=0 && age<.24 ? 1 : 0);
   const cell=puppetAtlas.naturalHeight/4;
@@ -854,9 +864,12 @@ function drawPuppet(u,time) {
   ellipse(0,3,flying?11:13,4,'#100e1888');
   ctx.save();
   ctx.translate(-dx*kick*4,2-lift-dy*kick*3);
-  ctx.rotate(step*.042+dx*kick*.045);
-  ctx.scale(facing>4?-1:1,1+Math.sin(time*3+u.element)*.012-(u.charging ? .025 : 0));
-  ctx.drawImage(puppetAtlas,column*cell,pose*cell,cell,cell,-size/2,-size,size,size);
+  ctx.rotate(dx*kick*.035);
+  ctx.scale(facing>4?-1:1,1);
+  if(u.moving && puppetGait.naturalWidth){
+    const frame=Math.floor((u.stride || 0)*2)%8, tile=puppetGait.naturalWidth/20;
+    ctx.drawImage(puppetGait,column*tile,(pose*8+frame)*tile,tile,tile,-size/2,-size,size,size);
+  } else ctx.drawImage(puppetAtlas,column*cell,pose*cell,cell,cell,-size/2,-size,size,size);
   ctx.restore();
   if(age>=0 && age<.32) {
     ctx.globalAlpha*=1-age/.32;
@@ -1202,6 +1215,7 @@ function reserveCast(cast,type,cards,field) {
 
   }
 }
+const puppetAttackRange = 450;
 const puppetLeash = 25*characterWidth;
 function puppetAttackRate(level){return 1+(level-1)*.01;}
 function puppetLevelUp(){
@@ -1316,7 +1330,7 @@ function musterPuppets(){
 function tryPuppetFusion(leader,target,power) {
   const s=game.siege;
   if (!isOrdinaryPuppet(leader) || game.time<(s.fusionReady || 0)) return;
-  const partners=s.units.filter(u=>isOrdinaryPuppet(u) && u.aspect!==leader.aspect && distance(leader,u)<=(trained('link-span') ? 145 : 120));
+  const partners=s.units.filter(u=>isOrdinaryPuppet(u) && u.aspect!==leader.aspect && distance(u,target)<=puppetAttackRange && distance(leader,u)<=(trained('link-span') ? 145 : 120));
   if (!partners.length || Math.random()>=(trained('duet') ? .25 : .20)) return;
   shuffle(partners);
   const team=[leader,partners.pop()];
@@ -1343,7 +1357,7 @@ function tickReserve(dt) {
   const s=game.siege;
   if(s.role===3 && s.chains.length) advanceTowerChains(s);
   if(s.role===1) settlePuppets();
-  const attackRange = s.role === 1 ? Infinity : towerRange();
+  const attackRange = s.role === 1 ? puppetAttackRange : towerRange();
   for(const u of [...s.units]) {
     if(s.role===2) {
       if (u.flight && game.time >= u.placed) {
@@ -1361,7 +1375,7 @@ function tickReserve(dt) {
     if(game.time<u.next || s.role===3 && game.time>=u.commandUntil) continue;
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
     const besieger = s.role === 1 && nearest(u,game.enemies.filter(enemy =>
-      enemy.breachStart != null || enemy.siegeTime != null && enemy.y >= WALL_TOP - 100));
+      enemy.breachStart != null || enemy.siegeTime != null && enemy.y >= WALL_TOP - 100),attackRange);
     const e = besieger || (focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange));
     if(!e) continue;
     const chargedShot = s.role === 3 ? u.castPower || 0 : 0;
