@@ -40,7 +40,7 @@ function renderRoster(focusRole) {
     button.onclick=async()=>{
       if(!roleAvailable(i)){
         academyReturnRole=i;
-        return showAcademy('roles',i);
+        return showAcademy(i);
       }
       try { await vaultAction(); } catch {}
       if(mode!=='roster')return;

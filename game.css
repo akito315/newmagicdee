@@ -631,31 +631,6 @@ html.touch-device body {
 .report-columns { display:grid; grid-template-columns:1.2fr 1fr; gap:1em; }
 #result-damage>div { display:flex; justify-content:space-between; gap:.5em; padding:.2em .3em; margin:.15em 0; background:linear-gradient(90deg,#30515c var(--share),#202836 var(--share)); }
 #result-damage b { font-variant-numeric:tabular-nums; }
-#academy { width:min(94vw,69rem); max-height:90dvh; padding:clamp(12px,2.1vw,25px); color:#eee3cc; background:linear-gradient(135deg,#222d38,#111724); border:1px solid #ab9067; border-radius:10px; overscroll-behavior:contain; touch-action:pan-y; }
-#academy::backdrop {background:#060912cd;}
-#academy header { display:flex; align-items:center; justify-content:space-between; gap:.8em; }
-#academy h2 {margin:0;color:#f0d198;}
-#academy p,#study-list small {font-size:clamp(12px,1.5vw,15px);line-height:1.4;}
-#study-list small {display:block;color:#d6cdbf;}
-#study-list article {
-  --accent:#c79e61; display:flex; flex-direction:column; align-items:center; text-align:center;
-  gap:.45rem; padding:clamp(8px,1.1vw,17px); border:1px solid #71634f; border-top:2px solid var(--accent); border-radius:5px;
-  background:radial-gradient(ellipse at 50% 15%,#47413a 0%,#202c36 55%,#17202a);
-}
-#study-list article[data-kind="skill"] { --accent:#81b9d2; background:radial-gradient(ellipse at 50% 15%,#30495d,#212c38 55%,#17202a); }
-#study-list article.equipped { border-color:#a7ddf2; }
-#study-list img { width:min(100%,clamp(45px,14dvh,108px)); aspect-ratio:1; object-fit:contain; filter:drop-shadow(0 3px 3px #10131b); }
-#study-list strong { display:block; color:#fff2d6; margin-bottom:.25em; }
-#study-list button { margin-top:auto; width:100%; min-height:44px; }
-
-#academy button {min-height:40px;padding:.35em .7em;white-space:nowrap;}
-#vault-balance,#academy-status {color:#f4ce84;}
-#academy[open] { display:flex; flex-direction:column; }
-#academy header,#academy>p,#academy-status { flex:none; }
-#academy>p { margin:.4em 0; }
-#study-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,123px),1fr)); gap:clamp(5px,.8vw,12px); padding:4px; min-height:0; overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
-#study-list button:disabled { opacity:.63; }
-
 #overlay[data-mode="paused"] #actions { flex-wrap:wrap; gap:.4em; }
 #overlay[data-mode="paused"] #actions button { padding-inline:.75em; }
 
@@ -758,32 +733,56 @@ html.touch-device body {
 }
 #actions .hero-card.sealed { border-color:#756b61; }
 .sealed .roster-skill { filter:saturate(.6); }
-#academy-nav { display:flex; flex:none; gap:.4rem; border-bottom:1px solid #675843; margin:.5rem 0; padding:0 0 .45rem; }
-#academy-nav button { background:#161b29; border-color:#685e54; color:#d7cebd; }
-#academy-nav button[aria-pressed=true] { background:#443728; border-color:#dbc08b; color:#fff2cc; }
-#academy-roles {
-  display:grid; min-height:0; overflow:auto; overscroll-behavior:contain; touch-action:pan-y;
-  grid-template-columns:repeat(4,minmax(0,1fr)); gap:clamp(5px,1vw,14px); padding:4px;
-}
-.contract { display:flex; flex-direction:column; min-width:0; padding:0 0 .5rem; border:1px solid #a88c60;
-  border-radius:5px; color:#fff0d2; overflow:hidden; text-align:center;
-  background:linear-gradient(150deg,#30313a,#1a2029 70%); }
-.contract.sealed { border-color:#736b63; }
-.contract.referred { outline:2px solid #e0bd85; outline-offset:1px; }
-.contract .role-portrait { display:block; flex:none; width:100%; height:clamp(68px,22dvh,180px); margin-bottom:.3rem;
-  background-position:center 22%; background-size:cover; border-bottom:1px solid #a28d6a; }
-.contract strong { font-size:clamp(13px,1.35vw,20px); }
-.contract small { margin:.12em .22em .45em; font-size:clamp(10px,1.1vw,14px); color:#dfd5c4; }
-#academy .contract button { min-height:44px; margin:auto .4rem 0; font-size:clamp(12px,1.1vw,16px);
-  background:linear-gradient(#68502f,#352a22); color:#ffdf9d; border-color:#af935d; }
-#academy .contract button:disabled { background:#1b2029; border-color:#5d5955; color:#c6bdaf; }
-#academy-status:not(:empty) { padding-top:.4em; }
-@media (max-width:570px) {
-  #academy .contract button { padding:.2rem; margin-inline:.2rem; }
-}
-@media (prefers-reduced-motion:no-preference) {
-  .contract.unsealed .role-portrait { animation:contract-reveal .65s ease-out; }
-}
-@keyframes contract-reveal { from { filter:sepia(.9) brightness(1.7); } to { filter:none; } }
-
 #skills #clone.tower-hint { border-color:#c0f9d1; box-shadow:0 0 0 2px #477958,0 0 9px #8edcac; }
+
+/* The gold pile is cell 14 of the same atlas drawn for battlefield coins. */
+.gold-icon { display:inline-block; width:1.35em; height:1.35em; flex:none; vertical-align:middle;
+  background:url('assets/loot-relics.webp?v=0.2h') 66.666667% 100% / 400% 400% no-repeat; }
+.gold-price,#vault-balance { display:inline-flex; gap:.25em; align-items:center; justify-content:center; color:#ffdb92;
+  font-variant-numeric:tabular-nums; }
+#academy,#academy-detail { color:#eee4ce; border:1px solid #b89a65; border-radius:10px;
+  padding:clamp(12px,2vw,24px); overscroll-behavior:contain; touch-action:pan-y;
+  background:radial-gradient(ellipse at 20% 0%,#2b3b46 0,transparent 55%),linear-gradient(135deg,#18252f,#131927 75%);
+  box-shadow:inset 0 0 0 3px #141923,inset 0 0 0 4px #65583f85,0 14px 60px #000a; }
+#academy { width:min(93vw,61rem); max-height:90dvh; }
+#academy[open] { display:flex; flex-direction:column; }
+#academy::backdrop,#academy-detail::backdrop { background:#050810c9; }
+#academy header,#academy-detail header { display:flex; align-items:center; gap:.7rem; flex:none; }
+#academy header { border-bottom:1px solid #92795080; padding-bottom:.55em; }
+#academy h2,#academy-detail h2 { margin:0; font:700 clamp(18px,2.5vw,31px)/1.15 Georgia,serif; color:#f6dda7; }
+#vault-balance { margin-left:auto; font-size:clamp(12px,1.55vw,18px); }
+#academy form button,#academy-detail form button { width:44px; height:44px; padding:0; }
+#study-list { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); grid-auto-rows:max-content;
+  align-content:start; gap:clamp(5px,1vw,13px); margin:.5em 0; padding:4px;
+  overflow-x:hidden; overflow-y:auto; min-height:0; max-height:min(58dvh,29rem);
+  overscroll-behavior:contain; touch-action:pan-y; scrollbar-color:#a48958 #141a22; scrollbar-width:thin; }
+.academy-tile { position:relative; display:grid; min-width:0; justify-items:center; align-content:start;
+  gap:.15em; padding:clamp(4px,.7vw,8px); touch-action:pan-y; -webkit-tap-highlight-color:transparent;
+  border:1px solid #7e7159; border-top-color:#bc9d69; color:#ede2cd;
+  background:radial-gradient(ellipse at 50% 18%,#34414a 0,#222e38 58%,#1b222e 100%);
+  font-size:clamp(11px,1.45vw,17px); line-height:1.25; }
+.academy-tile:is(:focus-visible,:hover) { background-color:#374343; border-color:#e4c387; }
+.academy-tile strong { white-space:nowrap; font-weight:620; }
+.catalog-art { position:relative; display:block; width:min(100%,clamp(46px,9vw,100px)); aspect-ratio:1; margin:0 auto .1em; }
+.catalog-art img,#detail-art img { display:block; width:100%; height:100%; object-fit:contain; }
+.catalog-art .role-portrait,#detail-art .role-portrait { display:block; width:100%; height:100%;
+  border:1px solid #ac91675e; border-radius:4px; background-position:center 20%; background-size:cover; }
+.catalog-art .roster-skill,#detail-art .roster-skill { width:26%; }
+.catalog-art .sealed .role-portrait::after,#detail-art .sealed .role-portrait::after { width:34%; }
+.owned-mark { position:absolute; top:1px; right:1px; color:#d0f4be; border:1px solid #95ad83;
+  background:#1b342d; border-radius:50%; font:700 .78em/1.15 system-ui; padding:.06em .18em; }
+#academy footer,#academy-status,#detail-status { color:#ccbfa7; font-size:clamp(11px,1.25vw,15px); }
+#academy footer { padding-top:.3em; border-top:1px solid #75674c77; }
+#academy-status:empty,#detail-status:empty { display:none; }
+#academy-detail { width:min(83vw,27rem); max-height:90dvh; overflow:auto; }
+#academy-detail header { justify-content:space-between; }
+#detail-kind { color:#e6c48b; font-weight:650; }
+.detail-body { display:grid; grid-template-columns:clamp(60px,12vw,96px) 1fr; gap:clamp(10px,1.6vw,18px);
+  align-items:center; margin:.5em 0 .9em; }
+#detail-art { aspect-ratio:1; }
+#detail-copy { margin:.45em 0 0; color:#e1d8ca; line-height:1.48; font-size:clamp(13px,1.55vw,16px); }
+#academy-detail footer { display:flex; justify-content:space-between; align-items:center; gap:.7em; padding-top:.6em; border-top:1px solid #967c50; }
+#detail-action { min-height:44px; min-width:7em; color:#33261a; background:#edcf94; border-color:#fff0bc; font-weight:700; }
+#detail-action:disabled { color:#c6bdaf; background:#232b34; border-color:#635d53; }
+#detail-status { display:block; margin-top:.5em; }
+@media (max-height:430px) { #academy,#academy-detail { padding:9px 12px; } #study-list { max-height:54dvh; } }

@@ -97,119 +97,132 @@ async function vaultAction(action={}) {
   });
 }
 
-let academyPage='studies';
-function setAcademyPage(page) {
-  academyPage=page;
-  for (const button of document.querySelectorAll('#academy-nav button')) {
-    button.setAttribute('aria-pressed',String(button.dataset.page===page));
+const academyItems=[...studies,...roster.map(([name,role,detail],i)=>({
+  id:'role-'+i,name,cost:i ? roleCost : 0,role:i,detail:role+'。'+detail
+}))];
+const academyDialog=document.getElementById('academy');
+const detailDialog=document.getElementById('academy-detail');
+const studyList=document.getElementById('study-list');
+let detailItem=null;
+let vaultReadable=false;
+
+function academyState(item) {
+  if(item.role===0) return '初始角色';
+  if(item.role!==undefined) {
+    if(academyProfile.owned.includes(rolePurchases[item.role])) return '已解鎖';
+    return authorEdition ? '作者試玩' : '';
   }
-  document.getElementById('study-list').hidden=page!=='studies';
-  document.getElementById('academy-roles').hidden=page!=='roles';
-  document.getElementById('study-help').hidden=page!=='studies';
-}
-for (const button of document.querySelectorAll('#academy-nav button')) {
-  button.onclick=()=>{setAcademyPage(button.dataset.page);renderAcademy();};
-}
-function renderContracts() {
-  const list=document.getElementById('academy-roles');
-  list.replaceChildren(...roster.map(([name,role],i)=>{
-    const card=document.createElement('article');
-    const available=roleAvailable(i);
-    card.className='contract hero-'+i+(available ? '' : ' sealed');
-    const art=rolePortrait(i);
-    const label=document.createElement('strong'), detail=document.createElement('small');
-    label.textContent=name;detail.textContent=role;
-    const button=document.createElement('button');
-    button.dataset.contract=i;
-    const owned=academyProfile.owned.includes(rolePurchases[i]);
-    button.disabled=available || academyProfile.gold<roleCost;
-    button.textContent=i===0 ? '初始角色' : owned ? '已解鎖' : authorEdition ? '作者試玩' : '解鎖 · '+roleCost+' 金';
-    button.setAttribute('aria-label',name+' · '+button.textContent);
-    button.onclick=async()=>{
-      button.disabled=true;
-      try {
-        const message=await vaultAction({unlockRole:i});
-        if(document.getElementById('academy').open){
-          renderAcademy(message);
-          if(roleAvailable(i)) {
-            list.children[i].classList.add('unsealed');
-            document.querySelector('#academy-nav [data-page="roles"]').focus();
-          }
-        }
-      } catch {renderAcademy('儲存失敗，請重試');}
-    };
-    card.append(art,label,detail,button);
-    return card;
-  }));
-}
-function renderAcademy(message='') {
-  const list=document.getElementById('study-list');
-  document.getElementById('vault-balance').textContent='金庫　'+academyProfile.gold+' 金幣';
-  document.getElementById('academy-status').textContent=message;
-  if(academyPage==='roles') {renderContracts();return;}
-  const focusId=document.activeElement?.dataset.study;
-  list.replaceChildren();
-  for(const item of studies){
-    const owned=academyProfile.owned.includes(item.id);
-    const equipped=item.id===academyProfile.equipped;
-    const row=document.createElement('article'),detail=document.createElement('div');
-    const name=document.createElement('strong'),description=document.createElement('small');
-    name.textContent=item.name;description.textContent=item.detail;
-    detail.append(name,description);
-    const button=document.createElement('button');
-    button.dataset.study=item.id;
-    button.textContent=equipped ? '已裝備' : owned ? (item.cd ? '裝備' : '已學習') : item.cost+' 金幣';
-    button.disabled=owned ? !item.cd || equipped : academyProfile.gold<item.cost;
-    button.setAttribute('aria-label',item.name+' · '+button.textContent);
-    button.onclick=async()=>{
-      button.disabled=true;
-      try {renderAcademy(await vaultAction({study:item,equip:owned}));}
-      catch {renderAcademy('儲存失敗，請重試');}
-    };
-    const icon=document.createElement('img');
-    icon.src='assets/study-'+item.id+'.webp';
-    icon.alt='';
-    row.dataset.kind=item.cd ? 'skill' : 'talent';
-    row.classList.toggle('equipped',equipped);
-    row.append(icon,detail,button);
-    list.append(row);
-  }
-  if(focusId){
-    const next=list.querySelector('[data-study="'+focusId+'"]:enabled') || list.querySelector('button:enabled') || document.querySelector('#academy form button');
-    next.focus();
-  }
+  if(academyProfile.equipped===item.id) return '已裝備';
+  return academyProfile.owned.includes(item.id) ? '已學習' : '';
 }
 
-async function showAcademy(page='studies',selectedRole=null) {
-  const dialog=document.getElementById('academy');
-  if(dialog.open)return;
-  document.getElementById('carry-percent').textContent=carryPercent+'%';
-  setAcademyPage(page);
-  const first=document.querySelector('#academy-nav [data-page="'+page+'"]');
-  document.getElementById('study-list').replaceChildren();
-  document.getElementById('academy-roles').replaceChildren();
-  document.getElementById('academy-status').textContent='';
-  dialog.showModal();
-  first.focus();
-  try {
-    await vaultAction();
-    if(!dialog.open)return;
-    renderAcademy();
-    if(selectedRole!==null && academyPage==='roles'){
-      const card=document.getElementById('academy-roles').children[selectedRole];
-      if(card){
-        card.classList.add('referred');
-        const buy=card.querySelector('button');
-        if(!buy.disabled)buy.focus();
-        else {
-          card.scrollIntoView({block:'nearest'});
-          if(!roleAvailable(selectedRole)) document.getElementById('academy-status').textContent='解鎖'+roster[selectedRole][0]+'尚欠 '+Math.max(0,roleCost-academyProfile.gold)+' 金';
-        }
-      }
-    }
+function academyArt(item) {
+  if(item.role!==undefined) {
+    const art=document.createElement('span');
+    art.className='hero-'+item.role+(roleAvailable(item.role) ? '' : ' sealed');
+    art.append(rolePortrait(item.role));
+    return art;
   }
-  catch {document.getElementById('study-list').replaceChildren();document.getElementById('academy-status').textContent='無法讀取本機金庫，請重開天賦與技能。';}
+  const img=document.createElement('img');
+  img.src='assets/study-'+item.id+'.webp';img.alt='';
+  return img;
 }
+function goldPrice(value) {
+  const price=document.createElement('span'),coin=document.createElement('span');
+  price.className='gold-price';price.setAttribute('aria-label',value+' 金幣');
+  coin.className='gold-icon';coin.setAttribute('aria-hidden','true');
+  price.append(coin,String(value));
+  return price;
+}
+function renderAcademy() {
+  document.getElementById('vault-gold').textContent=academyProfile.gold;
+  const scroll=studyList.scrollTop;
+  studyList.replaceChildren(...academyItems.map(item=>{
+    const tile=document.createElement('button'),art=document.createElement('span'),name=document.createElement('strong');
+    const state=academyState(item);
+    tile.className='academy-tile';tile.dataset.item=item.id;
+    tile.setAttribute('aria-haspopup','dialog');
+    tile.setAttribute('aria-label',[item.name,item.cost+' 金幣',state,'查看詳情'].filter(Boolean).join(' · '));
+    art.className='catalog-art';art.append(academyArt(item));
+    if(state){
+      const tick=document.createElement('b');tick.className='owned-mark';tick.textContent='✓';tick.setAttribute('aria-hidden','true');
+      art.append(tick);
+    }
+    name.textContent=item.name;
+    tile.append(art,name,goldPrice(item.cost));tile.onclick=()=>showItem(item);
+    return tile;
+  }));
+  studyList.scrollTop=scroll;
+}
+function renderItem(item,message='') {
+  const state=academyState(item), equip=!!item.cd && state==='已學習';
+  const action=document.getElementById('detail-action');
+  document.getElementById('detail-kind').textContent=item.role!==undefined ? '角色契約' : item.cd ? '固定技能 · 技 2' : '共用天賦';
+  document.getElementById('detail-name').textContent=item.name;
+  document.getElementById('detail-copy').textContent=item.detail;
+  document.getElementById('detail-art').replaceChildren(academyArt(item));
+  document.getElementById('detail-price').replaceChildren(goldPrice(item.cost));
+  action.textContent=equip ? '裝備到技 2' : state || (item.role!==undefined ? '解鎖角色' : '學習');
+  action.disabled=!vaultReadable || (state ? !equip : academyProfile.gold<item.cost);
+  const shortage=!state && vaultReadable && academyProfile.gold<item.cost;
+  document.getElementById('detail-status').textContent=message || (shortage ? '金庫尚欠 '+(item.cost-academyProfile.gold)+' 金' : '');
+}
+function showItem(item) {
+  studyList.querySelector('[data-item="'+item.id+'"]')?.focus();
+  detailItem=item;
+  renderItem(item);
+  detailDialog.showModal();
+  detailDialog.querySelector('form button').focus();
+}
+document.getElementById('detail-action').onclick=async event=>{
+  const item=detailItem;
+  if(!item || event.currentTarget.disabled)return;
+  event.currentTarget.disabled=true;
+  try {
+    const message=await vaultAction(item.role===undefined ? {study:item,equip:!!academyState(item)} : {unlockRole:item.role});
+    if(academyDialog.open)renderAcademy();
+    if(detailDialog.open && detailItem===item)renderItem(item,message);
+  } catch {
+    if(detailDialog.open && detailItem===item)renderItem(item,'儲存失敗，請重試');
+  }
+};
+detailDialog.addEventListener('close',()=>{
+  if(detailDialog.open)return;
+  if(academyDialog.open && detailItem && !studyList.contains(document.activeElement))studyList.querySelector('[data-item="'+detailItem.id+'"]')?.focus();
+  detailItem=null;
+});
+
+async function showAcademy(selectedRole=null) {
+  if(academyDialog.open)return;
+  document.getElementById('carry-percent').textContent=carryPercent+'%';
+  vaultReadable=false;
+  studyList.replaceChildren();
+  document.getElementById('academy-status').textContent='';
+  academyDialog.showModal();
+  try {await vaultAction();vaultReadable=true;}
+  catch {document.getElementById('academy-status').textContent='金庫暫時無法讀取，請重開天賦與技能。';}
+  if(!academyDialog.open)return;
+  renderAcademy();
+  studyList.scrollTop=0;
+  if(selectedRole!==null){
+    const item=academyItems.find(item=>item.role===selectedRole);
+    if(item)showItem(item);
+  } else studyList.firstElementChild?.focus();
+}
+
+function navigateAcademy(dx,dy) {
+  const close=academyDialog.querySelector('form button');
+  const tiles=[...studyList.children], index=tiles.indexOf(document.activeElement);
+  if(!tiles.length)return;
+  if(index<0){tiles[0].focus();return;}
+  if(dy<0 && index<6) {close.focus();return;}
+  const next=dy ? Math.min(tiles.length-1,index+dy*6) : index+dx;
+  if(next>=0 && next<tiles.length)tiles[next].focus();
+}
+academyDialog.addEventListener('keydown',event=>{
+  const steps={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  if(steps[event.key] && !detailDialog.open){event.preventDefault();navigateAcademy(...steps[event.key]);}
+});
 
 function applyStudies() {
   const owned=academyProfile.owned;

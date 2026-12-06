@@ -129,7 +129,8 @@ function syncOrientation() {
     stage.classList.remove('card-focus');
     if (settingsDialog.open) settingsDialog.close();
     if (bestiary.open) bestiary.close();
-    if (byId('academy').open) byId('academy').close();
+    if (detailDialog.open) detailDialog.close();
+    if (academyDialog.open) academyDialog.close();
     if (game) game.siege.placing=false;
     clearPointer();
     clearThumbAim();
@@ -325,13 +326,20 @@ function pollGamepad(dt) {
   if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
 
   const menuButton = pressed(9) || pressed(6);
-  if (byId('academy').open) {
-    if(menuButton || pressed(0)) byId('academy').close();
+  if (detailDialog.open) {
+    if(menuButton || pressed(0)) detailDialog.close();
     else if(pressed(12) || pressed(13) || pressed(14) || pressed(15)){
-      const buttons=[...byId('academy').querySelectorAll('button:enabled')].filter(button=>button.offsetWidth);
-      const index=buttons.indexOf(document.activeElement);
-      buttons[(index+(pressed(13)||pressed(15)?1:-1)+buttons.length)%buttons.length]?.focus();
+      const action=byId('detail-action'),close=detailDialog.querySelector('form button');
+      (action.disabled || document.activeElement===action ? close : action).focus();
     } else if(pressed(1)) document.activeElement.click();
+    return;
+  }
+  if (academyDialog.open) {
+    if(menuButton || pressed(0)) academyDialog.close();
+    else if(pressed(12) || pressed(13) || pressed(14) || pressed(15))
+      navigateAcademy(Number(!!pressed(15))-Number(!!pressed(14)),Number(!!pressed(13))-Number(!!pressed(12)));
+    else if(pressed(1)) document.activeElement.click();
+    if(right.y) studyList.scrollTop+=right.y*320*dt;
     return;
   }
   if (bestiary.open) {

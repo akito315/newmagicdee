@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.3l</title>
-  <link rel="stylesheet" href="game.css?v=0.3l">
+  <title>鋤DEE魔法守城 · 0.3m</title>
+  <link rel="stylesheet" href="game.css?v=0.3m">
   <script defer src="audio.js?v=0.3c"></script>
   <script defer src="card-effects.js?v=0.3c"></script>
-  <script defer src="siege.js?v=0.3l"></script>
+  <script defer src="siege.js?v=0.3m"></script>
   <script defer src="battlefield-fx.js?v=0.3g"></script>
   <script defer src="model-art.js?v=0.3h"></script>
-  <script defer src="academy.js?v=0.3l"></script>
+  <script defer src="academy.js?v=0.3m"></script>
   <script defer src="devices.js?v=0.3h"></script>
   <script defer src="combo-hud.js?v=0.3i"></script>
-  <script defer src="skill-ui.js?v=0.3l"></script>
-  <script defer src="game.js?v=0.3l"></script>
+  <script defer src="skill-ui.js?v=0.3m"></script>
+  <script defer src="game.js?v=0.3m"></script>
   <script defer src="shop.js?v=0.2n"></script>
 </head>
 <body>
@@ -50,7 +50,7 @@
       <button type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
     </div>
     <div id="joystick-zone" aria-label="觸控移動區"><div id="joystick" aria-hidden="true"><i></i></div></div>
-    <div id="loot"><button class="coin" id="shop-open" type="button" aria-label="金幣與商店" title="城門商店 · 手柄 View／−">◈ <b id="gold">0</b></button><button type="button" class="equipment" id="weapon-slot" title="武器欄">⚔</button><button type="button" class="equipment" id="armor-slot" title="防具欄">⬡</button><button type="button" class="equipment" id="charm-slot" title="飾品欄">◇</button><small id="loot-toast" role="status"></small></div>
+    <div id="loot"><button class="coin" id="shop-open" type="button" aria-label="金幣與商店" title="城門商店 · 手柄 View／−"><span class="gold-icon" aria-hidden="true"></span> <b id="gold">0</b></button><button type="button" class="equipment" id="weapon-slot" title="武器欄">⚔</button><button type="button" class="equipment" id="armor-slot" title="防具欄">⬡</button><button type="button" class="equipment" id="charm-slot" title="飾品欄">◇</button><small id="loot-toast" role="status"></small></div>
     <div id="vitals">
       <div class="orb life"><span class="liquid-well" aria-hidden="true"><i id="hp-fill"></i></span><strong id="hp"></strong><small>HP</small></div>
       <div class="center-stats"><span id="level"></span><div class="xp" title="EXP"><i id="xp-fill"></i></div><small id="gate"></small></div>
@@ -68,7 +68,7 @@
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.3l</div>
+      <div class="eyebrow" id="version">原型 · 0.3m</div>
       <h1 id="heading"><span>鋤<b>DEE</b></span>魔法守城</h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
       <div id="instructions">
@@ -102,10 +102,16 @@
   </section>
   <div id="ghosts" aria-hidden="true"></div>
   <dialog id="academy" aria-labelledby="academy-title">
-    <header><div><h2 id="academy-title">天賦與技能</h2><strong id="vault-balance">金庫</strong></div><form method="dialog"><button aria-label="關閉天賦與技能">✕</button></form></header>
-    <nav id="academy-nav" aria-label="學院分頁"><button type="button" data-page="studies" aria-controls="study-list" aria-pressed="true">天賦與技能</button><button type="button" data-page="roles" aria-controls="academy-roles" aria-pressed="false">角色解鎖</button></nav>
-    <p id="study-help">勝負結算可帶走 <span id="carry-percent"></span> 餘額，中途退出為零。天賦由四位角色共用，固定技能可裝備一招到技 2。</p>
-    <div id="study-list"></div><div id="academy-roles" aria-label="守城法師契約" hidden></div><small id="academy-status" role="status"></small>
+    <header><h2 id="academy-title">天賦與技能</h2><strong id="vault-balance">金庫 <span class="gold-icon" aria-hidden="true"></span> <span id="vault-gold">0</span></strong><form method="dialog"><button aria-label="關閉天賦與技能">✕</button></form></header>
+    <div id="study-list" aria-label="天賦、固定技能及角色"></div>
+    <small id="academy-status" role="status"></small>
+    <footer>結算帶走 <span id="carry-percent"></span> 餘額，中途退出為零。</footer>
+  </dialog>
+  <dialog id="academy-detail" aria-labelledby="detail-name" aria-describedby="detail-copy">
+    <header><small id="detail-kind"></small><form method="dialog"><button aria-label="返回天賦清單">✕</button></form></header>
+    <div class="detail-body"><div id="detail-art"></div><div><h2 id="detail-name"></h2><p id="detail-copy"></p></div></div>
+    <footer><span id="detail-price"></span><button id="detail-action" type="button"></button></footer>
+    <small id="detail-status" role="status"></small>
   </dialog>
   <dialog id="bestiary" aria-labelledby="bestiary-title">
     <header><h2 id="bestiary-title">敵人圖鑑</h2><form method="dialog"><button aria-label="關閉圖鑑">✕</button></form></header>
