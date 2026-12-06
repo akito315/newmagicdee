@@ -57,7 +57,7 @@ function drawTerrain() {
   strip(rightSeam,W-rightSeam,rightSeam+extra);
 }
 
-let viewSpan=1280, viewLeft=0, fieldExtension=0, modelScale=1, heroScale=1;
+let viewSpan=1280, viewLeft=0, fieldExtension=0, modelScale=1;
 function resizeBattlefield(newRun=false) {
   const {width,height}=stage.getBoundingClientRect();
   if(!width || !height)return;
@@ -78,7 +78,6 @@ function resizeBattlefield(newRun=false) {
   stage.style.setProperty('--world-height',displayHeight+'px');
   stage.style.setProperty('--world-top',Math.max(0,(height-displayHeight)/2)+'px');
   modelScale=clamp(.89/scale,1.10,1.48);
-  heroScale=clamp(1.11/scale,1.34,2.45);
   const density=Math.min(2,4608/viewSpan,Math.max(.65,scale*(window.devicePixelRatio||1)));
   const pxWidth=Math.round(viewSpan*density),pxHeight=Math.round(H*density);
   if(canvas.width!==pxWidth || canvas.height!==pxHeight){

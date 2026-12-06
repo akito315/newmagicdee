@@ -87,8 +87,8 @@ new ResizeObserver(()=>resizeBattlefield()).observe(stage);
 window.addEventListener('resize',()=>resizeBattlefield());
 resizeBattlefield();
 let selected = new Set();
-let legalGroups = [];
-let finderGroups = [];
+let legalGroups = null;
+let finderGroups = null;
 let allowedCards = new Set();
 let selectionMana = -1;
 let pointer = null;
@@ -108,7 +108,7 @@ let touchMove = { x: 0, y: 0 };
 let padMove = { x: 0, y: 0 };
 let padAim = null;
 let thumbAim = null;
-let padCursor = 0;
+let padCursor = -1;
 let padId = null;
 let previousButtons = [];
 let padActive = false;
@@ -209,8 +209,6 @@ function stick(x = 0, y = 0, deadzone = .19) {
   return length > deadzone ? { x: x / length * strength, y: y / length * strength } : { x: 0, y: 0 };
 }
 
-const quickPickSetting = byId('quick-pick');
-const dealSelectionKey = 'newmagicdee.dealSelection';
 const cancelHandButton = byId('cancel-hand');
 const findHandButton = byId('find-hand');
 const focusSetting = byId('focus-mode');
@@ -250,11 +248,7 @@ settingsButton.onclick = () => settingsDialog.showModal();
 try {
   focusSetting.checked = localStorage.getItem('newmagicdee.cardFocus') !== 'off';
   assistSetting.checked = localStorage.getItem('newmagicdee.assistMode') === 'on';
-  quickPickSetting.checked = localStorage.getItem(dealSelectionKey) === 'automatic';
 } catch {}
-quickPickSetting.addEventListener('change', () => {
-  try { localStorage.setItem(dealSelectionKey, quickPickSetting.checked ? 'automatic' : 'manual'); } catch {}
-});
 assistButton.hidden = !assistSetting.checked;
 assistSetting.onchange = () => {
   assistButton.hidden = !assistSetting.checked;
@@ -413,10 +407,14 @@ function pollGamepad(dt) {
   }
   const step = Number(Boolean(pressed(5))) - Number(Boolean(pressed(4)));
   if (step && !padAim) {
-    padCursor = (padCursor + step + game.hand.length) % game.hand.length;
+    if (padCursor < 0) padCursor = step > 0 ? 0 : game.hand.length - 1;
+    else padCursor = (padCursor + step + game.hand.length) % game.hand.length;
     refreshSelection();
   }
-  if (pressed(10) && !padAim) changeSelection(game.hand[padCursor].id);
+  if (pressed(10) && !padAim) {
+    padCursor = Math.max(0, padCursor);
+    changeSelection(game.hand[padCursor].id);
+  }
   if (pressed(7)) {
     const spell = spells[handType(chosenCards())];
     if (!spell) return reject(selected.size ? '牌型未成立' : '按左搖桿選牌');
@@ -457,23 +455,24 @@ function handType(cards) {
   const count = cards.length;
   if (count === 1) return 'single';
   if (count < 2 || count > 5) return null;
+  if (count < 5) {
+    if (!cards.every(card => card.rank === cards[0].rank)) return null;
+    return count === 2 ? 'pair' : count === 3 ? 'triple' : 'four';
+  }
   const ranks = cards.map(card => card.rank).sort((a, b) => a - b);
-  const groups = [...new Set(ranks)].map(rank => ranks.filter(value => value === rank).length).sort((a, b) => b - a);
-  if (count === 2) return groups[0] === 2 ? 'pair' : null;
-  if (count === 3) return groups[0] === 3 ? 'triple' : null;
-  if (count === 4) return groups[0] === 4 ? 'four' : null;
   const sameElement = cards.every(card => card.element === cards[0].element);
-  const straight = ranks[4] <= 14 && ranks.every((rank, index) => rank === ranks[0] + index);
+  const straight = ranks[4] <= 14 && ranks.every((rank, i) => rank === ranks[0] + i);
   if (sameElement && straight) return 'royal';
-  if (groups[0] === 4) return 'four';
-  if (groups[0] === 3 && groups[1] === 2) return 'house';
+  if (ranks[0] === ranks[3] || ranks[1] === ranks[4]) return 'four';
+  if ((ranks[0] === ranks[2] && ranks[3] === ranks[4]) ||
+      (ranks[0] === ranks[1] && ranks[2] === ranks[4])) return 'house';
   if (sameElement) return 'flush';
   return straight ? 'straight' : null;
 }
 
 function drawHand(delay = 0) {
   selected.clear();
-  padCursor = 0;
+  padCursor = -1;
   while (game.hand.length < game.handLimit) {
     if (!game.deck.length) {
       game.deck = game.discard.splice(0);
@@ -606,7 +605,7 @@ function cardNode(card, interactive = false) {
   return node;
 }
 
-// Build once per deal. A partial straight, flush or full house stays reachable
+// A partial straight, flush or full house stays reachable
 // if a legal finishing group exists in this hand.
 function listLegalGroups(hand) {
   const groups = [];
@@ -639,6 +638,15 @@ function orderFinderGroups(groups) {
   return rounds.flat();
 }
 
+// A fresh deal only needs to know whether a single card is affordable.
+function groupsForHand() {
+  return legalGroups ??= listLegalGroups(game.hand);
+}
+
+function groupsForFinder() {
+  return finderGroups ??= orderFinderGroups(groupsForHand());
+}
+
 function findHand() {
   if (mode !== 'playing' || pointer || thumbAim || padAim || game.siege.placing) return;
   pickAffordableGroup();
@@ -647,7 +655,7 @@ function findHand() {
 }
 
 function pickAffordableGroup() {
-  const affordable = finderGroups.filter(group => spells[group.type].cost <= game.player.mana);
+  const affordable = groupsForFinder().filter(group => spells[group.type].cost <= game.player.mana);
   if (!affordable.length) return;
   const mask = game.hand.reduce((bits, card, i) => selected.has(card.id) ? bits | (1 << i) : bits, 0);
   const current = affordable.findIndex(group => group.mask === mask);
@@ -658,9 +666,8 @@ function pickAffordableGroup() {
 }
 
 function renderHand(deal = false, delay = 0) {
-  legalGroups = listLegalGroups(game.hand);
-  finderGroups = orderFinderGroups(legalGroups);
-  if (deal && quickPickSetting.checked) pickAffordableGroup();
+  legalGroups = null;
+  finderGroups = null;
   const cards = game.hand.map((card, index) => {
     const node = cardNode(card, true);
     const offset = index - (game.hand.length - 1) / 2;
@@ -681,12 +688,19 @@ function renderHand(deal = false, delay = 0) {
 function refreshSelection() {
   selectionMana = game.player.mana;
   cancelHandButton.disabled = selected.size === 0;
-  findHandButton.disabled = !legalGroups.some(group => spells[group.type].cost <= selectionMana);
+  const canPick = game.hand.length > 0 && selectionMana >= spells.single.cost;
+  findHandButton.disabled = !canPick;
   const mask = game.hand.reduce((bits, card, i) => selected.has(card.id) ? bits | (1 << i) : bits, 0);
-  const options = legalGroups.filter(group => (group.mask & mask) === mask && spells[group.type].cost <= selectionMana);
-  const allowed = options.reduce((bits, group) => bits | group.mask, 0);
-  const hint = options.find(group => group.mask !== mask);
-  const ready = spells[handType(chosenCards())];
+  let allowed = canPick ? (1 << game.hand.length) - 1 : 0;
+  let hint = null;
+  if (mask) {
+    allowed = 0;
+    for (const group of groupsForHand()) {
+      if ((group.mask & mask) !== mask || spells[group.type].cost > selectionMana) continue;
+      allowed |= group.mask;
+      if (!hint && group.mask !== mask) hint = group;
+    }
+  }
   allowedCards.clear();
   for (const [index, node] of Array.from(handElement.children).entries()) {
     const id = Number(node.dataset.card);
@@ -700,12 +714,17 @@ function refreshSelection() {
     else delete node.dataset.hint;
   }
   const label = byId('selection');
+  label.dataset.hint = hint?.type || '';
+  if (!mask) {
+    label.textContent = canPick ? '揀牌或撳找牌型' : '等候 MP 回復';
+    return;
+  }
+  const cards = chosenCards(), type = handType(cards), ready = spells[type];
   const action = padActive ? '扳機／Y' : touchDevice ? '滑牌瞄準' : '拖出施法';
   const hintSpell = hint && spells[hint.type];
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
-  label.dataset.hint = hint?.type || '';
-  label.textContent = ready ? (fieldStyles[fieldType(handType(chosenCards()),chosenCards())]?.[0] || spellMaterials[cardElementMask(chosenCards())].name+'・'+ready.name) + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
-    : (selected.size ? '' : '未選牌 · ')+(guide || '等候 MP 回復');
+  label.textContent = ready ? (fieldStyles[fieldType(type,cards)]?.[0] || spellMaterials[cardElementMask(cards)].name+'・'+ready.name) + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
+    : (guide || '等候 MP 回復');
 }
 
 function pointFromEvent(event) {
@@ -970,7 +989,7 @@ function castAssistedHand() {
 
   // The nearest living target is reachable whenever any target is in range.
   const typesInReach = new Set(Object.keys(spells).filter(inReach));
-  for (const group of finderGroups) {
+  for (const group of groupsForFinder()) {
     if (!typesInReach.has(group.type)) continue;
     const cards = game.hand.filter((_, i) => group.mask & (1 << i));
     return castAt(point, cards);
@@ -1922,11 +1941,11 @@ function drawHeroAction(sprite, player, time) {
     -35, -56 - lift - breath, 70, 70 + breath);
 }
 
-function drawMage(player, time, scale=heroScale) {
+function drawMage(player, time) {
   if (player.invulnerable > 0 && Math.floor(player.invulnerable * 19) % 2) ctx.globalAlpha = .55;
   ctx.save();
   ctx.translate(player.x, player.y+12);
-  ctx.scale(scale,scale);
+  ctx.scale(modelScale,modelScale);
   ctx.translate(0,-12);
   ellipse(0, 12, 17, 6, '#090a13a0');
   const hurtAge=time-(player.hitAt ?? -5);

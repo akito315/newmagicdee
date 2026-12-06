@@ -10,8 +10,8 @@
 body {
   --usable-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right));
   --usable-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
-  position:fixed; inset:0; margin:0; height:100dvh; display:grid; place-items:center; overflow:clip;
-  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  --safe-insets:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px);
+  position:fixed; inset:0; margin:0; height:100%; height:100dvh; overflow:clip;
 }
 button {
   font: inherit; color: inherit; cursor: pointer;
@@ -20,8 +20,7 @@ button {
 button:hover:not(:disabled) { border-color: var(--gold); }
 button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 #stage {
-  width:var(--usable-width);
-  height:min(var(--usable-height),calc(var(--usable-width) * .88));
+  width:100%; height:100%;
   position:relative; container-type:size; isolation:isolate;
   background:#171d2a; overflow:clip; touch-action:none; user-select:none;
 }
@@ -29,7 +28,9 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
   content:""; position:absolute; inset:0; pointer-events:none;
   background:linear-gradient(#0b0e18c9,#101720c9),url("assets/ruined-pass.webp") center / cover;
 }
-#hud, #overlay, #ghosts { position:absolute; inset:0; width:100%; height:100%; }
+#overlay, #ghosts { position:absolute; inset:0; }
+#hud { position:absolute; inset:var(--safe-insets); container-type:size;
+  --hud-center:calc(50% + (env(safe-area-inset-right,0px) - env(safe-area-inset-left,0px)) / 2); }
 #terrain,#world {
   position:absolute; width:var(--world-width,100%); height:var(--world-height,100%);
   left:50%; translate:-50% 0; top:var(--world-top,0px);
@@ -40,7 +41,7 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 .top-controls { position: absolute; top: 2.1%; left: 1.5%; display: flex; gap: .4em; }
 .top-controls button { width: 2em; height: 2em; }
 #sound[aria-pressed="true"] { opacity: .55; }
-#wave { position: absolute; top: 3%; left: 50%; transform: translateX(-50%); font-weight: 650; letter-spacing: .12em; color: #f1d8ff; white-space: nowrap; }
+#wave { position: absolute; top: 3%; left: var(--hud-center); transform: translateX(-50%); font-weight: 650; letter-spacing: .12em; color: #f1d8ff; white-space: nowrap; }
 #wave small { margin-left: .8em; color: #f3e8d7; font-variant-numeric: tabular-nums; }
 #combo {
   position:absolute; top:16.2%; left:.9%;
@@ -55,13 +56,13 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
   position:absolute; inset:auto; width:1px; height:1px; margin:-1px;
   overflow:hidden; clip-path:inset(50%); white-space:nowrap;
 }
-#notice, #training { position: absolute; left: 50%; top: 12%; width: 45%; transform: translateX(-50%); text-align: center; font-weight: 650; color: var(--gold); }
+#notice, #training { position: absolute; left: var(--hud-center); top: 12%; width: 45%; transform: translateX(-50%); text-align: center; font-weight: 650; color: var(--gold); }
 #skills { position: absolute; top: 22%; right: 2.5%; display: grid; gap: .55em; }
 #skills button { width: 2.55em; height: 2.55em; background: #141b2940; color: #d1c8b990; border-color: #c8bd9c55; cursor: default; }
 #loot { position: absolute; bottom: 2.1%; left: 1.5%; display: flex; gap: .36em; align-items: center; }
 .coin { color: var(--gold); margin-right: .4em; }
 .equipment { min-width: 1.75em; padding: .25em; text-align: center; border: 1px solid #b99c644d; background: #080d1ac0; border-radius: .3em; color: #d7c3989c; }
-#vitals { position: absolute; bottom: 1.8%; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: .45em; white-space: nowrap; }
+#vitals { position: absolute; bottom: 1.8%; left: var(--hud-center); transform: translateX(-50%); display: flex; align-items: center; gap: .45em; white-space: nowrap; }
 .orb { position: relative; display: grid; place-content: center; text-align: center; width: 4em; height: 4em; border-radius: 50%; overflow: hidden; border: .18em solid #a69777; background: #13172a; }
 .orb {
   --liquid: #870c22; --crest: #e34b63; --depth: #370411;
@@ -94,7 +95,13 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 .xp { height: .4em; border-radius: 1em; background: #181b2c; overflow: hidden; margin: .32em 0; }
 .xp i { display: block; height: 100%; background: #b2ef8d; }
 #cards { position: absolute; width: 33%; bottom: 2.05%; right: 1.6%; }
-#hand-top { display: flex; align-items: center; justify-content: space-between; min-height: 2em; padding: 0 .3em .3em .55em; }
+#hand-top {
+  --tool-size:clamp(56px,5.5cqw,72px); --tool-gap:clamp(14px,1.5cqw,22px);
+  position:absolute; right:var(--tool-inset,0px); bottom:calc(100% + 18px);
+  display:flex; width:max-content; align-items:flex-end; gap:var(--tool-gap); pointer-events:none;
+}
+#hand-top .hand-tool { display:grid; pointer-events:auto; }
+#hand-top #selection { max-width:min(22cqw,275px); }
 #selection { color: var(--gold); font-size: .72em; }
 #hand {
   --face: clamp(46px, 5.5cqw, 78px);
@@ -496,22 +503,17 @@ html.touch-device, #training:not(:empty) {
 
 
 
-#find-hand { flex:none; margin-left:auto; width:clamp(38px,3.8cqw,54px); aspect-ratio:1; padding:0; border:0; background:transparent; touch-action:manipulation; }
+#hand-top button {
+  width:var(--tool-size); height:var(--tool-size); padding:2px; border:0; border-radius:3px;
+  background:transparent; touch-action:none; -webkit-tap-highlight-color:transparent;
+}
 #find-hand img { display:block; width:100%; height:100%; pointer-events:none; }
 #find-hand:disabled { filter:saturate(.3); opacity:.6; }
 #find-hand:active:enabled { transform:translateY(1px); }
-#hand-top { gap:.4em; }
-#cast-controls { position:relative; flex:none; display:grid; justify-items:center; }
-#cancel-hand {
-  display:block; width:clamp(44px,4.9cqw,56px); aspect-ratio:1; padding:0; border:0; border-radius:50%;
-  background:transparent; touch-action:manipulation;
-}
+#cast-controls { display:grid; flex:none; justify-items:center; gap:var(--tool-gap); }
 #cancel-hand img { display:block; width:100%; height:100%; pointer-events:none; }
 #cancel-hand:disabled { opacity:.5; filter:saturate(.45); }
 #cancel-hand:active:enabled { transform:scale(.95); }
-:is(.touch-device,.using-gamepad) #cast-controls:has(#assist-cast:not([hidden])) #cancel-hand {
-  position:absolute; bottom:calc(100% + 5px);
-}
 #settings { width:min(82%,24rem); padding:1.5rem; color:#fff0d2; background:#172429; border:1px solid #c1a26e; border-radius:12px; box-shadow:0 10px 50px #08070dcc; }
 #settings::backdrop { background:#080911c7; }
 #settings h2 { margin:0 0 1em; }
@@ -523,8 +525,7 @@ html.touch-device, #training:not(:empty) {
 .touch-settings, #assist-cast { display:none; }
 .touch-device .touch-settings { display:block; }
 :is(.touch-device,.using-gamepad) #assist-cast:not([hidden]) {
-  display:block; flex:none; width:clamp(48px,6.8cqw,66px); aspect-ratio:1;
-  padding:0; border:0; border-radius:50%; background:transparent; touch-action:none;
+  display:block;
 }
 #assist-cast img { width:100%; height:100%; display:block; pointer-events:none; }
 #assist-cast:active { transform:translateY(1px) scale(.96); filter:brightness(1.15); }
@@ -642,9 +643,6 @@ html.touch-device, #training:not(:empty) {
 .recipe-hint { display:block; color:#eac989; font-style:normal; font-size:.83em; }
 #overlay[data-mode="reward"] .recipe-hint { margin-top:.35em; line-height:1.25; }
 
-@container (max-width:680px) {
-  :is(.touch-device,.using-gamepad) #cast-controls:has(#assist-cast:not([hidden])) { margin-right:48px; }
-}
 
 /* Role art is shared by the roster, skill upgrade and battlefield HUD. */
 .signature-art, #clone .skill-face {
@@ -787,12 +785,12 @@ html.touch-device, #training:not(:empty) {
 /* HUD and menus use the safe screen area independently of the map aspect ratio. */
 #hud,.touch-device #hud {
   --orb-size:clamp(46px,min(6.2cqw,12cqh),92px); --stat-width:clamp(54px,7cqw,104px);
-  --hand-start:calc(50% + var(--orb-size) + var(--stat-width) / 2 + 10px);
+  --hand-start:calc(var(--hud-center) + var(--orb-size) + var(--stat-width) / 2 + 10px);
   font-size:clamp(15px,min(1.55cqw,2.75cqh),26px);
 }
 #overlay,.touch-device #overlay { font-size:clamp(14px,min(1.55cqw,2.8cqh),25px); }
-#overlay { overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
-#overlay .panel { min-width:0; max-height:96cqh; overflow:auto; touch-action:pan-y; }
+#overlay { padding:var(--safe-insets); overflow:auto; overscroll-behavior:contain; touch-action:pan-y; }
+#overlay .panel { min-width:0; max-height:min(96cqh,var(--usable-height)); overflow:auto; touch-action:pan-y; }
 #overlay.title-screen .panel { width:min(49%,48em); padding:.45em 0; }
 .title-screen #actions button { padding:.5em .8em; min-height:44px; }
 .title-screen .controls,.title-screen .panel p { font-size:clamp(13px,1.17cqw,20px); }
@@ -820,7 +818,6 @@ html.touch-device, #training:not(:empty) {
 #field-state:not(:empty),#wave,.touch-device #wave { font-size:clamp(14px,1.4cqw,23px); }
 .top-controls button,.touch-device .top-controls button { width:clamp(44px,4cqw,62px); height:clamp(44px,4cqw,62px); }
 #skills .skill-tile { width:clamp(48px,5cqw,76px); }
-#find-hand { width:clamp(44px,4.6cqw,64px); }
 #combo { top:max(16%,54px); }
 #loot #shop-open { min-width:44px; min-height:44px; }
 @container (max-height:520px) {
@@ -847,11 +844,9 @@ html.touch-device, #training:not(:empty) {
   #hand:has(> :nth-child(11)) .card { height:calc(var(--face)*1.22); }
   #hand:has(> :nth-child(11)) .card-face { rotate:calc(var(--angle) * -.5); }
   #selection:not(:empty) { line-height:1.14; }
-  :is(.touch-device,.using-gamepad) #cast-controls:has(#assist-cast:not([hidden])) { margin-right:0; }
-  #cards:has(#assist-cast:not([hidden])) #hand-top { padding-right:48px; }
 }
 
-#skills,#hand-top { pointer-events:auto; }
+#skills { pointer-events:auto; }
 [data-guide]:disabled { pointer-events:none !important; }
 [data-guide].inspected { outline:2px solid #f4cf88; outline-offset:2px; }
 #hud-guide {
@@ -872,6 +867,10 @@ html.touch-device, #training:not(:empty) {
 #guide-state { margin-top:.45em; padding-top:.35em; border-top:1px solid #89765080; color:#efd69e; font-size:clamp(12px,1cqw,16px); }
 #guide-state:empty { display:none; }
 [data-guide] { -webkit-touch-callout:none; }
-@container (max-height:360px) and (min-width:681px) {
-  #hand-top:has(#assist-cast:not([hidden])) { padding-right:54px; }
+/* Keep the upper cancel key clear of the vertical skill column on short screens. */
+@container (max-height:460px) {
+  :is(.touch-device,.using-gamepad) #hand-top:has(#assist-cast:not([hidden])) { --tool-inset:clamp(64px,6cqw,88px); }
+}
+@container (max-height:340px) {
+  #hand-top { --tool-inset:clamp(64px,6cqw,88px); }
 }

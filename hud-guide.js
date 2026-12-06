@@ -33,7 +33,7 @@ function guideDetails(button) {
 
 function positionGuide() {
   if(!guideOwner)return;
-  const box=guideOwner.getBoundingClientRect(),panel=guidePanel.getBoundingClientRect(),area=stage.getBoundingClientRect();
+  const box=guideOwner.getBoundingClientRect(),panel=guidePanel.getBoundingClientRect(),area=guidePanel.parentElement.getBoundingClientRect();
   const anchor=box.left-area.left;
   const left=anchor>=panel.width+16? anchor-panel.width-9 : clamp(anchor+(box.width-panel.width)/2,6,area.width-panel.width-6);
   const top=anchor>=panel.width+16 ? box.top-area.top+(box.height-panel.height)/2 : box.top-area.top-panel.height-8;
@@ -139,7 +139,7 @@ stage.addEventListener('focusin',event=>{
 stage.addEventListener('focusout',()=>{if(guideInput==='keyboard')closeGuide();});
 window.addEventListener('blur',resetHudGuide);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)resetHudGuide();});
-new ResizeObserver(positionGuide).observe(stage);
+new ResizeObserver(positionGuide).observe(guidePanel.parentElement);
 
 function pollGuidePad(buttons,pressed,released,right,left) {
   if(pressed(6))padGuideStart=performance.now();
