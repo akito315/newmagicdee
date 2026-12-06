@@ -1,0 +1,167 @@
+'use strict';
+
+const guidePanel=byId('hud-guide');
+const guideButtons=[...document.querySelectorAll('[data-guide]')];
+const handGuide={
+  'find-hand':['找牌型','找出目前夠 MP 施放嘅合法組合，再撳可換另一組。','只會揀牌，留待你瞄準出手。'],
+  'cancel-hand':['取消牌型','清空已選手牌，收起手牌準星。','保留手牌同 MP。'],
+  'assist-cast':['一鍵出牌','自動揀一組射程內可用嘅牌型，向最近嘅敵人施法。','如已揀好合適牌型，會優先用你揀嗰組。']
+};
+let guideOwner=null,guideInput='',guidePress=null,guideHover=null,guideTimer=0,swallowClick=null;
+let padGuideStart=null,padGuideDirection=0;
+
+function guideDetails(button) {
+  const s=game.siege;
+  if(button===fixedSkillButton){
+    const descriptions=[
+      '原地召喚分身，自動普攻，並跟你同步出牌。每個分身有你九成戰力。',
+      '傀儡自動出陣，在城牆上巡守及普攻。普通傀儡可合擊，進階傀儡獨立施法。',
+      '將地雷拋向指定位置。用元素牌打中可附魔，每枚最多引爆 '+trapBlastLimit(s)+' 次。',
+      '在城牆前緣架塔，再向敵人出牌指揮連射。彈射最多連跳十一個敵人。'
+    ];
+    return ['固有技能 · Lv '+(s.tier+1),signatureNames[s.role],descriptions[s.role],
+      [button.dataset.state,button.dataset.count,button.dataset.stock].filter(Boolean).join('　·　')];
+  }
+  if(button.id==='extra-skill'){
+    const skill=game.extraSkill;
+    return skill ? ['固定技能二',skill.name,skill.detail.replace(/^技 2 · /,''),button.dataset.cooldown==='ready'?'就緒':'冷卻 '+button.querySelector('.skill-timer').textContent+' 秒'] :
+      ['固定技能二','技能槽未裝備','到主畫面「天賦與技能」學習星紋護盾或霜鎖結界，再裝備到技 2。',''];
+  }
+  if(button.id==='third-skill')return ['固定技能三','技能槽未開放','目前可以使用角色固有技，以及天賦學院提供嘅技 2。',''];
+  return ['手牌操作',...handGuide[button.id]];
+}
+
+function positionGuide() {
+  if(!guideOwner)return;
+  const box=guideOwner.getBoundingClientRect(),panel=guidePanel.getBoundingClientRect(),area=stage.getBoundingClientRect();
+  const anchor=box.left-area.left;
+  const left=anchor>=panel.width+16? anchor-panel.width-9 : clamp(anchor+(box.width-panel.width)/2,6,area.width-panel.width-6);
+  const top=anchor>=panel.width+16 ? box.top-area.top+(box.height-panel.height)/2 : box.top-area.top-panel.height-8;
+  guidePanel.style.left=left+'px';
+  guidePanel.style.top=clamp(top,6,area.height-panel.height-6)+'px';
+}
+function refreshGuide() {
+  if(!guideOwner)return;
+  const [kind,name,detail,state]=guideDetails(guideOwner);
+  for(const [id,copy] of [['guide-kind',kind],['guide-name',name],['guide-effect',detail],['guide-state',state]]){
+    const part=byId(id);if(part.textContent!==copy)part.textContent=copy;
+  }
+  positionGuide();
+}
+function closeGuide() {
+  guideOwner?.classList.remove('inspected');
+  guideOwner?.removeAttribute('aria-describedby');
+  guideOwner=null;guideInput='';guidePanel.hidden=true;
+}
+function openGuide(button,input) {
+  if(mode!=='playing' || orientationBlocked || !button.offsetWidth)return;
+  closeGuide();
+  guideOwner=button;guideInput=input;
+  button.classList.add('inspected');
+  button.setAttribute('aria-describedby','hud-guide');
+  const icon=byId('guide-icon'),face=button.querySelector('.skill-face'),img=button.querySelector('img');
+  icon.style.backgroundImage=face?getComputedStyle(face).backgroundImage:img?'url("'+img.src+'")':'none';
+  icon.style.backgroundSize=face?getComputedStyle(face).backgroundSize:'contain';
+  icon.style.backgroundPosition=face?getComputedStyle(face).backgroundPosition:'center';
+  icon.textContent=icon.style.backgroundImage==='none'?'◇':'';
+  guidePanel.style.setProperty('--guide-color',getComputedStyle(button).getPropertyValue('--skill-accent').trim()||'#d9bc85');
+  guidePanel.hidden=false;refreshGuide();
+}
+function resetHudGuide() {
+  clearTimeout(guideTimer);guideHover=null;guidePress=null;padGuideStart=null;padGuideDirection=0;
+  deployPress=null;closeGuide();
+}
+
+function guideAt(event) {
+  const button=event.target.closest?.('[data-guide]');
+  if(button)return button;
+  // Disabled native buttons remain inspectable via their containing control strip.
+  if(!event.target.closest?.('#skills,#hand-top'))return null;
+  return guideButtons.find(b=>b.disabled && b.offsetWidth && overElement(event,b)) || null;
+}
+document.addEventListener('pointerdown',event=>{
+  if(mode!=='playing' || orientationBlocked || event.button!==0)return;
+  const button=guideAt(event);
+  if(event.pointerType==='touch' && guidePress && event.pointerId!==guidePress.id)return;
+  clearTimeout(guideTimer);guideHover=null;swallowClick=null;closeGuide();
+  if(event.pointerType!=='touch' || !button)return;
+  guidePress={id:event.pointerId,button,x:event.clientX,y:event.clientY,inspecting:false};
+  guideTimer=setTimeout(()=>{
+    if(!guidePress || mode!=='playing' || orientationBlocked)return;
+    guidePress.inspecting=true;deployPress=null;
+    if(assistPointer===guidePress.id)assistPointer=null;
+    openGuide(button,'touch');
+  },440);
+},true);
+document.addEventListener('pointermove',event=>{
+  if(mode!=='playing' || orientationBlocked)return;
+  if(event.pointerType==='touch'){
+    if(guidePress?.id!==event.pointerId)return;
+    if(guidePress.inspecting){event.stopPropagation();return;}
+    if(Math.hypot(event.clientX-guidePress.x,event.clientY-guidePress.y)>=5){
+      clearTimeout(guideTimer);guidePress=null;
+    }
+    return;
+  }
+  if(event.buttons || pointer || thumbAim || padAim || event.pointerType!=='mouse')return;
+  const button=guideAt(event);
+  if(button===guideHover)return;
+  clearTimeout(guideTimer);guideHover=button;closeGuide();
+  if(button)guideTimer=setTimeout(()=>openGuide(button,'mouse'),220);
+},true);
+document.addEventListener('pointerout',event=>{
+  if(event.pointerType==='mouse' && guideHover && !guideHover.contains(event.relatedTarget)){
+    clearTimeout(guideTimer);guideHover=null;if(guideInput==='mouse')closeGuide();
+  }
+},true);
+for(const type of ['pointerup','pointercancel']){
+  document.addEventListener(type,event=>{
+    if(guidePress?.id!==event.pointerId)return;
+    clearTimeout(guideTimer);
+    if(guidePress.inspecting){
+      swallowClick=guidePress.button;
+      event.preventDefault();event.stopImmediatePropagation();closeGuide();
+    }
+    guidePress=null;
+  },true);
+}
+stage.addEventListener('click',event=>{
+  if(swallowClick && guideAt(event)===swallowClick && event.detail!==0){
+    event.preventDefault();event.stopImmediatePropagation();swallowClick=null;
+  }
+},true);
+stage.addEventListener('contextmenu',event=>{
+  if(guidePress || guideAt(event)){event.preventDefault();event.stopImmediatePropagation();}
+},true);
+stage.addEventListener('focusin',event=>{
+  if(event.target.matches('[data-guide]:focus-visible') && (guideInput!=='touch' && !guidePress))openGuide(event.target,'keyboard');
+});
+stage.addEventListener('focusout',()=>{if(guideInput==='keyboard')closeGuide();});
+window.addEventListener('blur',resetHudGuide);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetHudGuide();});
+new ResizeObserver(positionGuide).observe(stage);
+
+function pollGuidePad(buttons,pressed,released,right,left) {
+  if(pressed(6))padGuideStart=performance.now();
+  if(padGuideStart===null)return false;
+  if(released(6)){
+    const inspected=guideInput==='pad';resetHudGuide();
+    if(!inspected)pause();
+    return true;
+  }
+  if(!buttons[6]){resetHudGuide();return false;}
+  if(pressed(9)){resetHudGuide();pause();return true;}
+  padMove=left;
+  if(performance.now()-padGuideStart<350)return true;
+  if(guideInput!=='pad')openGuide(fixedSkillButton,'pad');
+  const axis=Math.abs(right.x)>Math.abs(right.y)?right.x:right.y;
+  const direction=Math.abs(axis)>.55?Math.sign(axis):0;
+  const step=pressed(15)||pressed(13)?1:pressed(14)||pressed(12)?-1:direction!==padGuideDirection?direction:0;
+  padGuideDirection=direction;
+  if(step){
+    const buttonsInView=guideButtons.filter(button=>button.offsetWidth);
+    const next=(buttonsInView.indexOf(guideOwner)+step+buttonsInView.length)%buttonsInView.length;
+    openGuide(buttonsInView[next],'pad');
+  }
+  return true;
+}

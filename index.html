@@ -4,18 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0c101a">
-  <title>鋤DEE魔法守城 · 0.3m</title>
-  <link rel="stylesheet" href="game.css?v=0.3m">
+  <title>鋤DEE魔法守城 · 0.3n</title>
+  <link rel="stylesheet" href="game.css?v=0.3n">
   <script defer src="audio.js?v=0.3c"></script>
   <script defer src="card-effects.js?v=0.3c"></script>
-  <script defer src="siege.js?v=0.3m"></script>
+  <script defer src="siege.js?v=0.3n"></script>
   <script defer src="battlefield-fx.js?v=0.3g"></script>
-  <script defer src="model-art.js?v=0.3h"></script>
+  <script defer src="model-art.js?v=0.3n"></script>
   <script defer src="academy.js?v=0.3m"></script>
   <script defer src="devices.js?v=0.3h"></script>
   <script defer src="combo-hud.js?v=0.3i"></script>
-  <script defer src="skill-ui.js?v=0.3m"></script>
-  <script defer src="game.js?v=0.3m"></script>
+  <script defer src="skill-ui.js?v=0.3n"></script>
+  <script defer src="game.js?v=0.3n"></script>
+  <script defer src="hud-guide.js?v=0.3n"></script>
   <script defer src="shop.js?v=0.2n"></script>
 </head>
 <body>
@@ -36,18 +37,18 @@
     <div id="training"></div>
     <div id="field-state"></div>
     <div id="skills" aria-label="主動技能欄">
-      <button id="clone" class="skill-tile" type="button" aria-label="角色技 1">
+      <button id="clone" data-guide class="skill-tile" type="button" aria-label="角色技 1">
         <span class="skill-face" aria-hidden="true"></span><span class="skill-dial" aria-hidden="true"></span>
         <span class="skill-timer" aria-hidden="true"></span><span class="skill-mark" aria-hidden="true"></span>
         <kbd class="skill-key" aria-hidden="true">Q</kbd>
         <span class="skill-pips" aria-hidden="true"></span>
       </button>
-      <button id="extra-skill" class="skill-tile" type="button" disabled aria-label="固定技能二">
+      <button id="extra-skill" data-guide class="skill-tile" type="button" disabled aria-label="固定技能二">
         <span class="skill-face" aria-hidden="true"></span><span class="skill-dial" aria-hidden="true"></span>
         <span class="skill-timer" aria-hidden="true"></span><span class="skill-mark" aria-hidden="true"></span>
         <kbd class="skill-key" aria-hidden="true">E</kbd>
       </button>
-      <button type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
+      <button id="third-skill" data-guide type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
     </div>
     <div id="joystick-zone" aria-label="觸控移動區"><div id="joystick" aria-hidden="true"><i></i></div></div>
     <div id="loot"><button class="coin" id="shop-open" type="button" aria-label="金幣與商店" title="城門商店 · 手柄 View／−"><span class="gold-icon" aria-hidden="true"></span> <b id="gold">0</b></button><button type="button" class="equipment" id="weapon-slot" title="武器欄">⚔</button><button type="button" class="equipment" id="armor-slot" title="防具欄">⬡</button><button type="button" class="equipment" id="charm-slot" title="飾品欄">◇</button><small id="loot-toast" role="status"></small></div>
@@ -57,18 +58,22 @@
       <div class="orb mana"><span class="liquid-well" aria-hidden="true"><i id="mp-fill"></i></span><strong id="mp"></strong><small>MP</small></div>
     </div>
     <div id="cards">
-      <div id="hand-top"><span id="selection" aria-live="polite"></span><button type="button" id="find-hand" aria-label="找牌型" title="找牌型 · 再按換組 [F／R3]"><img alt="" src="assets/find-hand.png"></button>
+      <div id="hand-top"><span id="selection" aria-live="polite"></span><button type="button" id="find-hand" data-guide aria-label="找牌型"><img alt="" src="assets/find-hand.png"></button>
         <div id="cast-controls">
-          <button type="button" id="cancel-hand" disabled aria-label="取消牌型" title="取消牌型 · 清空已選手牌"><img src="assets/cancel-hand.webp" alt=""></button>
-          <button type="button" id="assist-cast" hidden aria-label="一鍵出牌攻擊" title="一鍵出牌攻擊"><img alt="" src="assets/assist-cast.png"></button>
+          <button type="button" id="cancel-hand" data-guide disabled aria-label="取消牌型"><img src="assets/cancel-hand.webp" alt=""></button>
+          <button type="button" id="assist-cast" data-guide hidden aria-label="一鍵出牌攻擊"><img alt="" src="assets/assist-cast.png"></button>
         </div>
       </div>
       <div id="hand" aria-label="手牌"></div>
     </div>
   </div>
+  <aside id="hud-guide" role="tooltip" hidden>
+    <header><span id="guide-icon" aria-hidden="true"></span><div><small id="guide-kind"></small><strong id="guide-name"></strong></div></header>
+    <p id="guide-effect"></p><footer id="guide-state"></footer>
+  </aside>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.3m</div>
+      <div class="eyebrow" id="version">原型 · 0.3n</div>
       <h1 id="heading"><span>鋤<b>DEE</b></span>魔法守城</h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
       <div id="instructions">
@@ -79,14 +84,15 @@
           <div><kbd>Esc</kbd><span>取消拖曳／暫停</span></div>
         </div>
         <div class="controls touch-help">
-          <div><kbd>左手</kbd><span>按住畫面左側，再推動搖桿</span></div>
-          <div><kbd>右手</kbd><span>滑手牌瞄準法術；滑技能掣部署陷阱或箭塔</span></div>
+          <div><kbd>左手</kbd><span>按住左側推動搖桿</span></div>
+          <div><kbd>右手</kbd><span>滑手牌或技能掣瞄準，長按圖示睇效果</span></div>
         </div>
         <div class="controls pad-help">
           <div><kbd>左搖桿</kbd><span>走位</span></div>
           <div><kbd>L1／R1</kbd><span>揀牌位置，按 L3 切換選牌</span></div>
           <div><kbd>右搖桿</kbd><span>按住 R2／ZR／RT 瞄準，放開施法</span></div>
-          <div><kbd>View／− 開商店 · Start／+</kbd><span>暫停；Y 輔助施法，X 角色技 1，右方鍵技 2</span></div>
+          <div><kbd>X／Y／右方鍵</kbd><span>角色技 1／輔助施法／技 2</span></div>
+          <div><kbd>View／− 開商店 · Start／+</kbd><span>暫停；長按 LT／L2＋方向鍵查閱圖示</span></div>
         </div>
       </div>
       <section id="owned-augments" hidden aria-label="本局已選增幅"></section>

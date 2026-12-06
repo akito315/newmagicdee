@@ -53,6 +53,7 @@ function drawEnemyBody(enemy,time) {
   const radius=enemy.radius;
   ctx.save();
   ctx.translate(enemy.x,enemy.y);
+  ctx.scale(modelScale,modelScale);
   ellipse(0,radius*.7,radius*(hovering ? .78 : 1.05),radius*.36,'#09071198');
   ctx.translate(0,radius*.7);
   if (!reduced) {
@@ -91,7 +92,7 @@ function drawFalls(time) {
     ctx.globalAlpha=1-Math.pow(t,2);
     if(fall.kind==='enemy') {
       const frame=t<.18 ? 6 : 7;
-      atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*1.25+t*3,u.radius*4.15,t*.06);
+      atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*1.25*modelScale+t*3,u.radius*4.15*modelScale,t*.06);
     } else if(fall.kind==='trap') {
       atlasStamp(trapModel,t<.32?6:7,u.x,u.y,45+t*24);
     } else if(fall.kind==='tower') {
@@ -110,7 +111,7 @@ function drawFalls(time) {
 
 function drawLoot(drop,time) {
   const x=drop.x,y=drop.y;
-  const size=drop.gear ? 32 : 16;
+  const size=(drop.gear ? 32 : 16)*Math.min(1.25,modelScale);
   const lift=Math.sin(Math.min(1,drop.age/.35)*Math.PI)*8+2*Math.sin(time*5+x*.01);
   const id=drop.gear ? gearCell(drop.gear) : drop.reward || !drop.gold ? 15 : 14;
   if (drop.flight) {

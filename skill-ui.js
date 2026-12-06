@@ -54,7 +54,7 @@ function refreshSkillHud(s, shared) {
   const state = passive ? '自動巡守' : s.placing ? '選擇部署位置' : visibleCd>0 ? '冷卻 '+cooldownLabel(visibleCd)+' 秒' : '就緒';
   const label = [signatureNames[s.role],state,count,stock].filter(Boolean).join(' · ');
   first.setAttribute('aria-label',label);
-  first.title=label+(passive ? '' : ' [Q]');
+  first.dataset.state=state;
 
   const skill=game.extraSkill;
   const left=skill ? Math.max(0,game.extraReady-game.time) : 0;
@@ -62,6 +62,6 @@ function refreshSkillHud(s, shared) {
   second.disabled=!skill || left>0;
   const cd=skillDial(second,left,left>0 ? game.extraReady-game.extraStarted : 0,skill ? shared : 0);
   second.querySelector('.skill-mark').textContent='';
-  second.title=skill ? skill.name+(cd>0 ? ' · 冷卻 '+cooldownLabel(cd)+' 秒' : ' · 就緒')+' [E／手柄右方鍵]' : '到主畫面解鎖技 2';
-  second.setAttribute('aria-label',second.title);
+  const extraLabel=skill ? skill.name+(cd>0 ? ' · 冷卻 '+cooldownLabel(cd)+' 秒' : ' · 就緒')+' [E／手柄右方鍵]' : '到主畫面解鎖技 2';
+  second.setAttribute('aria-label',extraLabel);
 }

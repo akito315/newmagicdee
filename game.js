@@ -27,6 +27,24 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const random = (min, max) => min + Math.random() * (max - min);
 
+// Keep simulation coordinates stable while the map and input surfaces resize.
+let modelScale=1;
+function resizeBattlefield() {
+  const {width}=canvas.getBoundingClientRect();
+  if(!width)return;
+  modelScale=clamp(W*.89/width,1.10,1.48);
+  const density=clamp(width*(window.devicePixelRatio || 1)/W,.75,2);
+  const pixelsWide=Math.round(W*density),pixelsHigh=Math.round(H*density);
+  if(canvas.width!==pixelsWide || canvas.height!==pixelsHigh) {
+    canvas.width=pixelsWide;
+    canvas.height=pixelsHigh;
+  }
+  ctx.setTransform(pixelsWide/W,0,0,pixelsHigh/H,0,0);
+}
+new ResizeObserver(resizeBattlefield).observe(canvas);
+window.addEventListener('resize',resizeBattlefield);
+resizeBattlefield();
+
 const elements = [
   { name: '火', ink: '#ad301d', light: '#ff8b54' },
   { name: '水', ink: '#22608f', light: '#69caff' },
@@ -126,6 +144,7 @@ function syncOrientation() {
   rotateScreen.hidden = !blocked;
   stage.inert = blocked;
   if (blocked) {
+    if(typeof resetHudGuide==='function')resetHudGuide();
     stage.classList.remove('card-focus');
     if (settingsDialog.open) settingsDialog.close();
     if (bestiary.open) bestiary.close();
@@ -311,6 +330,7 @@ function pollGamepad(dt) {
   }
   padMove = { x: 0, y: 0 };
   if (!pad) {
+    if(padActive)resetHudGuide();
     useGamepad(false);
     return;
   }
@@ -325,7 +345,8 @@ function pollGamepad(dt) {
   const right = stick(pad.axes[2], pad.axes[3]);
   if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
 
-  const menuButton = pressed(9) || pressed(6);
+  if(mode==='playing' && pollGuidePad(buttons,pressed,released,right,left)) return;
+  const menuButton = pressed(9) || (mode!=='playing' && pressed(6));
   if (detailDialog.open) {
     if(menuButton || pressed(0)) detailDialog.close();
     else if(pressed(12) || pressed(13) || pressed(14) || pressed(15)){
@@ -495,8 +516,7 @@ function startGame(role = 0) {
   musterPuppets();
   const skillLabel = roster[role][0] + ' · ' + kitNames[role];
   fixedSkillButton.disabled=role===1;
-  byId('clone').title = skillLabel + (role===1?' · 自動出陣':' [Q]');
-  byId('clone').setAttribute('aria-label',fixedSkillButton.title);
+  fixedSkillButton.setAttribute('aria-label',skillLabel);
   ghosts.replaceChildren();
   setMode('playing');
   byId('hud').hidden = false;
@@ -532,6 +552,7 @@ function refreshHud() {
   } else delete handHint.dataset.recovery;
   const s = game.siege;
   refreshSkillHud(s, globalWait);
+  refreshGuide();
   for (const [slot,label] of Object.entries(slotLabels)) {
     const item = s[slot], el = byId(slot+'-slot');
     el.textContent = item ? '' : {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
@@ -700,7 +721,7 @@ function refreshSelection() {
 }
 
 function pointFromEvent(event) {
-  const bounds = stage.getBoundingClientRect();
+  const bounds = canvas.getBoundingClientRect();
   return { x: (event.clientX - bounds.left) * W / bounds.width, y: (event.clientY - bounds.top) * H / bounds.height };
 }
 
@@ -732,7 +753,7 @@ function moveThumbAim(event) {
   a.maxTravel = Math.max(a.maxTravel, travel);
   a.cancel = a.maxTravel >= 5 && travel < 5;
   if (!a.origin || a.maxTravel < 5) return;
-  const scale = W / stage.clientWidth * 2.5;
+  const scale = W / canvas.getBoundingClientRect().width * 2.5;
   a.point = {x:clamp(a.origin.x + dx * scale, LEFT, RIGHT), y:clamp(a.origin.y + dy * scale, 24, WALL_BOTTOM)};
   if (a.placing && game.siege.role===3) a.point=towerEdgePoint(a.point.x);
   if (a.placing) game.siege.cursor = a.point;
@@ -763,12 +784,25 @@ handElement.addEventListener('pointerdown', event => {
 });
 
 let skillPointerType = '';
+let deployPress=null;
 fixedSkillButton.addEventListener('pointerdown', event => {
   skillPointerType = event.pointerType;
   if (!canStartThumbAim(event) || game.siege.role<2) return;
-  beginClone();
-  if (game.siege.placing) startThumbAim(event, {...game.siege.cursor}, null, true);
+  deployPress={id:event.pointerId,x:event.clientX,y:event.clientY};
+  fixedSkillButton.setPointerCapture(event.pointerId);
 });
+fixedSkillButton.addEventListener('pointermove', event=>{
+  if(deployPress?.id!==event.pointerId || Math.hypot(event.clientX-deployPress.x,event.clientY-deployPress.y)<5) return;
+  const start=deployPress;deployPress=null;
+  beginClone();
+  if(game.siege.placing){
+    startThumbAim(event,{...game.siege.cursor},null,true);
+    thumbAim.x=start.x;thumbAim.y=start.y;
+  }
+});
+for(const type of ['pointerup','pointercancel','lostpointercapture']){
+  fixedSkillButton.addEventListener(type,event=>{if(deployPress?.id===event.pointerId)deployPress=null;});
+}
 fixedSkillButton.onclick = event => {
   if (event.detail === 0 || skillPointerType !== 'touch' || game.siege.role===0) beginClone();
 };
@@ -1526,6 +1560,7 @@ function setMode(next) {
   byId('overlay').dataset.mode = mode;
   byId('overlay').classList.toggle('title-screen', next === 'title');
   if (mode !== 'playing') {
+    resetHudGuide();
     if (game) game.siege.placing=false;
     clearPointer();
     clearThumbAim();
@@ -1903,6 +1938,7 @@ function drawMage(player, time) {
   if (player.invulnerable > 0 && Math.floor(player.invulnerable * 19) % 2) ctx.globalAlpha = .55;
   ctx.save();
   ctx.translate(player.x, player.y);
+  ctx.scale(modelScale,modelScale);
   ellipse(0, 12, 17, 6, '#090a13a0');
   const hurtAge=time-(player.hitAt ?? -5);
   if (hurtAge<.22) ctx.rotate(.1*Math.sin(hurtAge/.22*Math.PI*2)*(1-hurtAge/.22));
@@ -1934,13 +1970,14 @@ function drawEnemy(enemy, time) {
   const { x, y, radius, shooter, boss, rare, captain } = enemy;
   const color = elements[enemy.element].light;
   drawEnemyBody(enemy,time);
+  const headHeight=radius*3.5*modelScale;
   if (enemy.breacher && !enemy.breachSpent) {
     const charging=enemy.breachStart!=null;
     ctx.save();
     ctx.strokeStyle=charging ? '#ffad55' : '#ffdf93';
     ctx.lineWidth=2.5;
     ctx.beginPath();
-    ctx.moveTo(x-6,y-radius*3-9);ctx.lineTo(x,y-radius*3-3);ctx.lineTo(x+6,y-radius*3-9);
+    ctx.moveTo(x-6,y-headHeight-9);ctx.lineTo(x,y-headHeight-3);ctx.lineTo(x+6,y-headHeight-9);
     ctx.stroke();
     if (charging) {
       ctx.beginPath();
@@ -1965,9 +2002,9 @@ function drawEnemy(enemy, time) {
   }
   if (boss || captain || rare || enemy.hp < enemy.maxHp) {
     ctx.fillStyle = '#090e17';
-    ctx.fillRect(x - radius, y - radius*3.5 - 3, radius * 2, 4);
+    ctx.fillRect(x - radius, y - headHeight - 3, radius * 2, 4);
     ctx.fillStyle = boss ? '#da90fa' : color;
-    ctx.fillRect(x - radius, y - radius*3.5 - 3, radius * 2 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
+    ctx.fillRect(x - radius, y - headHeight - 3, radius * 2 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
   }
 }
 
@@ -2100,7 +2137,7 @@ function render(time) {
 }
 
 function pendingSkillButton() {
-  return (game.siege.role===0 && game.siege.cloneReady<=game.time && fixedSkillButton.matches(':active')) ||
+  return !!deployPress || (game.siege.role===0 && game.siege.cloneReady<=game.time && fixedSkillButton.matches(':active')) ||
     byId('extra-skill').matches(':enabled:active');
 }
 
@@ -2138,7 +2175,7 @@ stage.addEventListener('pointermove', event=>{
   if(game?.siege.placing && mode==='playing' && event.pointerType==='mouse' && !thumbAim) game.siege.cursor=pointFromEvent(event);
 });
 stage.addEventListener('pointerdown', event=>{
-  if(!game?.siege.placing || mode!=='playing' || event.pointerType==='touch' || event.target.closest('button')) return;
+  if(!game?.siege.placing || mode!=='playing' || event.pointerType==='touch' || event.target.closest('button,#skills,#hand-top')) return;
   event.stopPropagation();
   summon(pointFromEvent(event));
 },true);

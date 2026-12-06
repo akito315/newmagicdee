@@ -692,7 +692,7 @@ function drawPuppet(u,time) {
   const pose=(advanced?2:0)+(age>=0 && age<.24 ? 1 : 0);
   const cell=puppetAtlas.naturalHeight/4;
   const column=4*Math.min(facing,8-facing)+u.element;
-  const size=advanced ? 53 : 49;
+  const size=(advanced ? 53 : 49)*Math.min(1.23,modelScale);
   ctx.save();
   ctx.translate(u.x,u.y);
   if(returning<1){
