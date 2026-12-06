@@ -257,9 +257,9 @@ function drawBattleSpell(f,time) {
       ctx.save();ctx.globalCompositeOperation='screen';
       for(const u of f.contributors) {
         const x=u.x+(f.ox-u.x)*t, y=u.y+(f.oy-u.y)*t-10*Math.sin(t*Math.PI);
-        ctx.strokeStyle=elements[u.element].light; ctx.lineWidth=2;
+        ctx.strokeStyle=spellMaterials[u.aspect].ink; ctx.lineWidth=2;
         ctx.beginPath();ctx.moveTo(u.x,u.y);ctx.quadraticCurveTo(x,y-5,x,y);ctx.stroke();
-        materialStamp(spellMaterials[1<<u.element].tile,x,y,16,17,t);
+        materialStamp(spellMaterials[u.aspect].tile,x,y,16,17,t);
       }
       ctx.restore();
       return;

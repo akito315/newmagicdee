@@ -510,7 +510,7 @@ function refreshHud() {
     fixedSkillButton.dataset.count = s.role >= 2 ? '場上 '+count : count;
   } else delete fixedSkillButton.dataset.count;
   if (s.role >= 2) {
-    const stock = (s.role === 2 ? '充能 ' : '備用 ')+s.deployCharges+'/'+maxDeployCharges;
+    const stock = (s.role === 2 ? '充能 ' : '備用 ')+s.deployCharges+'/'+chargeCapacity(s);
     fixedSkillButton.dataset.stock = stock;
     const label = (s.role === 2 ? '地雷' : '元素箭塔')+' · '+fixedSkillButton.dataset.count+' · '+stock;
     fixedSkillButton.setAttribute('aria-label',label);
@@ -1358,6 +1358,22 @@ function update(dt) {
 
 const rewards = [
   {
+    name:'倍化術式', icon:18, legendaryOnly:true,
+    describe:()=>[
+      '本局每次使用技 1，召喚雙倍分身。',
+      '本局額外召喚等量進階傀儡，升技自動補員。普通傀儡可彼此合擊，進階傀儡獨立作戰。',
+      '充能上限六格，每格左右佈兩枚地雷，每枚引爆次數上限翻倍。',
+      '充能及場上上限增至六，每格部署雙塔，相隔約 6.5 個身位。'
+    ][game.siege.role],
+    available:()=>game.siege.summonFactor===1,
+    apply:()=>{
+      const s=game.siege;
+      s.summonFactor=2;
+      if(s.role>=2) s.deployCharges+=baseDeployCharges;
+      musterPuppets();
+    }
+  },
+  {
     name:'法術連擊', icon:0, legendaryOnly:true,
     describe:()=>'每次成功打出牌型，有 50% 機率向原位免費再施放一次。',
     available:()=>!game.spellCombo,
@@ -1456,10 +1472,10 @@ function displayReward() {
   shuffle(options);
   if (source==='milestone') {
     const s=game.siege;
-    let effect=kitNames[s.role]+'上限 +1，提升技能威力';
+    let effect=kitNames[s.role]+'上限 +'+s.summonFactor+'，提升技能威力';
     if (s.role===3) effect='箭塔彈跳增至 '+(3+s.tier)+' 次，提升威力';
-    if (s.role===2) effect='每枚最多爆 '+Math.min(3,s.tier+2)+' 次，基礎半徑 +10，提升威力';
-    if (s.role===1 && reserveLimit(s)===elements.length) effect='提升四元素傀儡攻擊威力';
+    if (s.role===2) effect='每枚最多爆 '+trapBlastLimit(s,s.tier+1)+' 次，基礎半徑 +10，提升威力';
+    if (s.role===1 && s.tier>=2) effect='提升全體傀儡攻擊威力';
     options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>{s.tier++;musterPuppets();}});
   }
   const buttons = Array.from({length:3}, () => {

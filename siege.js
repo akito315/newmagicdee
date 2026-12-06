@@ -2,7 +2,7 @@
 
 const roster = [
   ['主角', '元素法師 · 普通操作', '手動選擇開分身的時機，讓幻影與你同步出牌。'],
-  ['女主角', '傀儡召喚師 · 簡易操作', '傀儡自動出陣，沿導線巡守牆頂，自行救城及融合攻擊。'],
+  ['女主角', '傀儡召喚師 · 簡易操作', '傀儡自動巡守及救城。普通傀儡可互相合擊；倍化召來的進階傀儡獨立攻敵。'],
   ['宿敵', '陷阱法師 · 高手向', '充能佈陣，場上不限數量。技 Lv 2／3 每枚可爆兩／三次。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。蓄滿或注入元素後，爆風可消除敵彈。'],
   ['跟班', '魔導器工匠 · 炮台指揮', '沿牆架塔，點塔出牌或標記敵人指揮連射。善用三塔交叉火力與融合彈跳。'],
 ];
@@ -92,10 +92,11 @@ function rollEquipment(enemy, defeats) {
   return pool[Math.floor(Math.random()*pool.length)];
 }
 
-const maxDeployCharges = 3;
+const baseDeployCharges = 3;
+const chargeCapacity = s => baseDeployCharges*s.summonFactor;
 
 function freshSiege(role) {
-  return { role, deployCharges:maxDeployCharges, focusEnemy:null, focusUntil:0, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, skillStartedAt:0, skillCooldownScale:1, placing:false, cursor:null, landings:[], shots:[], falls:[], spellShows:[], fields:[],
+  return { role, summonFactor:1, deployCharges:baseDeployCharges, focusEnemy:null, focusUntil:0, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, skillStartedAt:0, skillCooldownScale:1, placing:false, cursor:null, landings:[], shots:[], falls:[], spellShows:[], fields:[],
     nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, chippedFence:new Set(), wallArmor:0, weapon:null,
     nextWeapon:0, gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
 }
@@ -126,10 +127,10 @@ function startFixedCooldown(seconds) {
 
 function refillDeployCharges(s) {
   if (s.role < 2) return;
-  while (s.deployCharges < maxDeployCharges && game.time >= s.cloneReady) {
+  while (s.deployCharges < chargeCapacity(s) && game.time >= s.cloneReady) {
     s.deployCharges++;
     s.skillStartedAt = s.cloneReady;
-    s.cloneReady = s.deployCharges < maxDeployCharges ? s.skillStartedAt + 3 * s.skillCooldownScale : 0;
+    s.cloneReady = s.deployCharges < chargeCapacity(s) ? s.skillStartedAt + 3 * s.skillCooldownScale : 0;
   }
 }
 
@@ -154,7 +155,7 @@ function beginClone() {
     const expiresAt = game.time + duration;
     const recovery = Math.max(3, 6 - s.tier);
     s.clones.length = 0;
-    for (let i = 0; i <= s.tier; i++) {
+    for (let i = 0; i < (1+s.tier)*s.summonFactor; i++) {
       s.clones.push({x:p.x,y:p.y,hp:56+16*s.tier,end:expiresAt,
         facing:p.facing,shot:game.time+.4,side:i%2 ? 1 : -1});
     }
@@ -168,6 +169,42 @@ function beginClone() {
   showNotice(s.placing ? '指定'+kitNames[s.role]+(s.role===3 ? ' · 沿亮起的城牆前緣選位' : '位置')+(padActive ? ' · 右搖桿瞄準，扳機部署' : touchDevice ? ' · 按住技能掣滑動，放手部署' : ' · 點地圖部署') : '已取消部署');
 }
 
+const characterWidth = 32;
+const twinSpacing = 6.5*characterWidth;
+
+function skillSites(s,point) {
+  if (s.summonFactor===1) return [point];
+  const half=twinSpacing/2;
+  const margin=s.role===3 ? 24 : 16;
+  const lo=LEFT+margin+half, hi=RIGHT-margin-half;
+  const aim=clamp(point.x,lo,hi);
+  const clearance=s.role===3 ? 44 : 36;
+  // Ignore the oldest towers that these two new towers will replace.
+  const kept=s.units.slice(Math.max(0,s.units.length+2-reserveLimit(s)));
+  const blocked=[];
+  for(const u of kept) {
+    const dy=Math.abs(point.y-u.y);
+    if(dy>=clearance) continue;
+    const width=Math.sqrt(clearance*clearance-dy*dy);
+    for(const shift of [-half,half]) blocked.push([u.x+shift-width,u.x+shift+width]);
+  }
+  blocked.sort((a,b)=>a[0]-b[0]);
+  let left=lo, best=null;
+  function consider(right){
+    if(left>right) return;
+    const x=clamp(aim,left,right);
+    if(best===null || Math.abs(x-aim)<Math.abs(best-aim)) best=x;
+  }
+  for(const [from,to] of blocked){
+    if(from>hi)break;
+    if(to<=left)continue;
+    consider(from);left=Math.max(left,to);
+    if(left>hi)break;
+  }
+  consider(hi);
+  return best===null ? [] : [{x:best-half,y:point.y},{x:best+half,y:point.y}];
+}
+
 function summon(point) {
   const s = game.siege;
   if (!s.placing || mode !== 'playing') return;
@@ -176,16 +213,20 @@ function summon(point) {
     if (!onTowerEdge(point)) return reject('元素箭塔只可架設於城牆前緣');
     point=towerEdgePoint(point.x);
   }
+  const sites=skillSites(s,point);
+  if (!sites.length) return reject('這段位置放不下兩個召喚物');
   game.player.castAt=game.time;
   if (s.role >= 2) {
     refillDeployCharges(s);
     if (s.deployCharges === 0) return;
-    if (s.deployCharges === maxDeployCharges) startFixedCooldown(3);
+    if (s.deployCharges === chargeCapacity(s)) startFixedCooldown(3);
     s.deployCharges--;
   } else startFixedCooldown(3);
-  deployReserve(point);
-  s.placing = false;
-  addSparks(point.x,point.y,'#a5f7ff',18,'star');
+  for(const site of sites) {
+    deployReserve(site);
+    addSparks(site.x,site.y,'#a5f7ff',12,'star');
+  }
+  s.placing=false;
 }
 
 const fieldStyles = {
@@ -524,11 +565,12 @@ function atlasStamp(image, id, x,y,size, rotation=0) {
   ctx.restore();
 }
 
-const puppetSprites = ['fire','water','earth','wind'].map(element=>{
-  const image = new Image();
-  image.src='assets/puppet-'+element+'.webp';
-  return image;
-});
+const puppetAtlas = new Image();
+puppetAtlas.src='assets/puppet-directions.webp';
+
+function isOrdinaryPuppet(u) {
+  return (u.aspect & (u.aspect-1))===0;
+}
 
 function drawPuppetWire(u,time){
   const p=game.player,side=u.x>=p.x?1:-1;
@@ -538,7 +580,7 @@ function drawPuppetWire(u,time){
   ctx.beginPath();ctx.moveTo(x,y);
   ctx.bezierCurveTo(x+dx*.28,y+slack+dy*.3,x+dx*.7,y+slack+dy*.72,u.x,u.y-19);
   ctx.strokeStyle='#242238c9';ctx.lineWidth=2.3;ctx.stroke();
-  ctx.strokeStyle=elements[u.element].light;ctx.globalAlpha=.55;
+  ctx.strokeStyle=spellMaterials[u.aspect].ink;ctx.globalAlpha=.55;
   ctx.lineWidth=1;ctx.stroke();
   if (!matchReducedMotion.matches) {
     ctx.setLineDash([7,51]);ctx.lineDashOffset=-time*70;ctx.strokeStyle='#fff6db';ctx.stroke();
@@ -547,27 +589,40 @@ function drawPuppetWire(u,time){
 }
 
 function drawPuppet(u,time) {
-  const sprite=puppetSprites[u.element];
-  if (!sprite.naturalWidth) return;
-  const cell=sprite.naturalWidth/4;
+  if (!puppetAtlas.naturalWidth) return;
+  const advanced=!isOrdinaryPuppet(u);
+  const returning=clamp((time-(u.recalledAt ?? -1))/.22,0,1);
+  const facing=u.facing ?? 0;
+  const heading=facing*Math.PI/4;
+  const dx=Math.sin(heading),dy=-Math.cos(heading);
   const age=time-(u.firedAt ?? -10);
-  const walking=u.moving;
-  let frame=walking ? Math.floor(u.stride)%4 : 4;
-  if(age<.15) frame=6;
-  else if(age<.34) frame=7;
-  else if(u.charging) frame=5;
-  const material=elements[u.element].light;
-  const breath=Math.sin(time*3+u.element)*.65;
-  const lift=walking ? Math.abs(Math.sin(u.stride*Math.PI/2))*1.7 : breath;
+  const kick=age>=0 && age<.30 ? Math.sin(Math.PI*age/.30)*(1-age/.30) : 0;
+  const step=u.moving ? Math.sin((u.stride || 0)*Math.PI/2) : 0;
+  const flying=advanced && (u.element===1 || u.element===3);
+  const lift=flying ? 4+2*Math.sin(time*5+u.element) : Math.abs(step)*1.6;
+  const material=spellMaterials[u.aspect].ink;
+  const pose=(advanced?2:0)+(age>=0 && age<.24 ? 1 : 0);
+  const cell=puppetAtlas.naturalHeight/4;
+  const column=4*Math.min(facing,8-facing)+u.element;
+  const size=advanced ? 53 : 49;
   ctx.save();
   ctx.translate(u.x,u.y);
-  ellipse(0,5,12,4,'#100e1888');
-  ctx.scale(u.lookRight ? -1 : 1,1);
-  ctx.drawImage(sprite,frame%4*cell,Math.floor(frame/4)*cell,cell,cell,-26,-46-lift,52,52);
-  if(age<.32) {
+  if(returning<1){
+    ctx.strokeStyle=material;ctx.lineWidth=1.4;ctx.beginPath();
+    ctx.ellipse(0,1,6+returning*14,3+returning*3,0,0,TAU);ctx.stroke();
+    ctx.globalAlpha*=returning;
+  }
+  ellipse(0,3,flying?11:13,4,'#100e1888');
+  ctx.save();
+  ctx.translate(-dx*kick*4,2-lift-dy*kick*3);
+  ctx.rotate(step*.042+dx*kick*.045);
+  ctx.scale(facing>4?-1:1,1+Math.sin(time*3+u.element)*.012-(u.charging ? .025 : 0));
+  ctx.drawImage(puppetAtlas,column*cell,pose*cell,cell,cell,-size/2,-size,size,size);
+  ctx.restore();
+  if(age>=0 && age<.32) {
     ctx.globalAlpha*=1-age/.32;
     ctx.strokeStyle=material;ctx.fillStyle=material;ctx.lineWidth=1.5;
-    ctx.translate(-13,-25);ctx.rotate(age*3);
+    ctx.translate(dx*19,-22+dy*14-lift);ctx.rotate(heading+age*3);
     for(let i=0;i<4;i++) {
       ctx.rotate(TAU/4);
       const r=4+age*24;
@@ -628,17 +683,21 @@ function drawSiege(time) {
       valid=onTowerEdge(cursor);
       if(valid) cursor=edge;
     }
-    ctx.strokeStyle=valid?'#9df5f7':'#ff7771';ctx.lineWidth=2;
-    ctx.beginPath();ctx.arc(cursor.x,cursor.y,23,0,TAU);ctx.stroke();
-    if(valid) atlasStamp(magicArt,5,cursor.x,cursor.y,48,time*.7);
+    const sites=valid ? skillSites(s,cursor) : [];
+    ctx.strokeStyle=sites.length?'#9df5f7':'#ff7771';ctx.lineWidth=2;
+    for(const site of sites.length?sites:[cursor]){
+      ctx.beginPath();ctx.arc(site.x,site.y,23,0,TAU);ctx.stroke();
+      if(sites.length) atlasStamp(magicArt,5,site.x,site.y,48,time*.7);
+    }
   }
 }
 
+const echoAspects=[5,10,12,9];
 const kitNames = ['分身','傀儡','陷阱','箭塔'];
 function reserveLimit(s) {
-  if (s.role === 1) return Math.min(2 + s.tier, elements.length);
-  if (s.role===3) return 3;
-  return s.role === 2 ? Infinity : 1 + s.tier;
+  if (s.role === 1) return Math.min(2+s.tier,elements.length)*s.summonFactor;
+  if (s.role===3) return 3*s.summonFactor;
+  return s.role === 2 ? Infinity : (1+s.tier)*s.summonFactor;
 }
 
 function deployReserve(point) {
@@ -649,10 +708,15 @@ function deployReserve(point) {
   }
   if (s.units.length >= reserveLimit(s)) s.units.shift();
   let element = s.unitsPlaced++ % elements.length;
-  if (s.role === 1) {
-    while (s.units.some(unit => unit.element === element)) element = (element + 1) % elements.length;
+  let aspect=1<<element;
+  if (s.role===1) {
+    const n=Math.min(2+s.tier,elements.length);
+    const allowed=[1,2,4,8].slice(0,n);
+    if(s.summonFactor===2) allowed.push(...echoAspects.slice(0,n));
+    aspect=allowed.find(mask=>!s.units.some(u=>u.aspect===mask));
+    element=aspect & (aspect-1) ? echoAspects.indexOf(aspect) : Math.log2(aspect);
   }
-  const unit = {...point,element,next:game.time+.7,
+  const unit = {...point,element,aspect,next:game.time+.7,
     placed:game.time,size:46,blastBonus:0,boost:1,hp:s.role===3 ? 16 : undefined,maxHp:s.role===3 ? 16 : undefined};
   if (s.role===3) unit.commandUntil=game.time+3;
   if (s.role === 2) {
@@ -747,6 +811,10 @@ function drawTrap(trap) {
   ctx.restore();
 }
 
+function trapBlastLimit(s,tier=s.tier) {
+  return (1+Math.min(2,tier))*s.summonFactor;
+}
+
 function triggerTrap(unit) {
   const charged=game.time-unit.placed>=1.5;
   const radius = blastRadius(unit);
@@ -772,7 +840,7 @@ function triggerTrap(unit) {
     e.aimAngle=null;
   }
   unit.blastsUsed++;
-  if (unit.blastsUsed <= Math.min(2,game.siege.tier)) {
+  if (unit.blastsUsed < trapBlastLimit(game.siege)) {
     unit.placed = game.time;
     unit.rearmAt = game.time+1.5;
   } else {
@@ -785,7 +853,7 @@ function reserveCast(cast,type,cards,field) {
   const charge = cast.spell.power * (1 + .3*(cards.length-1)) * cast.damageRate;
   if(s.role===1) {
     for(const u of s.units) {
-      const matches = cards.filter(c=>c.element===u.element).length;
+      const matches = cards.filter(c=>u.aspect & (1<<c.element)).length;
       u.boost += matches*.18/u.boost;
       if (matches) {
         u.nextFusion=cast.elementMask;
@@ -839,38 +907,129 @@ function reserveCast(cast,type,cards,field) {
 
   }
 }
-const puppetLeash = 9*32;
+const puppetLeash = 9*characterWidth;
+
+const puppetHeroGap=62;
+const puppetPeerGap=50;
+
+function wallLeashPoint(x,y) {
+  const p=game.player;
+  x=clamp(x,walkableWall.left,walkableWall.right);
+  y=clamp(y,walkableWall.top,walkableWall.bottom);
+  const scale=Math.min(1,puppetLeash/(Math.hypot(x-p.x,y-p.y)||1));
+  return {x:p.x+(x-p.x)*scale,y:p.y+(y-p.y)*scale};
+}
+
+function puppetSpotFree(point,self) {
+  return distance(point,game.player)>=puppetHeroGap &&
+    game.siege.units.every(u=>u===self || distance(point,u)>=puppetPeerGap);
+}
+
+function nearestPuppetSpace(unit,x,y) {
+  const anchor=wallLeashPoint(x,y);
+  if (puppetSpotFree(anchor,unit)) return anchor;
+  // Scan outwards from the obstructed position. Most moving contacts resolve on the first ring.
+  for(let r of [3,6,12,20,32,48,64,82,104,130,162,200,240,280,330,400,480,560]){
+    for(let i=0;i<24;i++){
+      const angle=i*TAU/24;
+      const point=wallLeashPoint(anchor.x+Math.cos(angle)*r,anchor.y+Math.sin(angle)*r);
+      if(puppetSpotFree(point,unit)) return point;
+    }
+  }
+  return null;
+}
+
+function moveToClearSpot(u,point) {
+  if(distance(u,point)>18 && game.time>u.placed+.1){
+    // The wall narrows to a dead end. Reel the construct back through its tether.
+    u.recalledAt=game.time;
+    addSparks(u.x,u.y-10,spellMaterials[u.aspect].ink,5,'star');
+  }
+  u.x=point.x;u.y=point.y;
+}
+
+function settlePuppets() {
+  const p=game.player,units=game.siege.units;
+  for(const u of units){
+    const point=nearestPuppetSpace(u,u.x,u.y);
+    if(point){moveToClearSpot(u,point);continue;}
+    // Crowded wall corner: assign each construct the nearest remaining clear slot.
+    const side=p.x<(walkableWall.left+walkableWall.right)/2?1:-1;
+    const slots=[];
+    for(let col=0;col<4;col++) for(const y of [walkableWall.top,walkableWall.bottom]){
+      slots.push({x:p.x+side*(68+col*57),y});
+    }
+    for(const member of units){
+      const best=slots.reduce((a,b)=>distance(member,a)<=distance(member,b) ? a : b);
+      moveToClearSpot(member,best);
+      slots.splice(slots.indexOf(best),1);
+    }
+    break;
+  }
+}
+
+function patrolPuppet(u,slot,dt) {
+  const player=game.player;
+  if (!u.patrol || game.time>=u.patrol.next) {
+    const threat=nearest(u,game.enemies);
+    const angle=game.time*.85+slot*2.4;
+    const flank=threat ? clamp(threat.x-player.x,-puppetLeash*.76,puppetLeash*.76) : 0;
+    u.patrol={dx:flank+Math.cos(angle)*(threat?64:puppetLeash*.94),
+      dy:Math.sin(angle)*32-(threat?12:0),next:game.time+.55};
+  }
+  const goal=wallLeashPoint(player.x+u.patrol.dx,player.y+u.patrol.dy);
+  const dx=goal.x-u.x,dy=goal.y-u.y;
+  const length=Math.min(Math.hypot(dx,dy),player.speed*1.2*dt);
+  const direction=Math.atan2(dy,dx),side=slot%2 ? -1 : 1;
+  u.moving=false;
+  if(length<=.02) return;
+  for(const turn of [0,.52,-.52,1.05,-1.05,1.52,-1.52]){
+    const angle=direction+turn*side;
+    const point=wallLeashPoint(u.x+length*Math.cos(angle),u.y+length*Math.sin(angle));
+    const moved=distance(u,point);
+    if(moved<length*.20 || !puppetSpotFree(point,u)) continue;
+    u.moving=true;
+    u.stride=((u.stride || 0)+moved/8)%4;
+    if(game.time-(u.firedAt ?? -1)>.30) faceDirection(u,point.x-u.x,point.y-u.y);
+    u.x=point.x;u.y=point.y;
+    break;
+  }
+}
 
 function musterPuppets(){
   const s=game.siege;
   if (s.role!==1) return;
   while(s.units.length<reserveLimit(s)){
-    const side=s.units.length%2 ? 1 : -1;
-    const x=clamp(game.player.x+side*18,walkableWall.left,walkableWall.right);
-    deployReserve({x,y:game.player.y});
-    addSparks(x,game.player.y-12,elements[s.units.at(-1).element].light,6,'star');
+    const i=s.units.length;
+    const x=game.player.x+(i%4<2 ? -1 : 1)*(puppetHeroGap+6+Math.floor(i/4)*58);
+    const y=i%2 ? walkableWall.bottom : walkableWall.top;
+    deployReserve(nearestPuppetSpace(null,x,y) || wallLeashPoint(x,y));
+    settlePuppets();
+    const unit=s.units.at(-1);
+    unit.facing=0;
+    addSparks(unit.x,unit.y-12,elements[unit.element].light,6,'star');
   }
 }
 
 function tryPuppetFusion(leader,target,power) {
   const s=game.siege;
-  if (s.units.length<2 || game.time<(s.fusionReady || 0)) return;
-  const partners=s.units.filter(u=>u!==leader && u.element!==leader.element && distance(leader,u)<=120);
+  if (!isOrdinaryPuppet(leader) || game.time<(s.fusionReady || 0)) return;
+  const partners=s.units.filter(u=>isOrdinaryPuppet(u) && u.aspect!==leader.aspect && distance(leader,u)<=120);
   if (!partners.length || Math.random()>=.20) return;
   shuffle(partners);
   const team=[leader,partners.pop()];
-  while (partners.length && Math.random()<.45) team.push(partners.pop());
-  const mask=team.reduce((value,u)=>value | (1<<u.element),0);
+  while (partners.length && team.length<4 && Math.random()<.45) team.push(partners.pop());
+  const mask=team.reduce((value,u)=>value | u.aspect,0);
   const center={x:0,y:0};
   for (const u of team) {
     center.x+=u.x/team.length;
     center.y+=(u.y-28)/team.length;
     u.firedAt=game.time;
-    u.lookRight=target.x>u.x;
+    faceDirection(u,target.x-u.x,target.y-u.y);
   }
   s.fusionReady=game.time+3;
   const effect=queueBattleSpell(center,target,'triple',leader.element,mask,false,52+8*team.length);
-  effect.contributors=team.map(u=>({x:u.x,y:u.y-10,element:u.element}));
+  effect.contributors=team.map(u=>({x:u.x,y:u.y-10,element:u.element,aspect:u.aspect}));
   const source='傀儡合擊・'+spellMaterials[mask].name;
   const affinity=maskAffinity(mask,target.element);
   strike(target,power*(.4+.12*team.length)*(1+affinity),spellMaterials[mask].ink,.35,source);
@@ -879,6 +1038,7 @@ function tryPuppetFusion(leader,target,power) {
 
 function tickReserve(dt) {
   const s=game.siege;
+  if(s.role===1) settlePuppets();
   const attackRange = s.role === 1 ? Infinity : 340;
   for(const u of [...s.units]) {
     if(s.role===2) {
@@ -891,28 +1051,8 @@ function tickReserve(dt) {
       continue;
     }
     if(s.role===1) {
-      const slot = s.units.indexOf(u);
-      if (!u.patrol || game.time>=u.patrol.next) {
-        const threat=nearest(u,game.enemies);
-        const angle=game.time*.85+slot*2.4;
-        const flank=threat ? clamp(threat.x-game.player.x,-puppetLeash*.76,puppetLeash*.76) : 0;
-        u.patrol={dx:flank+Math.cos(angle)*(threat?64:puppetLeash*.94),dy:Math.sin(angle)*32-(threat?12:0),next:game.time+.55};
-      }
-      const dx=clamp(game.player.x+u.patrol.dx,walkableWall.left,walkableWall.right)-u.x;
-      const dy=clamp(game.player.y+u.patrol.dy,walkableWall.top,walkableWall.bottom)-u.y;
-      const step = Math.min(1, game.player.speed * 1.2 * dt / (Math.hypot(dx, dy) || 1));
-      const travelled = Math.hypot(dx,dy)*step;
-      u.moving=travelled>.02;
-      u.stride=((u.stride || 0)+travelled/8)%4;
-      if(Math.abs(dx)>1) u.lookRight=dx>0;
-      u.charging=u.next>game.time && u.next-game.time<.20 && !!nearest(u,game.enemies,attackRange);
-      u.x += dx * step;
-      u.y += dy * step;
-      const gap=distance(u,game.player);
-      if (gap>puppetLeash) {
-        u.x=game.player.x+(u.x-game.player.x)*puppetLeash/gap;
-        u.y=game.player.y+(u.y-game.player.y)*puppetLeash/gap;
-      }
+      patrolPuppet(u,s.units.indexOf(u),dt);
+      u.charging=u.next>game.time && u.next-game.time<.20 && game.enemies.length>0;
     }
     if(game.time<u.next || s.role===3 && game.time>=u.commandUntil) continue;
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
@@ -928,13 +1068,14 @@ function tickReserve(dt) {
       queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
       u.castPower=0;
     }
-    if(s.role===1) {u.firedAt=game.time;u.lookRight=e.x>u.x;}
+    if(s.role===1) {u.firedAt=game.time;faceDirection(u,e.x-u.x,e.y-u.y);}
     const origin = s.role === 3 ? aimTurret(u,e) : u;
-    bolt(origin,e,power,u.element,u.element,kitNames[s.role],u.enchantment);
-    if (s.role===1 && u.nextFusion) {
-      if (u.nextFusion & (u.nextFusion-1)) {
-        queueBattleSpell(origin,e,'single',u.element,u.nextFusion,true);
-        applyFusion(u.nextFusion,e,u.fusionPoint);
+    bolt(origin,e,power,u.element,u.element,kitNames[s.role],s.role===1 ? u.aspect : u.enchantment);
+    if (s.role===1) {
+      const mask=u.aspect | (u.nextFusion || 0);
+      if (mask & (mask-1)) {
+        queueBattleSpell(origin,e,'single',u.element,mask,true);
+        applyFusion(mask,e,u.nextFusion ? u.fusionPoint : {x:u.x,y:e.y-24});
       }
       u.nextFusion=0;
     }
