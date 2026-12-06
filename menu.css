@@ -135,7 +135,6 @@
   margin-bottom: .35em;
   min-height: clamp(44px, 6.2vh, 70px);
 }
-.title-screen #actions #start::before { background: currentColor; }
 .title-screen #actions #start::after { opacity: 1; }
 .title-screen #actions #start:is(:hover, :focus-visible), #settings button[type="submit"]:hover { filter: brightness(1.09); }
 .title-screen #footnote {
@@ -279,10 +278,14 @@
 #overlay.title-screen::before { display:none; }
 #overlay.title-screen::after { z-index:0; }
 .title-screen #title-film { z-index:-1; }
+@media (min-aspect-ratio: 9/5) {
+  #overlay.title-screen { background-position: center 12%; }
+  .title-screen #title-film { object-position: center 12%; }
+}
 #overlay.title-screen .panel { z-index:1; }
 @media (max-height:560px) {
   .title-screen .title-lettering { width:min(100%,32vh); }
-  #overlay.title-screen #actions { gap:2px; }
+  #overlay.title-screen #actions { gap:2px; width:clamp(153px,21vw,192px); max-width:100%; }
 }
 
 /* Registration points are the eye lines within the four original 324 × 730 portraits. */
