@@ -4,7 +4,7 @@ const guidePanel=byId('hud-guide');
 const guideButtons=[...document.querySelectorAll('[data-guide]')];
 const handGuide={
   'find-hand':['找牌型','找出目前夠 MP 施放嘅合法組合，再撳可換另一組。','C／按右搖桿 R3 · 揀好後仍可自行瞄準。'],
-  'cancel-hand':['取消牌型','清空已選手牌，收起手牌準星。','X／手柄下方鍵 · 保留手牌同 MP。'],
+  'cancel-hand':['取消牌型','清空已選手牌，收起手牌準星。','X／手柄右方鍵 · 保留手牌同 MP。'],
   'assist-cast':['一鍵出牌','自動揀一組射程內可用嘅牌型，向最近嘅敵人施法。','F／手柄 L2（手殘模式） · 優先用已選組合。手機可在設定開啟自動揀牌。']
 };
 let guideOwner=null,guideInput='',guidePress=null,guideHover=null,guideTimer=0,swallowClick=null;

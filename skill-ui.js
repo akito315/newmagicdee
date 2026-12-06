@@ -62,6 +62,6 @@ function refreshSkillHud(s, shared) {
   second.disabled=!skill || left>0;
   const cd=skillDial(second,left,left>0 ? game.extraReady-game.extraStarted : 0,skill ? shared : 0);
   second.querySelector('.skill-mark').textContent='';
-  const extraLabel=skill ? skill.name+(cd>0 ? ' · 冷卻 '+cooldownLabel(cd)+' 秒' : ' · 就緒')+' [E／手柄右方鍵]' : '到主畫面解鎖技 2';
+  const extraLabel=skill ? skill.name+(cd>0 ? ' · 冷卻 '+cooldownLabel(cd)+' 秒' : ' · 就緒')+' [E／手柄下方鍵]' : '到主畫面解鎖技 2';
   second.setAttribute('aria-label',extraLabel);
 }

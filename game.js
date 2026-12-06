@@ -494,7 +494,7 @@ function pollGamepad(dt) {
     y: left.y + Number(Boolean(buttons[13])) - Number(Boolean(buttons[12])),
   };
   if (pointer || thumbAim) return;
-  if (pressed(1)) useExtraSkill();
+  if (pressed(0)) useExtraSkill();
   if (pressed(2)) beginClone();
   if (game.siege.placing) {
     const cursor = game.siege.cursor;
@@ -503,11 +503,11 @@ function pollGamepad(dt) {
     cursor.y = clamp(cursor.y + right.y*500*relativeAimSensitivity*dt, bounds.top, bounds.bottom);
     if (game.siege.role===3) Object.assign(cursor,towerEdgePoint(cursor.x));
     if (pressed(7)) summon(cursor);
-    if (pressed(0)) game.siege.placing=false;
+    if (pressed(1)) game.siege.placing=false;
     return;
   }
   if (pressed(11) && !padAim) findHand();
-  if (pressed(0)) {
+  if (pressed(1)) {
     if (padAim) {
       padAim = null;
       reject('已取消 · 保留已選牌');
