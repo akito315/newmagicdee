@@ -187,15 +187,10 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 }
 
 #ghosts { pointer-events: none; z-index: 2; font-size: 1.2cqw; }
-.drag-cards { position: absolute; display: flex; gap: .13em; }
-.drag-cards .card, .card-cast .card, .ghost.card {
-  --face: clamp(23px, 3.5cqw, 44px);
+.card-cast, .card-cast .card, .ghost.card {
   width: var(--face);
   height: calc(var(--face) * 1.28);
-  flex: none;
 }
-.drag-cards .card { opacity: .88; }
-.drag-cards .card-index, .card-cast .card-index { font-size: clamp(8px, .85cqw, 12px); }
 .ghost.card {
   position: absolute;
   transform: none;
@@ -209,30 +204,20 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 }
 
 .card-cast {
-  position: absolute;
-  animation: cast-window .64s linear both;
+  position:absolute;
+  z-index:1;
+  transform:rotate(var(--angle));
+  transform-origin:14% 16%;
+  animation:cast-window .68s linear both;
 }
-@keyframes cast-window { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
-.cast-card {
-  position: absolute;
-  left: var(--fx-x);
-  top: var(--fx-y);
-  translate: -50% -55%;
-  animation: cast-formation .26s var(--fx-delay) ease-out both;
-}
-@keyframes cast-formation {
-  0% { opacity: 0; transform: rotate(calc(var(--fx-angle) - 10deg)) scale(.8); }
-  27% { opacity: .92; }
-  100% { opacity: .92; transform: rotate(0) scale(.94); translate: calc(-50% - var(--fx-x) * .52) calc(-55% - var(--fx-y) * .52); }
-}
-.card-cast[data-pattern="straight"] .cast-card { animation-name: cast-chain; }
-@keyframes cast-chain {
-  0% { opacity: 0; transform: rotate(-24deg) scale(.75); }
-  30%, 100% { opacity: .92; transform: rotate(8deg) scale(.88); }
-}
+.card-cast .card-face { transform:none; }
+@keyframes cast-window { 0%, 90% { opacity:1; } 100% { opacity:0; } }
+.cast-card { position:absolute; inset:0; }
 .card-cast[data-pattern="royal"]::before, .card-cast[data-pattern="flush"]::before {
   content: "";
   position: absolute;
+  left: 50%;
+  top: 50%;
   width: 8.3em;
   height: 8.3em;
   translate: -50% -50%;

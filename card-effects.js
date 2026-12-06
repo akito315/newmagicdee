@@ -28,35 +28,6 @@ const materialFragments = {
   ],
 };
 
-function castFormation(type, cards) {
-  const targetRank = type === 'house' ? cards.find(card => cards.filter(other => other.rank === card.rank).length === 3).rank : null;
-  const ordered = type === 'house' ? [...cards].sort((a, b) => Number(b.rank === targetRank) - Number(a.rank === targetRank)) : cards;
-  return ordered.map((card, index) => {
-    const angle = -Math.PI / 2 + TAU * index / ordered.length;
-    let x = Math.cos(angle) * 31;
-    let y = Math.sin(angle) * 24;
-    let delay = index * 16;
-    switch (type) {
-      case 'single': x = 0; y = 0; break;
-      case 'pair': x = index ? 29 : -29; y = 0; break;
-      case 'straight':
-        x = (index - 2) * 18;
-        y = (2 - index) * 6;
-        delay = index * 44;
-        break;
-      case 'house':
-        x = index < 3 ? -36 + (index % 2) * 18 : 21 + (index - 3) * 18;
-        y = index < 3 ? [-12, 14, 16][index] : [-11, 13][index - 3];
-        break;
-      case 'four':
-        x = index < 4 ? (index % 2 ? 24 : -24) : 0;
-        y = index < 4 ? (index < 2 ? -22 : 22) : 0;
-        break;
-    }
-    return { card, x, y, delay, angle: x * .75 };
-  });
-}
-
 function removeAfterEffect(node) {
   node.addEventListener('animationend', event => {
     if (event.target === node) node.remove();
@@ -66,60 +37,48 @@ function removeAfterEffect(node) {
   });
 }
 
-function animateCastCards(type, cards, aim) {
-  const effect = document.createElement('span');
-  effect.className = 'card-cast';
-  effect.dataset.pattern = type;
-  effect.style.left = clamp(aim.point.x / W * 100, 14, 86) + '%';
-  effect.style.top = clamp(aim.point.y / H * 100, 11, 83) + '%';
-  for (const entry of castFormation(type, cards)) {
-    const { card, x, y, delay, angle } = entry;
-    const origin = document.createElement('span');
-    origin.className = 'cast-card';
-    origin.dataset.material = card.element;
-    origin.style.setProperty('--fx-x', x / 12.8 + 'cqw');
-    origin.style.setProperty('--fx-y', y / 12.8 + 'cqw');
-    origin.style.setProperty('--fx-angle', angle + 'deg');
-    origin.style.setProperty('--fx-delay', delay + 'ms');
-    origin.style.setProperty('--flare', elements[card.element].light);
-    origin.append(cardNode(card));
-    for (const [cut, dx, dy, turn] of materialFragments[card.element] || []) {
-      const fragment = cardNode(card);
-      fragment.classList.add('fragment');
-      fragment.style.clipPath = cut;
-      fragment.style.setProperty('--shard-x', dx / 12.8 + 'cqw');
-      fragment.style.setProperty('--shard-y', dy / 12.8 + 'cqw');
-      fragment.style.setProperty('--shard-turn', turn + 'deg');
-      origin.append(fragment);
-    }
-    effect.append(origin);
-    castSparks(aim.point.x + x, aim.point.y + y, card.element, 8);
-  }
-  ghosts.append(effect);
-  removeAfterEffect(effect);
-}
-
-function animateDiscard(selectedCards) {
-  const bounds = stage.getBoundingClientRect();
-  const played = new Set(selectedCards.map(card => card.id));
+function animateHandRelease(type, cards) {
+  const bounds = ghosts.getBoundingClientRect();
+  const played = new Map(cards.map((card, index) => [card.id, {card, index}]));
+  const layer = document.createDocumentFragment();
   for (const node of handElement.children) {
-    const id = Number(node.dataset.card);
-    if (played.has(id)) continue;
-    const ghost = node.cloneNode(true);
-    ghost.removeAttribute('data-card');
-    ghost.removeAttribute('aria-label');
-    ghost.removeAttribute('aria-pressed');
-    ghost.removeAttribute('title');
-    ghost.className = 'card ghost';
-    ghost.disabled = true;
+    const entry = played.get(Number(node.dataset.card));
     const rect = node.getBoundingClientRect();
-    const face = node.querySelector('.card-face');
-    ghost.style.setProperty('--face', getComputedStyle(face).width);
-    ghost.style.left = (rect.left - bounds.left) / bounds.width * 100 + '%';
-    ghost.style.top = (rect.top - bounds.top) / bounds.height * 100 + '%';
-    ghosts.append(ghost);
-    removeAfterEffect(ghost);
+    const effect = document.createElement('span');
+    effect.style.left = (rect.left - bounds.left) / bounds.width * 100 + '%';
+    effect.style.top = (rect.top - bounds.top) / bounds.height * 100 + '%';
+    effect.style.setProperty('--face', getComputedStyle(node.querySelector('.card-face')).width);
+    effect.style.setProperty('--angle', node.style.getPropertyValue('--angle'));
+    if (entry) {
+      const {card, index} = entry;
+      effect.className = 'card-cast';
+      effect.style.setProperty('--fx-delay', index * (type === 'straight' ? 35 : 14) + 'ms');
+      effect.style.setProperty('--flare', elements[card.element].light);
+      if (index === Math.floor(cards.length / 2)) effect.dataset.pattern = type;
+      const origin = document.createElement('span');
+      origin.className = 'cast-card';
+      origin.dataset.material = card.element;
+      origin.append(cardNode(card));
+      for (const [cut, dx, dy, turn] of materialFragments[card.element] || []) {
+        const fragment = cardNode(card);
+        fragment.classList.add('fragment');
+        fragment.style.clipPath = cut;
+        fragment.style.setProperty('--shard-x', dx / 12.8 + 'cqw');
+        fragment.style.setProperty('--shard-y', dy / 12.8 + 'cqw');
+        fragment.style.setProperty('--shard-turn', turn + 'deg');
+        origin.append(fragment);
+      }
+      effect.append(origin);
+    } else {
+      effect.className = 'card ghost';
+      effect.dataset.element = node.dataset.element;
+      effect.style.setProperty('--element', elements[Number(node.dataset.element)].ink);
+      effect.append(node.querySelector('.card-face').cloneNode(true));
+    }
+    layer.append(effect);
+    removeAfterEffect(effect);
   }
+  ghosts.append(layer);
 }
 
 function drawFusion(cast, age) {

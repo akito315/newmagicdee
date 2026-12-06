@@ -668,7 +668,6 @@ function overElement(event, element) {
 
 function clearPointer() {
   if (pointer && stage.hasPointerCapture(pointer.id)) stage.releasePointerCapture(pointer.id);
-  pointer?.preview?.remove();
   pointer = null;
   stage.classList.remove('dragging');
 }
@@ -793,11 +792,6 @@ stage.addEventListener('pointermove', event => {
     }
     if (!pointer.prepared) selected.add(pointer.cardId);
     refreshSelection();
-    const preview = document.createElement('div');
-    preview.className = 'drag-cards';
-    preview.append(...chosenCards().map(card => cardNode(card)));
-    ghosts.append(preview);
-    pointer.preview = preview;
     game.choosing = true;
     pointer.dragging = true;
     stage.classList.add('dragging');
@@ -805,8 +799,7 @@ stage.addEventListener('pointermove', event => {
   if (!pointer.dragging) return;
   pointer.point = point;
   pointer.tray = overElement(event, handElement);
-  pointer.preview.style.left = clamp(point.x / W * 100 + 1.1, 0, 94) + '%';
-  pointer.preview.style.top = clamp(point.y / H * 100 + 1.5, 0, 94) + '%';
+
 });
 stage.addEventListener('pointerup', event => {
   if (!pointer || event.pointerId !== pointer.id) return;
@@ -925,8 +918,7 @@ function castAt(point, cards = chosenCards()) {
   game.cooldown = .23/(1+game.castSpeed+(siege.charm?.haste || 0));
   game.fatigue = game.fatigue.map((layer, index) => clamp(layer + (weights[index] ? 1 : -1), 0, 5));
   soundscape.play('cast', element);
-  animateCastCards(type, cards, aim);
-  animateDiscard(cards);
+  animateHandRelease(type, cards);
   game.discard.push(...game.hand.splice(0));
   selected.clear();
   drawHand(85);
@@ -1491,10 +1483,6 @@ function addSparks(x, y, color, count, shape = 'ember') {
       vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 19,
     });
   }
-}
-
-function castSparks(x, y, element, count) {
-  addSparks(x, y, elements[element].light, count, ['ember', 'drop', 'shard', 'streak'][element]);
 }
 
 function drawParticle(particle) {
