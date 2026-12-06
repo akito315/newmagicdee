@@ -118,6 +118,7 @@ let joystickPointer = null;
 let joystickOrigin = null;
 let touchMove = { x: 0, y: 0 };
 let padMove = { x: 0, y: 0 };
+const relativeAimSensitivity = .8;
 let padAim = null;
 let thumbAim = null;
 let padCursor = -1;
@@ -458,8 +459,8 @@ function pollGamepad(dt) {
   if (game.siege.placing) {
     const cursor = game.siege.cursor;
     const bounds = game.siege.role === 1 ? walkableWall : {left: LEFT, right: RIGHT, top: 24, bottom: WALL_BOTTOM};
-    cursor.x = clamp(cursor.x + right.x*500*dt, bounds.left, bounds.right);
-    cursor.y = clamp(cursor.y + right.y*500*dt, bounds.top, bounds.bottom);
+    cursor.x = clamp(cursor.x + right.x*500*relativeAimSensitivity*dt, bounds.left, bounds.right);
+    cursor.y = clamp(cursor.y + right.y*500*relativeAimSensitivity*dt, bounds.top, bounds.bottom);
     if (game.siege.role===3) Object.assign(cursor,towerEdgePoint(cursor.x));
     if (pressed(7)) summon(cursor);
     if (pressed(0)) game.siege.placing=false;
@@ -491,8 +492,8 @@ function pollGamepad(dt) {
     padAim = { x: game.player.x, y: game.player.y - spell.reach * .7 };
   }
   if (!padAim) return;
-  padAim.x = clamp(padAim.x + right.x * 520 * dt, LEFT, RIGHT);
-  padAim.y = clamp(padAim.y + right.y * 520 * dt, 24, WALL_BOTTOM);
+  padAim.x = clamp(padAim.x + right.x * 520 * relativeAimSensitivity * dt, LEFT, RIGHT);
+  padAim.y = clamp(padAim.y + right.y * 520 * relativeAimSensitivity * dt, 24, WALL_BOTTOM);
   if (released(7)) {
     const point = padAim;
     padAim = null;
@@ -861,7 +862,7 @@ function moveThumbAim(event) {
   a.maxTravel = Math.max(a.maxTravel, travel);
   a.cancel = a.maxTravel >= 5 && travel < 5;
   if (!a.origin || a.maxTravel < 5) return;
-  const scale = viewSpan / canvas.getBoundingClientRect().width * 2.5;
+  const scale = viewSpan / canvas.getBoundingClientRect().width * 2.5 * relativeAimSensitivity;
   a.point = {x:clamp(a.origin.x + dx * scale, LEFT, RIGHT), y:clamp(a.origin.y + dy * scale, 24, WALL_BOTTOM)};
   if (a.placing && game.siege.role===3) a.point=towerEdgePoint(a.point.x);
   if (a.placing) game.siege.cursor = a.point;
@@ -2384,7 +2385,13 @@ function revealBattleObjects(){
     probeReadable=false;return revealOfflineObjects(nodes,rects,board);
   }
   const dx=w/(right-left),dy=h/(bottom-top);
+  // Thin, fast missiles can fall between samples on small WebKit canvases.
+  const missiles=game.bullets.map(b=>({
+    x:board.left+(b.x-viewLeft)*board.width/viewSpan,
+    y:board.top+b.y*board.height/H,r:(b.r+2)*board.height/H
+  }));
   const overlaps=rects.map(r=>{
+    if(missiles.some(b=>b.x+b.r>=r.left && b.x-b.r<=r.right && b.y+b.r>=r.top && b.y-b.r<=r.bottom))return true;
     const x0=Math.max(0,Math.floor((r.left-left)*dx)),x1=Math.min(w,Math.ceil((r.right-left)*dx));
     const y0=Math.max(0,Math.floor((r.top-top)*dy)),y1=Math.min(h,Math.ceil((r.bottom-top)*dy));
     for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++){
