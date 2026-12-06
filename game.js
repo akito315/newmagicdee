@@ -274,10 +274,10 @@ assistButton.onlostpointercapture = assistButton.onpointercancel = event => {
   if (event.pointerId === assistPointer) assistPointer = null;
 };
 assistButton.onclick = event => { if (event.detail === 0) castAssistedHand(); };
-function bindHandTap(button,act){
+function bindActionTap(button,act,acceptPress = () => true){
   let activeId=null;
   button.onpointerdown=event=>{
-    if(event.button!==0 || activeId!==null)return;
+    if(event.button!==0 || activeId!==null || !acceptPress(event))return;
     activeId=event.pointerId;
     button.setPointerCapture(activeId);
   };
@@ -292,8 +292,8 @@ function bindHandTap(button,act){
   // Keyboard and accessibility activation have no preceding pointer release.
   button.onclick=event=>{if(event.detail===0 && !event.pointerType)act();};
 }
-bindHandTap(findHandButton,findHand);
-bindHandTap(cancelHandButton,clearSelection);
+bindActionTap(findHandButton,findHand);
+bindActionTap(cancelHandButton,clearSelection);
 
 function navigateMenu(dx, dy) {
   const buttons = [...document.querySelectorAll('#actions button:not([hidden]):not(:disabled)')];
@@ -808,10 +808,8 @@ handElement.addEventListener('pointerdown', event => {
   startThumbAim(event, origin, cardId, false);
 });
 
-let skillPointerType = '';
 let deployPress=null;
 fixedSkillButton.addEventListener('pointerdown', event => {
-  skillPointerType = event.pointerType;
   if (!canStartThumbAim(event) || game.siege.role<2) return;
   deployPress={id:event.pointerId,x:event.clientX,y:event.clientY};
   fixedSkillButton.setPointerCapture(event.pointerId);
@@ -828,9 +826,10 @@ fixedSkillButton.addEventListener('pointermove', event=>{
 for(const type of ['pointerup','pointercancel','lostpointercapture']){
   fixedSkillButton.addEventListener(type,event=>{if(deployPress?.id===event.pointerId)deployPress=null;});
 }
-fixedSkillButton.onclick = event => {
-  if (event.detail === 0 || skillPointerType !== 'touch' || game.siege.role===0) beginClone();
-};
+// Deployment roles use the aiming drag above. Direct skills commit on their
+// own pointer release, including the second finger while the joystick is held.
+bindActionTap(fixedSkillButton, beginClone, event =>
+  event.pointerType !== 'touch' || (canStartThumbAim(event) && game.siege.role === 0));
 
 function finishThumbAim(event) {
   if (thumbAim?.id !== event.pointerId) return;
@@ -1800,7 +1799,7 @@ academyButton.onclick=()=>showAcademy();
 byId('academy').addEventListener('close',()=>{
   if(mode==='roster') renderRoster(academyReturnRole);
 });
-byId('extra-skill').onclick=useExtraSkill;
+bindActionTap(byId('extra-skill'), useExtraSkill);
 function returnToTitle() {
   setMode('title');byId('hud').hidden=true;
   showPanel('',titleSubtitle,titleFootnote);byId('heading').innerHTML=titleMarkup;
