@@ -122,6 +122,7 @@ function syncOrientation() {
   const blocked = touchDevice && portrait.matches;
   if (blocked === orientationBlocked) return;
   orientationBlocked = blocked;
+  syncPlayClock();
   rotateScreen.hidden = !blocked;
   stage.inert = blocked;
   if (blocked) {
@@ -326,10 +327,10 @@ function pollGamepad(dt) {
   const menuButton = pressed(9) || pressed(6);
   if (byId('academy').open) {
     if(menuButton || pressed(0)) byId('academy').close();
-    else if(pressed(12) || pressed(13)){
-      const buttons=[...byId('academy').querySelectorAll('button:enabled')];
+    else if(pressed(12) || pressed(13) || pressed(14) || pressed(15)){
+      const buttons=[...byId('academy').querySelectorAll('button:enabled')].filter(button=>button.offsetWidth);
       const index=buttons.indexOf(document.activeElement);
-      buttons[(index+(pressed(13)?1:-1)+buttons.length)%buttons.length]?.focus();
+      buttons[(index+(pressed(13)||pressed(15)?1:-1)+buttons.length)%buttons.length]?.focus();
     } else if(pressed(1)) document.activeElement.click();
     return;
   }
@@ -469,10 +470,12 @@ function drawHand(delay = 0) {
 }
 
 function startGame(role = 0) {
+  if (!roleAvailable(role)) return;
   game = {
     player: { x: W / 2, y: 553, hp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
     siege: freshSiege(role), gate: 100, gateFront: [], hand: [], handLimit: 9, deck: freshDeck(), discard: [],
-    hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, castReadyAt: 0, handReadyAt: 0,
+    hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0,
+    playElapsedMs:0, playStartedMs:null, castReadyMs:0, handReadyMs:0, castFeedbackUntilMs:0,
     manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
     devices:{levels:{},evolved:new Set(),travel:0,bountyKills:0},
     enemies: [], bullets: [], particles: [], casts: [], spellCombo: false, followUps: [], drops: [],
@@ -520,25 +523,7 @@ function refreshHud() {
     handHint.dataset.recovery = (globalWait ? '共用冷卻 ' : '出牌回復 ') + (tenths / 10).toFixed(1) + ' 秒';
   } else delete handHint.dataset.recovery;
   const s = game.siege;
-  const waiting = s.role >= 2 ? s.deployCharges === 0 : s.cloneReady > game.time;
-  fixedSkillButton.textContent = s.role===1 ? '自動' : s.placing ? '指定' : waiting ? Math.ceil(s.cloneReady-game.time)+'s' : kitNames[s.role];
-  if (s.role !== 0) {
-    const count = s.role === 2 ? String(s.units.length) : s.units.length+'/'+reserveLimit(s);
-    fixedSkillButton.dataset.count = s.role >= 2 ? '場上 '+count : count;
-  } else delete fixedSkillButton.dataset.count;
-  if (s.role >= 2) {
-    const stock = (s.role === 2 ? '充能 ' : '備用 ')+s.deployCharges+'/'+chargeCapacity(s);
-    fixedSkillButton.dataset.stock = stock;
-    const label = (s.role === 2 ? '地雷' : '元素箭塔')+' · '+fixedSkillButton.dataset.count+' · '+stock;
-    fixedSkillButton.setAttribute('aria-label',label);
-    fixedSkillButton.title = label+' [Q]';
-  } else delete fixedSkillButton.dataset.stock;
-  fixedSkillButton.classList.toggle('armed',s.placing);
-  const extra=byId('extra-skill'), remaining=Math.ceil(game.extraReady-game.time);
-  extra.disabled=!game.extraSkill || remaining>0;
-  extra.textContent=game.extraSkill ? (remaining>0 ? remaining+'s' : game.extraSkill.id==='ward' ? '護盾' : '霜鎖') : '✧';
-  extra.title=game.extraSkill ? game.extraSkill.name+' [E／手柄右方鍵]' : '到主畫面解鎖技 2';
-  extra.setAttribute('aria-label',extra.title);
+  refreshSkillHud(s, globalWait);
   for (const [slot,label] of Object.entries(slotLabels)) {
     const item = s[slot], el = byId(slot+'-slot');
     el.textContent = item ? '' : {weapon:'⚔',armor:'⬡',charm:'◇'}[slot];
@@ -553,11 +538,15 @@ function refreshHud() {
   const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
   const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
   byId('wave').innerHTML = wave + '<small>' + time + '</small>';
-  const notice = game.messageUntil > game.time ? game.message : '';
+  let notice = game.messageUntil > game.time ? game.message : '';
+  if (playClockMs() < game.castFeedbackUntilMs) notice = '施法冷卻中';
   stat('notice', notice);
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
   const tip = touchDevice && !padActive ? '砌牌後喺手牌上滑動瞄準，放手施法；快推向上自動揀敵' : padActive ? 'L3 選一張牌，按住扳機瞄準，放開施法' : '拖一張牌向敵人，準星變青色就放手';
-  stat('training', training ? tip : '');
+  const suggestTower=towerHintActive(s);
+  fixedSkillButton.classList.toggle('tower-hint',suggestTower);
+  const deployHint=padActive ? '按 X／□／Y，右搖桿選位，扳機架塔' : touchDevice ? '按住右側箭塔圖示，左右滑動，放手架塔' : '按 Q，再點城牆前緣架塔';
+  stat('training', suggestTower && !notice ? deployHint+' · 箭塔可追擊多個敵人' : training ? tip : '');
   comboHud(game, multiplier(), matchReducedMotion.matches);
   stat('hp', player.hp > 0 && player.hp < 1 ? '<1' : Math.floor(player.hp + 1e-9));
   stat('mp', player.mana + '/' + player.maxMana);
@@ -896,28 +885,44 @@ function insideCastArea(point) {
   return point.x >= LEFT && point.x <= RIGHT && point.y >= 24 && point.y <= WALL_BOTTOM;
 }
 
-function needsDeployment(type, cards) {
-  const s = game.siege;
-  return s.role === 3 && !s.units.length && !fieldType(type, cards);
+// Player input recovery uses elapsed play time. Combat effects and skill-specific
+// cooldowns still use the simulation clock when aiming slows the battlefield.
+const globalCastMs = 700;
+
+function syncPlayClock() {
+  if (!game) return;
+  const now = performance.now();
+  if (mode === 'playing' && !orientationBlocked && !document.hidden) {
+    game.playStartedMs ??= now;
+  } else if (game.playStartedMs !== null) {
+    game.playElapsedMs += now - game.playStartedMs;
+    game.playStartedMs = null;
+  }
+}
+document.addEventListener('visibilitychange', syncPlayClock);
+
+function playClockMs() {
+  const runningMs = game.playStartedMs === null ? 0 : performance.now() - game.playStartedMs;
+  return game.playElapsedMs + runningMs;
 }
 
-const globalCastSeconds = 1.5;
-
-function castWait(forHand = false) {
-  const end = forHand ? Math.max(game.castReadyAt, game.handReadyAt) : game.castReadyAt;
-  return Math.max(0, end - game.time);
+function castWait(forHand = false, now = playClockMs()) {
+  const end = forHand ? Math.max(game.castReadyMs, game.handReadyMs) : game.castReadyMs;
+  return Math.max(0, end - now) / 1000;
 }
 
 function castStillCooling(forHand = false) {
-  const wait = castWait(forHand);
+  const now = playClockMs();
+  const wait = castWait(forHand, now);
   if (wait === 0) return false;
-  showNotice('施法冷卻中', Math.min(wait, .65));
+  game.castFeedbackUntilMs = now + Math.min(wait * 1000, 450);
   return true;
 }
 
-function startCastRecovery(handRecovery = 0) {
-  game.castReadyAt = game.time + globalCastSeconds;
-  if (handRecovery > 0) game.handReadyAt = game.castReadyAt + handRecovery;
+function startCastRecovery(handRecoverySeconds = 0) {
+  game.castReadyMs = playClockMs() + globalCastMs;
+  if (handRecoverySeconds > 0) game.handReadyMs = game.castReadyMs + handRecoverySeconds * 1000;
+  game.castFeedbackUntilMs = 0;
 }
 
 function castAssistedHand() {
@@ -931,18 +936,16 @@ function castAssistedHand() {
   const current = chosenCards();
   const type = handType(current);
   const inReach = type => spells[type].cost <= game.player.mana && aiming(spells[type], target).legal;
-  if (type && inReach(type) && !needsDeployment(type, current)) return castAt(point, current);
+  if (type && inReach(type)) return castAt(point, current);
 
   // The nearest living target is reachable whenever any target is in range.
   const typesInReach = new Set(Object.keys(spells).filter(inReach));
-  let missingUnit = false;
   for (const group of finderGroups) {
     if (!typesInReach.has(group.type)) continue;
     const cards = game.hand.filter((_, i) => group.mask & (1 << i));
-    if (!needsDeployment(group.type, cards)) return castAt(point, cards);
-    missingUnit = true;
+    return castAt(point, cards);
   }
-  reject(missingUnit ? '請先用技 1 部署' + kitNames[game.siege.role] : '射程內未有敵人');
+  reject('射程內未有敵人');
 }
 
 function aiming(spell, point) {
@@ -964,9 +967,6 @@ function castAt(point, cards = chosenCards()) {
   if (game.player.mana < spell.cost) return reject('Mana 不足');
   if (castStillCooling(true)) return;
   const siege = game.siege;
-  if (needsDeployment(type, cards)) {
-    return reject('請先用技 1 部署' + kitNames[siege.role]);
-  }
   faceDirection(game.player, point.x - game.player.x, point.y - game.player.y);
   const fatigueHit = [1, .9, .7, .5, .3, .2];
   const fatigueDamage = [1, 1, .95, .9, .85, .8];
@@ -1510,6 +1510,7 @@ function rollRarity(source) {
 
 function setMode(next) {
   mode = next;
+  syncPlayClock();
   stage.classList.remove('card-focus');
   byId('owned-augments').hidden = true;
   byId('shop-shelf').hidden = mode !== 'shop';
@@ -1541,7 +1542,7 @@ function displayReward() {
     if (s.role===3) effect='箭塔基礎威力由 '+(13+4*s.tier)+' 升至 '+(17+4*s.tier)+'，同時提高各跳傷害';
     if (s.role===2) effect='每枚最多爆 '+trapBlastLimit(s,s.tier+1)+' 次，基礎半徑 +10，提升威力';
     if (s.role===1 && s.tier>=2) effect='提升全體傀儡攻擊威力';
-    options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>{s.tier++;musterPuppets();}});
+    options.unshift({name:kitNames[s.role]+'強化',skillRole:s.role,describe:()=>effect,apply:()=>{s.tier++;musterPuppets();}});
   }
   const canFinish=option=>deviceEvolutions.some(recipe=>
     !game.devices.evolved.has(recipe.id) && recipe.parts.includes(option.name) &&
@@ -1560,7 +1561,7 @@ function displayReward() {
     const effect = option.describe(potency);
     button.innerHTML = '<strong>' + option.name + '</strong><small>' + label + '</small><span>' + effect + '</span>';
     const iconIndex = option.icon ?? 19;
-    button.prepend(augmentIcon(iconIndex));
+    button.prepend(augmentIcon(iconIndex,option.skillRole));
     const hint=recipeHint(option.name);
     if(hint){
       const note=document.createElement('em');
@@ -1568,7 +1569,7 @@ function displayReward() {
     }
     button.onclick = () => {
       if (mode !== 'reward' || !button.isConnected) return;
-      game.augments.push({name:option.name,rarity:label,color,iconIndex,effect});
+      game.augments.push({name:option.name,rarity:label,color,iconIndex,skillRole:option.skillRole,effect});
       option.apply(potency);
       const evolved=evolveDevices();
       if (game.rewards.length) displayReward();
@@ -1606,10 +1607,15 @@ function showActions(startLabel, restart = false) {
   startButton.focus();
 }
 
-function augmentIcon(index) {
+function augmentIcon(index,skillRole) {
   const icon = document.createElement('i');
   icon.className = 'augment-sigil';
   icon.setAttribute('aria-hidden','true');
+  if (skillRole !== undefined) {
+    icon.classList.add('signature-art');
+    icon.dataset.role = skillRole;
+    return icon;
+  }
   const isDevice=index>=20;
   if(isDevice) icon.classList.add('device-sigil');
   const cell=isDevice ? index-20 : index;
@@ -1641,7 +1647,7 @@ function showOwnedAugments() {
     detail.innerHTML = '<strong>'+a.name+(a.count>1?' ×'+a.count:'')+'</strong> <small>'+a.rarity+'</small><p>'+a.effect+'</p>';
     const hint=recipeHint(a.name);
     if(hint){const note=document.createElement('p');note.className='recipe-hint';note.textContent=hint;detail.append(note);}
-    row.append(augmentIcon(a.iconIndex),detail);
+    row.append(augmentIcon(a.iconIndex,a.skillRole),detail);
     ledger.append(row);
   }
   ledger.hidden = false;
@@ -1682,7 +1688,10 @@ function showPauseMenu() {
 
 const academyButton=byId('academy-open'), bestiaryButton=byId('bestiary-open');
 const titleMarkup=byId('heading').innerHTML, titleSubtitle=byId('subheading').textContent, titleFootnote=byId('footnote').textContent;
-academyButton.onclick=showAcademy;
+academyButton.onclick=()=>showAcademy();
+byId('academy').addEventListener('close',()=>{
+  if(mode==='roster') renderRoster(academyReturnRole);
+});
 byId('extra-skill').onclick=useExtraSkill;
 function returnToTitle() {
   setMode('title');byId('hud').hidden=true;

@@ -1,6 +1,21 @@
 'use strict';
 
 const carryPercent = 20;
+const roleCost = 150;
+const rolePurchases = ['','hero-puppeteer','hero-trapper','hero-engineer'];
+let authorEdition = false;
+const editionReady = (async () => {
+  const token = new URLSearchParams(location.hash.slice(1)).get('atelier');
+  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token) || !globalThis.crypto?.subtle) return;
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)));
+  authorEdition = Array.from(digest, b=>b.toString(16).padStart(2,'0')).join('') === '1f6d2ce015ed5898fddd592dc99917219f87abce4999c6e0ddf9820401aafae2';
+  if (authorEdition) document.getElementById('author-edition').hidden=false;
+})().catch(()=>{});
+
+function roleAvailable(index) {
+  return index === 0 || (index > 0 && index < rolePurchases.length &&
+    (authorEdition || academyProfile.owned.includes(rolePurchases[index])));
+}
 
 const studies = [
   {id:'stride',name:'輕步',cost:80,detail:'所有角色移速 +7%。'},
@@ -14,7 +29,7 @@ let academyProfile={gold:0,owned:[],equipped:null,best:[0,0,0,0]};
 let vaultConnection;
 function openVault() {
   if (!vaultConnection) vaultConnection=new Promise((resolve,reject)=>{
-    const request=indexedDB.open('newmagicdee-academy',1);
+    const request=indexedDB.open(authorEdition ? 'newmagicdee-author-academy' : 'newmagicdee-academy',1);
     request.onupgradeneeded=()=>request.result.createObjectStore('vault');
     request.onsuccess=()=>resolve(request.result);
     request.onerror=()=>reject(request.error);
@@ -25,7 +40,7 @@ function openVault() {
 function initialProfile() {
   const best=[0,0,0,0];
   try {
-    for(let i=0;i<best.length;i++){
+    for(let i=0;!authorEdition && i<best.length;i++){
       const old=JSON.parse(localStorage.getItem('newmagicdee.honours.'+i));
       if(Number.isInteger(old?.best)) best[i]=Math.max(0,Math.min(20,old.best));
     }
@@ -35,9 +50,10 @@ function initialProfile() {
 
 // The receipt and gold balance commit together. Read-modify-write purchases also serialize across tabs.
 async function vaultAction(action={}) {
+  await editionReady;
   const db=await openVault();
   return new Promise((resolve,reject)=>{
-    const tx=db.transaction('vault',action.run || action.study ? 'readwrite' : 'readonly');
+    const tx=db.transaction('vault',action.run || action.study || action.unlockRole ? 'readwrite' : 'readonly');
     const store=tx.objectStore('vault');
     const read=store.get('profile');
     let profile, message='';
@@ -53,6 +69,14 @@ async function vaultAction(action={}) {
           store.put(action.coins,key);
           store.put(profile,'profile');
         };
+      } else if (action.unlockRole) {
+        const index=action.unlockRole, id=rolePurchases[index];
+        if (!id || authorEdition || profile.owned.includes(id)) return;
+        if (profile.gold<roleCost) {message='金庫金幣不足';return;}
+        profile.gold-=roleCost;
+        profile.owned.push(id);
+        store.put(profile,'profile');
+        message=roster[index][0]+'已解鎖，可以出陣';
       } else if(action.study){
         const item=action.study;
         if(!profile.owned.includes(item.id)){
@@ -73,10 +97,56 @@ async function vaultAction(action={}) {
   });
 }
 
+let academyPage='studies';
+function setAcademyPage(page) {
+  academyPage=page;
+  for (const button of document.querySelectorAll('#academy-nav button')) {
+    button.setAttribute('aria-pressed',String(button.dataset.page===page));
+  }
+  document.getElementById('study-list').hidden=page!=='studies';
+  document.getElementById('academy-roles').hidden=page!=='roles';
+  document.getElementById('study-help').hidden=page!=='studies';
+}
+for (const button of document.querySelectorAll('#academy-nav button')) {
+  button.onclick=()=>{setAcademyPage(button.dataset.page);renderAcademy();};
+}
+function renderContracts() {
+  const list=document.getElementById('academy-roles');
+  list.replaceChildren(...roster.map(([name,role],i)=>{
+    const card=document.createElement('article');
+    const available=roleAvailable(i);
+    card.className='contract hero-'+i+(available ? '' : ' sealed');
+    const art=rolePortrait(i);
+    const label=document.createElement('strong'), detail=document.createElement('small');
+    label.textContent=name;detail.textContent=role;
+    const button=document.createElement('button');
+    button.dataset.contract=i;
+    const owned=academyProfile.owned.includes(rolePurchases[i]);
+    button.disabled=available || academyProfile.gold<roleCost;
+    button.textContent=i===0 ? '初始角色' : owned ? '已解鎖' : authorEdition ? '作者試玩' : '解鎖 · '+roleCost+' 金';
+    button.setAttribute('aria-label',name+' · '+button.textContent);
+    button.onclick=async()=>{
+      button.disabled=true;
+      try {
+        const message=await vaultAction({unlockRole:i});
+        if(document.getElementById('academy').open){
+          renderAcademy(message);
+          if(roleAvailable(i)) {
+            list.children[i].classList.add('unsealed');
+            document.querySelector('#academy-nav [data-page="roles"]').focus();
+          }
+        }
+      } catch {renderAcademy('儲存失敗，請重試');}
+    };
+    card.append(art,label,detail,button);
+    return card;
+  }));
+}
 function renderAcademy(message='') {
   const list=document.getElementById('study-list');
   document.getElementById('vault-balance').textContent='金庫　'+academyProfile.gold+' 金幣';
   document.getElementById('academy-status').textContent=message;
+  if(academyPage==='roles') {renderContracts();return;}
   const focusId=document.activeElement?.dataset.study;
   list.replaceChildren();
   for(const item of studies){
@@ -110,12 +180,34 @@ function renderAcademy(message='') {
   }
 }
 
-async function showAcademy() {
+async function showAcademy(page='studies',selectedRole=null) {
   const dialog=document.getElementById('academy');
   if(dialog.open)return;
   document.getElementById('carry-percent').textContent=carryPercent+'%';
+  setAcademyPage(page);
+  const first=document.querySelector('#academy-nav [data-page="'+page+'"]');
+  document.getElementById('study-list').replaceChildren();
+  document.getElementById('academy-roles').replaceChildren();
+  document.getElementById('academy-status').textContent='';
   dialog.showModal();
-  try {await vaultAction();renderAcademy();}
+  first.focus();
+  try {
+    await vaultAction();
+    if(!dialog.open)return;
+    renderAcademy();
+    if(selectedRole!==null && academyPage==='roles'){
+      const card=document.getElementById('academy-roles').children[selectedRole];
+      if(card){
+        card.classList.add('referred');
+        const buy=card.querySelector('button');
+        if(!buy.disabled)buy.focus();
+        else {
+          card.scrollIntoView({block:'nearest'});
+          if(!roleAvailable(selectedRole)) document.getElementById('academy-status').textContent='解鎖'+roster[selectedRole][0]+'尚欠 '+Math.max(0,roleCost-academyProfile.gold)+' 金';
+        }
+      }
+    }
+  }
   catch {document.getElementById('study-list').replaceChildren();document.getElementById('academy-status').textContent='無法讀取本機金庫，請重開天賦與技能。';}
 }
 

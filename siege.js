@@ -4,28 +4,53 @@ const roster = [
   ['主角', '元素法師 · 普通操作', '手動選擇開分身的時機，讓幻影與你同步出牌。'],
   ['女主角', '傀儡召喚師 · 簡易操作', '傀儡自動巡守及救城。普通傀儡可互相合擊；倍化召來的進階傀儡獨立攻敵。'],
   ['宿敵', '陷阱法師 · 高手向', '充能佈陣，場上不限數量。技 Lv 2／3 每枚可爆兩／三次。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。蓄滿或注入元素後，爆風可消除敵彈。'],
-  ['跟班', '魔導器工匠 · 炮台指揮', '沿牆架塔，點塔出牌或標記敵人指揮連射。彈跳由 150% 逐敵降至 50%，可沿敵群傳到第十一跳。'],
+  ['跟班', '魔導器工匠 · 炮台指揮', '可直接用魔導器出牌。先在城牆前緣架塔，再向敵人出牌，可指揮箭塔連射，最多彈跳十一下。'],
 ];
 
-function chooseCharacter() {
+function rolePortrait(index) {
+  const portrait=document.createElement('i'), emblem=document.createElement('b');
+  portrait.className='role-portrait';
+  portrait.setAttribute('aria-hidden','true');
+  emblem.className='roster-skill signature-art';
+  emblem.dataset.role=index;
+  portrait.append(emblem);
+  return portrait;
+}
+
+let academyReturnRole=0;
+async function chooseCharacter() {
   setMode('roster');
+  try { await vaultAction(); } catch { /* The starting hero can play without a vault. */ }
+  if (mode==='roster') renderRoster(0);
+}
+
+function renderRoster(focusRole) {
   showPanel('選擇守城法師', '四人守護最後的城門', false, '選擇角色，再挑選開局增幅');
-  const actions = byId('actions');
-  actions.className = 'roster';
+  const actions=byId('actions');
+  actions.className='roster';
   actions.replaceChildren(...roster.map(([name, role, detail], i) => {
-    const button = document.createElement('button');
-    button.className = 'hero-card hero-' + i;
-    button.innerHTML = '<i></i><strong>' + name + '</strong><span>' + role + '</span><small>' +
-      detail + '</small>';
-    button.title = detail;
-    button.onclick = async () => {
-      try { await vaultAction(); } catch { /* Game remains playable when browser storage is unavailable. */ }
+    const available=roleAvailable(i),button=document.createElement('button');
+    button.className='hero-card hero-'+i+(available ? '' : ' sealed');
+    const label=document.createElement('strong'),speciality=document.createElement('span'),note=document.createElement('small');
+    label.textContent=name;speciality.textContent=role;
+    note.textContent=available ? detail : '天賦解鎖 · '+roleCost+' 金';
+    button.append(rolePortrait(i),label,speciality,note);
+    button.title=detail;
+    button.setAttribute('aria-label',name+' · '+(available ? role : '未解鎖，前往天賦，'+roleCost+' 金'));
+    button.onclick=async()=>{
+      if(!roleAvailable(i)){
+        academyReturnRole=i;
+        return showAcademy('roles',i);
+      }
+      try { await vaultAction(); } catch {}
       if(mode!=='roster')return;
-      actions.className='';startGame(i);
+      if(!roleAvailable(i))return renderRoster(i);
+      actions.className='';
+      startGame(i);
     };
     return button;
   }));
-  actions.firstElementChild.focus();
+  actions.children[focusRole]?.focus();
 }
 
 const weapons = [
@@ -150,6 +175,11 @@ function towerEdgePoint(x) {
   return {x:clamp(x,LEFT+24,RIGHT-24),y:WALL_TOP+4};
 }
 
+function towerHintActive(s) {
+  if(s.role!==3 || s.unitsPlaced || s.placing || game.wave!==0) return false;
+  const elapsed=playClockMs();
+  return elapsed>=1800 && elapsed<12000;
+}
 function onTowerEdge(point) {
   const edge=towerEdgePoint(point.x);
   return point.x===edge.x && Math.abs(point.y-edge.y)<=14;
@@ -372,14 +402,15 @@ function pulseField(field) {
 function launchMagic(cast, type, cards) {
   const kind = fieldType(type,cards);
   const s = game.siege;
-  if (s.role===0 || s.role===1 || kind) {
+  const directTool = s.role===3 && !nearest(cast.point,s.units,30);
+  if (s.role===0 || s.role===1 || directTool || kind) {
     const event=queueBattleSpell(cast.origin,cast.point,type,cast.element,cast.elementMask);
-    if(s.role===1){
+    if(s.role===1 || directTool){
       const target=nearest(cast.point,game.enemies,40);
       if(target && distance(target,cast.point)<=target.radius+5) event.target=target;
     }
   }
-  if (s.role) reserveCast(cast,type,cards,kind);
+  if (s.role===1 || s.role===2 || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind);
   if (kind) {
     // Weather control uses one shared expiry; echoes add damage, never multiply slow.
     s.fields = s.fields.filter(f => f.kind !== kind);
@@ -390,6 +421,10 @@ function launchMagic(cast, type, cards) {
     pulseField(field);
     showNotice(fieldStyles[kind][0]);
     for (const clone of s.clones) addSparks(clone.x,clone.y,'#b9faff',12,'star');
+    return;
+  }
+  if (directTool) {
+    game.casts.push({...cast,damageRate:cast.damageRate*.65});
     return;
   }
   if (s.role) return;
@@ -724,6 +759,17 @@ function drawSiege(time) {
     const x=shot.from.x+(shot.to.x-shot.from.x)*u,y=shot.from.y+(shot.to.y-shot.from.y)*u;
     ctx.save();ctx.globalAlpha=Math.min(1,(.32-time+shot.start)*10);
     atlasStamp(magicArt,shot.art,x,y,(u<1?22:35)*(shot.scale ?? 1));ctx.restore();
+  }
+  if (towerHintActive(s)) {
+    const edge=towerEdgePoint(game.player.x);
+    ctx.save();
+    ctx.strokeStyle='#b5f1ce'; ctx.globalAlpha=.55; ctx.lineWidth=2;
+    for (const x of [-80,0,80]) {
+      const site=towerEdgePoint(edge.x+x);
+      ctx.beginPath(); ctx.moveTo(site.x-7,site.y-5); ctx.lineTo(site.x,site.y);
+      ctx.lineTo(site.x+7,site.y-5); ctx.stroke();
+    }
+    ctx.restore();
   }
   if(s.placing && s.cursor){
     let cursor=s.cursor, valid=true;
