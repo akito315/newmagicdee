@@ -463,7 +463,7 @@ function startGame(role = 0) {
     siege: freshSiege(role), gate: 100, hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
     manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
-    enemies: [], bullets: [], particles: [], casts: [], drops: [],
+    enemies: [], bullets: [], particles: [], casts: [], spellCombo: false, followUps: [], drops: [],
     xp: 0, level: 1, xpNeeded: 120, levelsSinceHandGrowth: 0,
     gold: 0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
@@ -933,6 +933,9 @@ function castAt(point, cards = chosenCards()) {
   } else game.messageUntil = game.time;
   game.player.castAt = game.time;
   game.handsPlayed++;
+  if (game.spellCombo && Math.random() < .5) {
+    game.followUps.push({cast:{...cast,point:{...point}}, type, cards:cards.slice(), due:game.time+.35});
+  }
   launchMagic(cast,type,cards);
   game.player.mana -= spell.cost;
   game.cooldown = .23/(1+game.castSpeed+(siege.charm?.haste || 0));
@@ -963,6 +966,13 @@ function spellOverlaps(cast, enemy) {
 }
 
 function advanceCasts() {
+  while (game.followUps.length && game.followUps[0].due <= game.time) {
+    const {cast,type,cards} = game.followUps.shift();
+    cast.start = cast.next = game.time;
+    launchMagic(cast,type,cards);
+    soundscape.play('cast', cast.element);
+    showNotice('法術連擊', .8);
+  }
   for (const cast of game.casts) {
     if (cast.pulse >= cast.spell.pulses || game.time < cast.next) continue;
     for (const enemy of game.enemies) {
@@ -1013,9 +1023,11 @@ function spawnEnemy() {
     element: enemySpecies[skin].element, phase: random(0, TAU), flash: 0,
   });
   // Regular arrivals lead packs; elites keep their own entrance and reward.
-  if (!training && game.spawned % 3 === 0 && !rare && !boss && !captain) {
+  const swarmWave = game.wave === 4 || game.wave === 14;
+  if (!training && (swarmWave || game.spawned % 2 === 0) && !rare && !boss && !captain) {
     const leader=game.enemies.at(-1);
-    const count=game.wave<5 ? 2 : game.wave<10 ? 3 : 4;
+    const normalPackSize = game.wave < 5 ? 4 : game.wave < 10 ? 5 : 6;
+    const count = normalPackSize + (swarmWave ? 2 : 0);
     for (let i=0;i<count;i++) {
       const packSkin=i%2 ? 2 : 0;
       const bodyHp=Math.max(1,Math.round(hp*.22));
@@ -1295,8 +1307,9 @@ function update(dt) {
       player.hp = Math.min(100,player.hp+game.waveHeal+(game.wave < 4 ? 12 : 0));
       game.gate = Math.min(100,game.gate+game.gateRepair);
       game.wave++;
+      if (game.wave===4 || game.wave===14) showNotice('超大量繁殖 · 敵群湧入', 4);
       if (game.wave===3) showNotice('側翼破城兵 · 橙圈蓄力時集中攻擊或定身',4);
-      if ((game.wave+1)%3===0) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
+      if ((game.wave+1)%3===0 && game.wave!==14) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
       game.nextSpawn = game.time + .4;
       game.intermission = null;
       game.spawned = 0;
@@ -1305,6 +1318,12 @@ function update(dt) {
 }
 
 const rewards = [
+  {
+    name:'法術連擊', icon:0, legendaryOnly:true,
+    describe:()=>'每次成功打出牌型，有 50% 機率向原位免費再施放一次。',
+    available:()=>!game.spellCombo,
+    apply:()=>{ game.spellCombo=true; }
+  },
   {
     name: '時輪刻印', icon:0, legendaryOnly: true,
     describe: () => '角色固定技能冷卻縮短 30%（每局一次）',
