@@ -9,11 +9,21 @@ const fixedSkillButton = byId('clone');
 const ghosts = byId('ghosts');
 const apprentice = new Image();
 apprentice.src = 'assets/apprentice-eight.webp';
-const heroSprites = ['apprentice', 'puppeteer', 'trap-mage', 'artificer'].map(name => {
+const heroArtNames = ['apprentice', 'puppeteer', 'trap-mage', 'artificer'];
+const heroStrides = [];
+const heroSprites = heroArtNames.map(name => {
   const sprite = new Image();
   sprite.src = 'assets/' + name + '-action.webp' + (name === 'trap-mage' ? '?v=0.2o' : '');
   return sprite;
 });
+function strideArt(role) {
+  if (!heroStrides[role]) {
+    const image = new Image();
+    image.src = 'assets/' + heroArtNames[role] + '-stride.webp';
+    heroStrides[role] = image;
+  }
+  return heroStrides[role];
+}
 const W = canvas.width;
 const H = canvas.height;
 let LEFT=W*.1, RIGHT=W*.9;
@@ -504,6 +514,7 @@ function drawHand(delay = 0) {
 
 function startGame(role = 0) {
   if (!roleAvailable(role)) return;
+  strideArt(role);
   resizeBattlefield(true);
   game = {
     player: { x: W / 2, y: WALL_TOP+(WALL_BOTTOM-WALL_TOP)*60/baseWalkway, hp: 100, maxHp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
@@ -1084,7 +1095,7 @@ function castAt(point, cards = chosenCards()) {
   const echoes=prepareEchoes(type,cards,weights);
   if (!game.firstCast) {
     game.firstCast = true;
-    showNotice('施法成功 · 手牌已刷新', 1.8);
+    if (game.wave === 0) showNotice('施法成功 · 手牌已刷新', 1.8);
   } else game.messageUntil = game.time;
   startCastRecovery(.23 / (1 + game.castSpeed + (siege.charm?.haste || 0)));
   game.player.castAt = game.time;
@@ -1317,7 +1328,7 @@ function collect(drop) {
         game.levelsSinceHandGrowth = 0;
       }
     }
-    if ([6,12,18].includes(game.level)) game.rewards.push('milestone');
+    if (game.level % 6 === 0 && (game.siege.role === 0 || game.level <= 18)) game.rewards.push('milestone');
   }
   if (drop.reward && (drop.reward !== 'rare' || (game.wave + 1) % 5 === 3)) game.rewards.push(drop.reward);
   soundscape.play('drop');
@@ -1367,10 +1378,16 @@ function movePlayer(dt) {
   const travelled = Math.hypot(player.x - previousX, player.y - previousY);
   if(game.devices.levels.wheel) game.devices.travel=Math.min(180,game.devices.travel+travelled);
   player.moving = travelled > 0;
-  if (player.moving) player.walkPhase = (player.walkPhase + travelled / 42) % 1;
+  if (player.moving) advanceStride(player, player.x-previousX, player.y-previousY);
   const aim = thumbAim?.point || padAim || (pointer?.tray ? null : pointer?.point);
   if (aim) faceDirection(player, aim.x - player.x, aim.y - player.y);
-  else faceDirection(player, x, y);
+  else if (game.time-(player.castAt ?? -1)>=.36) faceDirection(player, x, y);
+}
+
+function advanceStride(actor, dx, dy) {
+  const distance = Math.hypot(dx, dy);
+  actor.walkPhase = (actor.walkPhase + distance / 86) % 1;
+  actor.walkFacing = (Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) + 8) % 8;
 }
 
 function faceDirection(player, dx, dy) {
@@ -1558,6 +1575,19 @@ function update(dt) {
   }
 }
 
+const cloneGrowth = {
+  name:'分身強化', skillRole:0,
+  describe:()=>{
+    const s=game.siege, next=clonesPerCast(s)+s.summonFactor;
+    return '即時召出 '+s.summonFactor+' 個分身；本局每次施技由 '+clonesPerCast(s)+' 增至 '+next+' 個，可重複選取。';
+  },
+  apply:()=>{
+    const s=game.siege;
+    s.tier++;
+    addClones(s.summonFactor);
+  }
+};
+
 const rewards = [
   {
     name:'倍化術式', icon:18, legendaryOnly:true,
@@ -1674,8 +1704,12 @@ function displayReward() {
   const source = game.rewards.shift();
   showPanel(source==='opening' ? '開局三選一' : '三選一增幅', rewardSources[source] + ' · 選擇一項增幅', '手牌上限 ' + game.handLimit + ' 張');
   const options = rewards.filter(r=>!r.available || r.available());
+  const isCloneReward=game.siege.role===0;
+  if (isCloneReward && source!=='milestone') options.push(cloneGrowth);
   shuffle(options);
-  if (source==='milestone') {
+  if (source==='milestone' && isCloneReward) {
+    options.unshift(cloneGrowth);
+  } else if (source==='milestone') {
     const s=game.siege;
     let effect=kitNames[s.role]+'上限 +'+s.summonFactor+'，提升技能威力';
     if (s.role===3) effect='箭塔基礎威力由 '+(13+4*s.tier)+' 升至 '+(17+4*s.tier)+'，同時提高各跳傷害';
@@ -1997,12 +2031,38 @@ function drawRift(time) {
   ctx.globalAlpha = 1;
 }
 
+// The row selects the original painted gesture. Lean and compression are keyed
+// around the hips in motion and around the soles when the caster is planted.
+const castPoses = [
+  {row:1, lean:-.5, height:.99}, {row:1, lean:-1.7, height:.97},
+  {row:2, lean:-2.7, height:.95}, {row:2, lean:-1.3, height:.985},
+  {row:3, lean:3.3, height:1.045}, {row:3, lean:4.5, height:1.025},
+  {row:3, lean:2.6, height:.993}, {row:3, lean:1.4, height:1.01},
+  {row:1, lean:.65, height:1.006}, {row:0, lean:.15, height:1.002}
+];
+
+function castGesture(sprite, player, pose, moving, bob=0) {
+  const cell=sprite.naturalWidth/8, heading=player.facing*Math.PI/4;
+  const base=moving ? -9.8 : 12;
+  const lean=pose.lean*Math.sin(heading);
+  const stretch=pose.height+pose.lean*Math.cos(heading)*.0025;
+  const height=moving ? .66 : 1;
+  // Use the upright preparation during a stride; the kneeling pose requires a planted foot.
+  const row=moving && pose.row===2 ? 1 : pose.row;
+  ctx.save();
+  ctx.translate(0,base);
+  ctx.transform(1,0,-lean/(56+base),stretch,0,0);
+  ctx.translate(0,-base);
+  ctx.drawImage(sprite,player.facing*cell,row*cell,cell,cell*height,
+    -35,-56-bob,70,70*height+bob);
+  ctx.restore();
+}
+
 function drawHeroAction(sprite, player, time) {
   const cell = sprite.naturalWidth / 8;
   const age = time - (player.castAt ?? -1);
   const acting = age < .36;
-  const frame = acting ? (age < .085 ? 2 : 3) : player.moving ? Math.floor(player.walkPhase * 2) : 0;
-  const lift = player.moving ? Math.abs(Math.sin(player.walkPhase * TAU)) * 1.6 : 0;
+  const pose = acting ? castPoses[clamp(Math.floor(age/.36*10),0,9)] : null;
   const breath = player.moving ? 0 : .6 * Math.sin(time * 3);
   if (acting) {
     const role = game.siege.role;
@@ -2025,8 +2085,27 @@ function drawHeroAction(sprite, player, time) {
     }
     ctx.stroke();ctx.restore();
   }
-  ctx.drawImage(sprite, player.facing * cell, frame * cell, cell, cell,
-    -35, -56 - lift - breath, 70, 70 + breath);
+  const stride = strideArt(game.siege.role);
+  if (player.moving && stride.naturalWidth) {
+    const step = Math.min(9, Math.floor(player.walkPhase * 10));
+    const direction = player.walkFacing ?? player.facing;
+    const size = stride.naturalWidth / 8;
+    const twisting = acting || direction !== player.facing;
+    const seam = twisting ? .62 : 0;
+    ctx.drawImage(stride, direction*size, (step+seam)*size, size, size*(1-seam),
+      -35, -56+70*seam, 70, 70*(1-seam));
+    if (twisting) {
+      // Hips stay over the planted leg while the shoulders turn towards the target.
+      const bob = 1 - Math.cos(player.walkPhase * TAU * 2);
+      if (pose) { castGesture(sprite,player,pose,true,bob); return; }
+      ctx.drawImage(sprite, player.facing*cell, 0, cell, cell*.66,
+        -35, -56-bob, 70, 70*.66+bob);
+    }
+    return;
+  }
+  if (pose) { castGesture(sprite,player,pose,false); return; }
+  ctx.drawImage(sprite, player.facing * cell, 0, cell, cell,
+    -35, -56 - breath, 70, 70 + breath);
 }
 
 function drawMage(player, time) {
@@ -2169,35 +2248,6 @@ function render(time) {
   ctx.clearRect(viewLeft,0,viewSpan,H);
   drawRift(time);
   if (!game) return;
-  for (const cast of game.casts) {
-    const color = elements[cast.element].light;
-    const age = clamp((game.time - cast.start) / .69, 0, 1);
-    if (age>.4) continue;
-    traceShape(cast);
-    ctx.globalAlpha=(1-age/.4)*.22;
-    ctx.strokeStyle=spellMaterials[cast.elementMask]?.ink || color;
-    ctx.lineWidth=1.5;
-    ctx.stroke();
-    if (!matchReducedMotion.matches && !cast.echo) {
-      ctx.save();
-      ctx.globalAlpha=(1-age/.4)*.66;
-      ctx.lineWidth=2;
-      const progress=Math.min(1,age/.33);
-      if(cast.spell.shape==='area') {
-        ctx.beginPath();ctx.arc(cast.point.x,cast.point.y,cast.size*progress,0,TAU);ctx.stroke();
-      } else {
-        ctx.translate(cast.origin.x,cast.origin.y);ctx.rotate(cast.angle);
-        for(let i=0;i<4;i++) {
-          const tip=cast.reach*progress-i*25;
-          if(tip<10)continue;
-          const span=cast.spell.shape==='cone' ? Math.tan(cast.size)*tip : cast.size;
-          ctx.beginPath();ctx.moveTo(tip-8,-span*.66);ctx.lineTo(tip,0);ctx.lineTo(tip-8,span*.66);ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-    ctx.globalAlpha = 1;
-  }
   drawSiege(time);
   drawAim();
   drawFalls(time);

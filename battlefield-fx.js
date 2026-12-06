@@ -22,10 +22,10 @@ const spellMaterials = {
   15:{name:'四象共鳴',tile:14,ink:'#e9b3ff',motion:'rift',pull:32,root:1.2,delay:1.8},
 };
 
-const impactArt = new Image();
-impactArt.src='assets/spell-pixels.webp';
-const spellFrames=new Image();
-spellFrames.src='assets/spell-motion.webp';
+const materialArt = new Image();
+materialArt.src='assets/spell-materials.webp';
+const materialFrames = new Image();
+materialFrames.src='assets/material-strikes.webp';
 
 function cardElementMask(cards) {
   return cards.reduce((mask,card)=>mask | (1<<card.element),0);
@@ -52,16 +52,15 @@ function applyFusion(mask,enemy,center,burnDamage,weights) {
 
 // Continuous shear keeps the crest intact as it rolls over its grounded base.
 function materialStamp(tile,x,y,w,h,turn=0,shear=0,phase=0,frame=null) {
-  if (!impactArt.naturalWidth) return;
-  const animated=frame!==null && spellFrames.naturalWidth>0;
-  const sheet=animated ? spellFrames : impactArt;
-  const cell=sheet.naturalWidth/(animated ? 52 : 4);
-  const index=Math.max(0,Math.min(51,Math.floor((frame || 0)*52)));
-  const col=animated ? (tile%4)*13+index%13 : tile%4;
-  const row=animated ? Math.floor(tile/4)*4+Math.floor(index/13) : Math.floor(tile/4);
+  const animated=materialFrames.naturalWidth>0;
+  const sheet=animated ? materialFrames : materialArt;
+  if(!sheet.naturalWidth) return;
+  const cell=sheet.naturalWidth/(animated ? 10 : 4);
+  const col=animated ? (frame===null ? 6 : 4+Math.min(5,Math.floor(clamp(frame,0,1)*6))) : tile%4;
+  const row=animated ? tile : Math.floor(tile/4);
   ctx.save();
-  ctx.imageSmoothingEnabled=false;
-  ctx.translate(Math.round(x),Math.round(y));ctx.rotate(turn);
+  ctx.imageSmoothingEnabled=true;
+  ctx.translate(x,y);ctx.rotate(turn);
   ctx.transform(1,0,Math.sin(phase)*shear/Math.max(1,h),1,0,0);
   ctx.drawImage(sheet,col*cell,row*cell,cell,cell,-w*.5,-h*.5,w,h);
   ctx.restore();
@@ -241,13 +240,141 @@ function drawMagicStamp(element, phase, x, y, diameter, rotation) {
   atlasStamp(burstAtlas,element*4+phase,x,y,diameter,rotation);
 }
 
+const strikeAtlas = new Image();
+strikeAtlas.src = 'assets/element-strikes.webp';
+// Flight frames accelerate; the impact's silhouette holds before the residue fades.
+const impactTimes = [0, .045, .115, .225, .365, .51];
+const flightTimes = [.235, .27, .22, .24];
+const elementArcs = [6, 18, 27, 13];
+
+function strikeFrame(material, frame, x, y, size, angle, baseline=false) {
+  const sheet=material.tile<4 ? strikeAtlas : materialFrames;
+  if (!sheet.naturalWidth) {
+    materialStamp(material.tile,x,y-(baseline ? size*.36 : 0),size*.74,size*(baseline?.75:.40),angle);
+    return;
+  }
+  const cell = sheet.naturalWidth / 10;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.drawImage(sheet, cell*frame,cell*material.tile,cell,cell,
+    -size/2,-size*(baseline ? 147/160 : .5),size,size);
+  ctx.restore();
+}
+
+function spellAfterglow(element, x, y, radius, age) {
+  const glow = ['255,135,53','98,193,255','234,176,91','118,246,184'][element];
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(1,.36);
+  const r = radius*(.56+.58*age);
+  const g = ctx.createRadialGradient(0,0,0,0,0,r);
+  g.addColorStop(0,'rgba('+glow+','+(.35*(1-age))+')');
+  g.addColorStop(.4,'rgba('+glow+','+(.15*(1-age))+')');
+  g.addColorStop(1,'rgba('+glow+',0)');
+  ctx.fillStyle=g;ctx.fillRect(-r,-r,2*r,2*r);
+  ctx.restore();
+}
+
+function spellFragments(element, x, y, diameter, time, color) {
+  ctx.save();
+  const count=[6,7,5,6][element], drift=[.42,.46,.33,.56][element];
+  ctx.fillStyle=color;
+  for (let i=0;i<count;i++) {
+    const side=(i%2 ? 1 : -1), seed=(i*.618+.19)%1;
+    const t=clamp((time-seed*.08)/(.43+seed*.17),0,1);
+    if (!t || t===1) continue;
+    const dx=side*diameter*(.12+seed*drift)*t;
+    const dy=element===3 ? -diameter*(t*.55+Math.sin(t*Math.PI)*.07)
+      : diameter*(-(.55+seed*.75)*t+(.45+seed*.58)*t*t);
+    ctx.save();
+    ctx.translate(x+dx+(element===3 ? Math.sin(t*5+i)*diameter*.07 : 0),y+dy);
+    ctx.rotate(side*(t*4+seed));
+    ctx.globalAlpha*=(1-t)*.86;
+    ctx.beginPath();
+    if(element===2){
+      const r=(1.4+2.4*seed)*(1-t*.5);
+      ctx.moveTo(0,-r*1.7);ctx.lineTo(r,0);ctx.lineTo(-r*.35,r);ctx.lineTo(-r,0);
+      ctx.closePath();
+    }else{
+      ctx.ellipse(0,0,.65+seed,1.2+seed*(element===3?3.5:1.8),0,0,TAU);
+    }
+    ctx.fill();ctx.restore();
+  }
+  ctx.restore();
+}
+
+function drawElementStrike(f, style, age, reduced) {
+  const element = f.element, local = Math.hypot(f.x-f.ox,f.y-f.oy)<3;
+  const duration = local ? 0 : flightTimes[element];
+  const originY=f.oy-18;
+  const dx=f.x-f.ox,dy=f.y-originY,len=Math.hypot(dx,dy)||1;
+  const radius=f.blastRadius || style.radius;
+  const size=clamp(radius*1.85,58,168)*(f.echo ? .76 : 1);
+  const material=spellMaterials[f.mask] || spellMaterials[1<<element];
+  const ink=material.ink;
+  ctx.save();
+  ctx.imageSmoothingEnabled=true;
+  ctx.globalAlpha*=f.echo ? .60 : 1;
+  if(age<duration){
+    const u=clamp(age/duration,0,1);
+    const t=clamp((u-.11)/.89,0,1)**(element===2 ? 1.42 : 1.17);
+    const frame=Math.min(3,Math.floor(u*4));
+    const count=f.echo || reduced ? 1 : style.rays;
+    for(let ray=0;ray<count;ray++){
+      const lane=count>1 ? (ray/(count-1)-.5)*style.spread : 0;
+      const arc=elementArcs[element]*Math.min(1,len/160);
+      const lift=Math.sin(Math.PI*t);
+      const x=f.ox+dx*t-dy/len*lane*lift;
+      const y=originY+dy*t+(dx/len*lane-arc)*lift;
+      const angle=Math.atan2(dy+(dx/len*lane-arc)*Math.PI*Math.cos(Math.PI*t),
+                            dx-dy/len*lane*Math.PI*Math.cos(Math.PI*t));
+      ctx.save();
+      ctx.translate(x,y);ctx.rotate(angle);
+      if(!reduced && t>0){
+        const tail=Math.min(len*t,(30+44*t)*(f.echo?.65:1)),w=2.6+Math.sin(Math.PI*t)*2;
+        const ribbon=ctx.createLinearGradient(-tail,0,0,0);
+        ribbon.addColorStop(0,'transparent');ribbon.addColorStop(.7,ink);ribbon.addColorStop(1,'#fff6df');
+        ctx.save();ctx.globalAlpha*=.65;ctx.fillStyle=ribbon;
+        ctx.beginPath();ctx.moveTo(-tail,0);ctx.quadraticCurveTo(-tail*.28,-w,0,-w*.43);
+        ctx.lineTo(0,w*.43);ctx.quadraticCurveTo(-tail*.42,w*.5,-tail,0);ctx.fill();ctx.restore();
+      }
+      strikeFrame(material,frame,0,0,(f.echo?44:63)*(count>2?.82:1),0);
+      ctx.restore();
+    }
+  } else {
+    const elapsed=age-duration, life=.65;
+    if(elapsed<life){
+      let frame=4;
+      while(frame<9 && elapsed>=impactTimes[frame-3]) frame++;
+      const t=elapsed/life;
+      const x=f.x,y=f.y+4;
+      if(!reduced) spellAfterglow(element,x,y,size*.72,t);
+      ctx.globalAlpha*=clamp((life-elapsed)/.16,0,1)*(reduced?.76:1);
+      // Interpolate the footprint within each exposure, retaining the painted silhouette.
+      const stretch=1+.055*Math.sin(Math.PI*t);
+      strikeFrame(material,frame,x,y,size*stretch,0,true);
+      if(!reduced && !f.echo) {
+        spellFragments(element,x,y-3,size,elapsed,ink);
+        if(material.tile>=4){
+          ctx.save();ctx.translate(x,y-3);ctx.scale(size*.46,size*.46);
+          ctx.globalAlpha*=.42*Math.sin(Math.PI*t);
+          drawMaterialMotion(material,t,false);ctx.restore();
+        }
+      }
+    }
+  }
+  ctx.restore();
+}
+
 function queueBattleSpell(origin,point,type,element,mask,echo=false,blastRadius=0) {
   const events=game.siege.spellShows;
+  const event={ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time};
   if(events.length>=16){
     const accent=events.findIndex(event=>event.echo);
+    if (echo && accent<0) return event;
     events.splice(accent<0 ? 0 : accent,1);
   }
-  const event={ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time};
   events.push(event);
   return event;
 }
@@ -270,64 +397,7 @@ function drawBattleSpell(f,time) {
     }
     age-=.18;
   }
-  const style=spellChoreography[f.type];
-  const reduced=matchReducedMotion.matches;
-  const material=spellMaterials[f.mask] || spellMaterials[1<<f.element];
-  const dx=f.x-f.ox,dy=f.y-f.oy;
-  const length=Math.hypot(dx,dy)||1;
-  const nx=-dy/length,ny=dx/length;
-  const travel=clamp((age-.045)/.20,0,1);
-  ctx.save();
-  ctx.globalCompositeOperation='lighter';
-  ctx.globalAlpha=(f.echo ? .48 : .88)*(reduced ? .58 : 1);
-  if (!reduced && !f.echo && age<.24 && (f.blastRadius || spells[f.type]?.shape==='area')) {
-    // Corner marks locate the receiving tile. Line and cone spells advance along the lane.
-    const t=clamp(age/.24,0,1);
-    ctx.save();
-    ctx.translate(f.x,f.y);ctx.strokeStyle=material.ink;ctx.lineWidth=2;
-    ctx.globalAlpha=.72*(1-t);
-    const half=(f.blastRadius||style.radius)*(.55+.23*t);
-    for(const side of [-1,1])for(const end of [-1,1]){
-      ctx.beginPath();ctx.moveTo(side*(half-6),end*half*.47);
-      ctx.lineTo(side*half,end*half*.47);ctx.lineTo(side*half,end*(half*.47-5));ctx.stroke();
-    }
-    ctx.restore();
-  }
-  if(age<.36 && length>2) {
-    const launch=1-Math.min(1,age/.36);
-    ctx.strokeStyle=material.ink;
-    ctx.lineWidth=2;
-    ctx.beginPath();ctx.ellipse(f.ox,f.oy,14+age*65,7+age*32,age,0,TAU);ctx.stroke();
-    materialStamp(material.tile,f.ox,f.oy,18+launch*14,18+launch*14,-age);
-    for(let i=0;i<style.rays;i++) {
-      const lane=i-(style.rays-1)/2;
-      const bend=lane*style.spread/Math.max(1,style.rays-1);
-      let lastX=f.ox,lastY=f.oy;
-      for(let k=0;k<=7;k++){
-        const t=Math.max(0,travel-(7-k)*.026);
-        const curl=Math.sin(t*TAU*2+lane)*Math.sin(t*Math.PI)*(f.type==='straight'?14:4);
-        const wave=Math.sin(t*Math.PI)*bend+curl;
-        const x=f.ox+dx*t+nx*wave,y=f.oy+dy*t+ny*wave;
-        if (k>0) {
-          ctx.strokeStyle=material.ink;
-          ctx.lineWidth=.25+k*.33;ctx.globalAlpha=(f.echo?.42:.85)*k/7*(1-travel*.65);
-          ctx.beginPath();ctx.moveTo(lastX,lastY);ctx.lineTo(x,y);ctx.stroke();
-        }
-        lastX=x;lastY=y;
-      }
-      ctx.globalAlpha=(1-travel)*.9;
-      materialStamp(material.tile,lastX,lastY,12,16,Math.atan2(dy,dx));
-
-    }
-  }
-  if(age>=.12) {
-    const t=Math.min(1,(age-.12)/.84);
-    const radius=f.blastRadius || style.radius*(f.echo ? .7 : 1);
-    ctx.globalAlpha=(f.echo ? .62 : .96)*(reduced ? .65 : 1);
-    materialImpact(material,f.x,f.y,radius,t,reduced);
-
-  }
-  ctx.restore();
+  drawElementStrike(f,spellChoreography[f.type],age,matchReducedMotion.matches);
 }
 
 function drawWeatherFront(field,time) {

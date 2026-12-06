@@ -47,7 +47,7 @@ function refreshSkillHud(s, shared) {
   if (passive) count = '傀儡 '+s.units.length+'/'+reserveLimit(s);
   if (s.role===2) count = '場上 '+s.units.length;
   if (s.role===3) count = '場上 '+s.units.length+'/'+reserveLimit(s);
-  if (s.role===0 && s.clones.length) count = '分身 ×'+s.clones.length;
+  if (s.role===0) count = '場上 '+s.clones.length+' 個分身 · 每次召喚 '+clonesPerCast(s)+' 個';
   if (count) first.dataset.count=count; else delete first.dataset.count;
   const stock=charged ? (s.role===2 ? '充能 ' : '備用 ')+charges+'/'+capacity : '';
   if (charged) first.dataset.stock=stock; else delete first.dataset.stock;

@@ -203,6 +203,21 @@ function summonClone(end) {
   };
 }
 
+function clonesPerCast(s) {
+  return (1+s.tier)*s.summonFactor;
+}
+
+function cloneDuration(s) {
+  return 3*(5+s.tier);
+}
+
+function addClones(count) {
+  const s=game.siege;
+  const end=game.time+cloneDuration(s);
+  for (let i=0;i<count;i++) s.clones.push(summonClone(end));
+  addSparks(game.player.x,game.player.y,'#a5f7ff',18,'star');
+}
+
 function beginClone() {
   if (mode !== 'playing' || orientationBlocked || thumbAim) return;
   const s = game.siege;
@@ -212,17 +227,9 @@ function beginClone() {
   if (s.role === 0) {
     if (castStillCooling()) return;
     startCastRecovery();
-    const p = game.player;
-    const duration = 3 * (5 + s.tier);
-    const expiresAt = game.time + duration;
-    const recovery = Math.max(3, 6 - s.tier);
-    s.clones.length = 0;
-    for (let i = 0; i < (1+s.tier)*s.summonFactor; i++) {
-      s.clones.push(summonClone(expiresAt));
-    }
-    p.castAt=game.time;
-    startFixedCooldown(duration + recovery);
-    addSparks(p.x,p.y,'#a5f7ff',18,'star');
+    addClones(clonesPerCast(s));
+    game.player.castAt=game.time;
+    startFixedCooldown(cloneDuration(s) + Math.max(3, 6-s.tier));
     return;
   }
   s.placing = !s.placing;
@@ -560,7 +567,7 @@ function moveClone(clone, dt) {
   if (clone.moving) {
     clone.x=clamp(clone.x+dx/remaining*step,walkableWall.left,walkableWall.right);
     clone.y=clamp(clone.y+dy/remaining*step,walkableWall.top,walkableWall.bottom);
-    clone.walkPhase=(clone.walkPhase+step/42)%1;
+    advanceStride(clone,dx/remaining*step,dy/remaining*step);
     if (game.time-(clone.castAt ?? -1)>=.36) faceDirection(clone,dx,dy);
   } else if (enemy && game.time-(clone.castAt ?? -1)>=.36) {
     faceDirection(clone,enemy.x-clone.x,enemy.y-clone.y);
@@ -886,7 +893,7 @@ const kitNames = ['分身','傀儡','陷阱','箭塔'];
 function reserveLimit(s) {
   if (s.role === 1) return Math.min(2+s.tier,elements.length)*s.summonFactor;
   if (s.role===3) return 3*s.summonFactor;
-  return s.role === 2 ? Infinity : (1+s.tier)*s.summonFactor;
+  return Infinity;
 }
 
 function deployReserve(point) {
