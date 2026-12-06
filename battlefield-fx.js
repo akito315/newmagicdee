@@ -243,13 +243,17 @@ function drawMagicStamp(element, phase, x, y, diameter, rotation) {
 
 function queueBattleSpell(origin,point,type,element,mask,echo=false,blastRadius=0) {
   const events=game.siege.spellShows;
-  if(events.length>=16) events.shift();
+  if(events.length>=16){
+    const accent=events.findIndex(event=>event.echo);
+    events.splice(accent<0 ? 0 : accent,1);
+  }
   const event={ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time};
   events.push(event);
   return event;
 }
 
 function drawBattleSpell(f,time) {
+  if(f.target){f.x=f.target.x;f.y=f.target.y;}
   let age=time-f.start;
   if (f.contributors) {
     const t=clamp(age/.18,0,1);

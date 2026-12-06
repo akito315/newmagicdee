@@ -125,6 +125,7 @@ function syncOrientation() {
   rotateScreen.hidden = !blocked;
   stage.inert = blocked;
   if (blocked) {
+    stage.classList.remove('card-focus');
     if (settingsDialog.open) settingsDialog.close();
     if (bestiary.open) bestiary.close();
     if (byId('academy').open) byId('academy').close();
@@ -394,7 +395,6 @@ function pollGamepad(dt) {
     const spell = spells[handType(chosenCards())];
     if (!spell) return reject(selected.size ? '牌型未成立' : '按左搖桿選牌');
     if (spell.cost > game.player.mana) return reject('Mana 不足');
-    game.choosing = true;
     padAim = { x: game.player.x, y: game.player.y - spell.reach * .7 };
   }
   if (!padAim) return;
@@ -464,6 +464,7 @@ function startGame(role = 0) {
     siege: freshSiege(role), gate: 100, gateFront: [], hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0, cooldown: 0,
     manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
+    devices:{levels:{},evolved:new Set(),travel:0,bountyKills:0},
     enemies: [], bullets: [], particles: [], casts: [], spellCombo: false, followUps: [], drops: [],
     xp: 0, level: 1, xpNeeded: 120, levelsSinceHandGrowth: 0,
     gold: 0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
@@ -570,6 +571,14 @@ function cardNode(card, interactive = false) {
     node.dataset.card = card.id;
     node.setAttribute('aria-label', rankName(card.rank) + ' ' + element.name);
     node.title = element.name;
+    if(sealFor(card)){
+      const [id,name,describe]=deviceDesigns[card.element];
+      const mark=augmentIcon(20+card.element);
+      mark.classList.add('card-seal');
+      node.querySelector('.card-index').append(mark);
+      node.title=name+' · '+describe(game.devices.levels[id]);
+      node.setAttribute('aria-label',rank+' '+element.name+'，'+node.title);
+    }
   }
   return node;
 }
@@ -610,7 +619,6 @@ function orderFinderGroups(groups) {
 function findHand() {
   if (mode !== 'playing' || pointer || thumbAim || padAim || game.siege.placing) return;
   pickAffordableGroup();
-  game.choosing = selected.size > 0;
   refreshSelection();
   soundscape.play('select');
 }
@@ -629,7 +637,6 @@ function pickAffordableGroup() {
 function renderHand(deal = false, delay = 0) {
   legalGroups = listLegalGroups(game.hand);
   finderGroups = orderFinderGroups(legalGroups);
-  if (deal) { game.focusLeft = 3; game.choosing = false; }
   if (deal && quickPickSetting.checked) pickAffordableGroup();
   const cards = game.hand.map((card, index) => {
     const node = cardNode(card, true);
@@ -718,7 +725,7 @@ function moveThumbAim(event) {
 
 function startThumbAim(event, origin, cardId, placing) {
   const surface = event.currentTarget;
-  thumbAim = {id:event.pointerId, surface, x:event.clientX, y:event.clientY, start:event.timeStamp,
+  thumbAim = {id:event.pointerId, surface, x:event.clientX, y:event.clientY,
     origin, cardId, placing, point:null, maxTravel:0, cancel:false};
   surface.setPointerCapture(event.pointerId);
 }
@@ -736,7 +743,6 @@ handElement.addEventListener('pointerdown', event => {
   if (spell) {
     const target = nearest(game.player, game.enemies.filter(e => aiming(spell,e).legal));
     origin = target ? {x:target.x, y:target.y} : {x:game.player.x, y:game.player.y - spell.reach * .5};
-    game.choosing = true;
   }
   startThumbAim(event, origin, cardId, false);
 });
@@ -744,12 +750,12 @@ handElement.addEventListener('pointerdown', event => {
 let skillPointerType = '';
 fixedSkillButton.addEventListener('pointerdown', event => {
   skillPointerType = event.pointerType;
-  if (!canStartThumbAim(event)) return;
+  if (!canStartThumbAim(event) || game.siege.role<2) return;
   beginClone();
   if (game.siege.placing) startThumbAim(event, {...game.siege.cursor}, null, true);
 });
 fixedSkillButton.onclick = event => {
-  if (event.detail === 0 || skillPointerType !== 'touch') beginClone();
+  if (event.detail === 0 || skillPointerType !== 'touch' || game.siege.role===0) beginClone();
 };
 
 function finishThumbAim(event) {
@@ -765,7 +771,7 @@ function finishThumbAim(event) {
   }
   if (!a.origin) return reject('請先點牌砌好牌型');
   const rise = a.y - event.clientY;
-  if (rise >= 7 && a.maxTravel <= 18 && Math.abs(a.x-event.clientX) <= rise*.55 && event.timeStamp-a.start < 220) {
+  if (rise >= 7 && a.maxTravel <= 18 && Math.abs(a.x-event.clientX) <= rise*.55) {
     return autoCast();
   }
   castAt(a.point);
@@ -785,7 +791,6 @@ function changeSelection(cardId) {
   if (selected.has(cardId)) selected.delete(cardId);
   else if (allowedCards.has(cardId)) selected.add(cardId);
   else return;
-  game.choosing = selected.size > 0;
   soundscape.play('select');
   refreshSelection();
 }
@@ -815,7 +820,6 @@ stage.addEventListener('pointermove', event => {
     }
     if (!pointer.prepared) selected.add(pointer.cardId);
     refreshSelection();
-    game.choosing = true;
     pointer.dragging = true;
     stage.classList.add('dragging');
   }
@@ -940,6 +944,7 @@ function castAt(point, cards = chosenCards()) {
   if (game.spellCombo && Math.random() < .5) {
     game.followUps.push({cast:{...cast,point:{...point}}, type, cards:cards.slice(), due:game.time+.35});
   }
+  triggerHandDevices(cast,type,cards);
   launchMagic(cast,type,cards);
   game.player.mana -= spell.cost;
   game.cooldown = .23/(1+game.castSpeed+(siege.charm?.haste || 0));
@@ -1081,6 +1086,11 @@ function attack(enemy) {
 function defeat(enemy) {
   rememberFall('enemy',enemy);
   game.defeated++;
+  if(game.devices.levels.bounty && ++game.devices.bountyKills===40){
+    game.devices.bountyKills=0;
+    game.gold+=6+2*game.devices.levels.bounty;
+    addSparks(enemy.x,enemy.y,'#ffda80',8,'star');
+  }
   game.drops.push({
     x: enemy.x, y: enemy.y, age: 0, gear:enemy.pack ? null : rollEquipment(enemy,game.defeated), xp: enemy.pack ? 4 : enemy.boss ? 75 : enemy.captain ? 55 : enemy.rare ? 45 : 24,
     gold: enemy.pack ? 1 : enemy.boss ? 28 : enemy.captain ? 17 : enemy.rare ? 9 : 2,
@@ -1117,7 +1127,7 @@ function advanceLoot(drop, player, dt) {
 function collect(drop) {
   if (drop.gear) {
     game.siege.gearQueue.push(drop.gear);
-    game.player.hp = Math.min(100,game.player.hp+game.pickupHeal+(game.siege.armor?.pickupHeal || 0));
+    game.player.hp = Math.min(100,game.player.hp+game.pickupHeal*(game.player.hp<30 ? 2 : 1)+(game.siege.armor?.pickupHeal || 0));
   }
   game.gold += drop.gold;
   if (drop.gear || drop.reward) game.shards++;
@@ -1170,6 +1180,7 @@ function movePlayer(dt) {
   player.x = clamp(player.x + x / length * speed * dt, walkableWall.left, walkableWall.right);
   player.y = clamp(player.y + y / length * speed * dt, walkableWall.top, walkableWall.bottom);
   const travelled = Math.hypot(player.x - previousX, player.y - previousY);
+  if(game.devices.levels.wheel) game.devices.travel=Math.min(180,game.devices.travel+travelled);
   player.moving = travelled > 0;
   if (player.moving) player.walkPhase = (player.walkPhase + travelled / 42) % 1;
   const aim = thumbAim?.point || padAim || (pointer?.tray ? null : pointer?.point);
@@ -1343,7 +1354,7 @@ function update(dt) {
     if (game.time >= game.intermission) {
       if (game.wave === waves.length - 1) return finish(true);
       player.hp = Math.min(100,player.hp+game.waveHeal+(game.wave < 4 ? 12 : 0));
-      game.gate = Math.min(100,game.gate+game.gateRepair);
+      game.gate = Math.min(100,game.gate+game.gateRepair+(game.gate<50 ? game.devices.levels.supply || 0 : 0));
       game.wave++;
       if (isRangedWave()) showNotice('遠攻軍團 · 全員發射飛行道具',4);
       if (game.wave===4 || game.wave===14) showNotice('超大量繁殖 · 敵群湧入', 4);
@@ -1394,8 +1405,8 @@ const rewards = [
   },
   {
     name:'魔力泉源', icon:1,
-    describe:n=>'MP 上限 +'+n+'，自然回復速度 +'+n*10+'%',
-    apply:n=>{ game.player.maxMana+=n; game.player.mana+=n; game.manaRegen+=n*.1; }
+    describe:n=>'MP 上限 +'+n+'，自然回復速度 +'+n*10+'%。滿 MP 出三張或以上，消去身旁一發敵彈。',
+    apply:n=>{ game.player.maxMana+=n; game.player.mana+=n; game.manaRegen+=n*.1; game.devices.levels.spring=1; }
   },
   {
     name:'連詠刻印', icon:2,
@@ -1404,13 +1415,13 @@ const rewards = [
   },
   {
     name:'護身藥囊', icon:6,
-    describe:n=>'受擊無敵 +'+(n*.12).toFixed(2)+' 秒，拾取裝備回復 '+n*2+' HP',
+    describe:n=>'受擊無敵 +'+(n*.12).toFixed(2)+' 秒，拾裝回 '+n*2+' HP，低於 30 HP 時藥囊療量加倍。',
     apply:n=>{ game.ward+=n*.12; game.pickupHeal+=n*2; }
   },
   {
     name:'城門補給站', icon:5,
-    describe:n=>'每波結束回復 '+n*4+' HP，修復 '+n*3+' 點城門耐久',
-    apply:n=>{ game.waveHeal+=n*4; game.gateRepair+=n*3; }
+    describe:n=>'每波結束回復 '+n*4+' HP，修城 '+n*3+'。守過一波時城門低於一半，額外修復 '+n*2+'。',
+    apply:n=>{ game.waveHeal+=n*4; game.gateRepair+=n*3; game.devices.levels.supply=(game.devices.levels.supply || 0)+n*2; }
   },
   {
     name:'遊擊步法', icon:7,
@@ -1419,8 +1430,8 @@ const rewards = [
   },
   {
     name:'擴域符', icon:16,
-    describe:n=>'施法距離 +'+n*14+'，作用範圍 +'+n*8+'%',
-    apply:n=>{ game.rangeBonus+=n*14; game.areaBonus+=n*.08; }
+    describe:n=>'施法距離 +'+n*14+'，範圍 +'+n*8+'%。瞄準 300 距離外，落點附近一敵的射擊至少延遲 1 秒。',
+    apply:n=>{ game.rangeBonus+=n*14; game.areaBonus+=n*.08; game.devices.levels.lens=1; }
   },
   {
     name:'城防工事', icon:9,
@@ -1436,6 +1447,7 @@ const rewards = [
   {name:'戰塔',icon:10,describe:()=>'城牆部署連射弩塔',apply:()=>addTower('tower')},
   {name:'炮塔',icon:11,describe:()=>'部署範圍轟擊炮塔',apply:()=>addTower('cannon')},
   {name:'聚能',icon:17,describe:n=>'魔法傷害 +'+n*7+'%',apply:n=>game.power+=n*.07},
+  ...deviceRewards,
 ];
 
 function rollRarity(source) {
@@ -1473,14 +1485,19 @@ function displayReward() {
   if (source==='milestone') {
     const s=game.siege;
     let effect=kitNames[s.role]+'上限 +'+s.summonFactor+'，提升技能威力';
-    if (s.role===3) effect='箭塔彈跳增至 '+(3+s.tier)+' 次，提升威力';
+    if (s.role===3) effect='箭塔基礎威力由 '+(13+4*s.tier)+' 升至 '+(17+4*s.tier)+'，同時提高各跳傷害';
     if (s.role===2) effect='每枚最多爆 '+trapBlastLimit(s,s.tier+1)+' 次，基礎半徑 +10，提升威力';
     if (s.role===1 && s.tier>=2) effect='提升全體傀儡攻擊威力';
     options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>{s.tier++;musterPuppets();}});
   }
-  const buttons = Array.from({length:3}, () => {
+  const canFinish=option=>deviceEvolutions.some(recipe=>
+    !game.devices.evolved.has(recipe.id) && recipe.parts.includes(option.name) &&
+    recipe.parts.some(part=>part!==option.name && game.augments.some(a=>a.name===part)));
+  const buttons = Array.from({length:3}, (_,slot) => {
     const rarity = rollRarity(source);
-    const index = options.findIndex(option => !option.legendaryOnly || rarity === rarities.length - 1);
+    const eligible=option=>!option.legendaryOnly || rarity===rarities.length-1;
+    const partner=slot===1 && Math.random()<.5 ? options.findIndex(option=>eligible(option) && canFinish(option)) : -1;
+    const index=partner>=0 ? partner : options.findIndex(eligible);
     const [option] = options.splice(index, 1);
     const [label, color] = rarities[rarity];
     const potency = rarity + 1;
@@ -1491,13 +1508,20 @@ function displayReward() {
     button.innerHTML = '<strong>' + option.name + '</strong><small>' + label + '</small><span>' + effect + '</span>';
     const iconIndex = option.icon ?? 19;
     button.prepend(augmentIcon(iconIndex));
+    const hint=recipeHint(option.name);
+    if(hint){
+      const note=document.createElement('em');
+      note.className='recipe-hint';note.textContent=hint;button.append(note);
+    }
     button.onclick = () => {
       if (mode !== 'reward' || !button.isConnected) return;
       game.augments.push({name:option.name,rarity:label,color,iconIndex,effect});
       option.apply(potency);
+      const evolved=evolveDevices();
       if (game.rewards.length) displayReward();
       else {
         showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '自動巡守' : (game.siege.role===3?'，沿牆架塔後出牌指揮':'，點戰場部署')) : '已獲得 · ' + option.name);
+        if(evolved.length) showNotice('進化 · '+evolved.map(r=>r.name).join('、'),2.5);
         setMode('playing');
       }
     };
@@ -1533,7 +1557,10 @@ function augmentIcon(index) {
   const icon = document.createElement('i');
   icon.className = 'augment-sigil';
   icon.setAttribute('aria-hidden','true');
-  icon.style.backgroundPosition = (index%4*100/3)+'% '+(Math.floor(index/4)*25)+'%';
+  const isDevice=index>=20;
+  if(isDevice) icon.classList.add('device-sigil');
+  const cell=isDevice ? index-20 : index;
+  icon.style.backgroundPosition=(cell%4*100/3)+'% '+(Math.floor(cell/4)*100/(isDevice?3:4))+'%';
   return icon;
 }
 
@@ -1550,11 +1577,17 @@ function showOwnedAugments() {
     if (row) row.count++;
     else groups.set(key,{...a,count:1});
   }
+  for(const recipe of deviceEvolutions){
+    if(game.devices.evolved.has(recipe.id)) groups.set(recipe.id,{name:recipe.name,rarity:'進化',color:'#f3d388',
+      iconIndex:32+deviceEvolutions.indexOf(recipe),effect:recipe.effect,count:1});
+  }
   for (const a of groups.values()) {
     const row = document.createElement('article');
     row.style.setProperty('--rarity',a.color);
     const detail = document.createElement('div');
     detail.innerHTML = '<strong>'+a.name+(a.count>1?' ×'+a.count:'')+'</strong> <small>'+a.rarity+'</small><p>'+a.effect+'</p>';
+    const hint=recipeHint(a.name);
+    if(hint){const note=document.createElement('p');note.className='recipe-hint';note.textContent=hint;detail.append(note);}
     row.append(augmentIcon(a.iconIndex),detail);
     ledger.append(row);
   }
@@ -1995,16 +2028,21 @@ function render(time) {
   }
 }
 
+function pendingSkillButton() {
+  return (game.siege.role===0 && game.siege.cloneReady<=game.time && fixedSkillButton.matches(':active')) ||
+    byId('extra-skill').matches(':enabled:active');
+}
+
 let hudRefresh = 0;
 function frame(now) {
   const dt = Math.min((now - lastTime) / 1000, .045);
   lastTime = now;
   pollGamepad(dt);
   if (!orientationBlocked && mode === 'playing') {
-    const focusTime = focusSetting.checked && game.choosing && selected.size ? Math.min(dt, game.focusLeft) : 0;
-    game.focusLeft -= focusTime;
-    stage.classList.toggle('card-focus', focusTime > 0);
-    update(dt - focusTime * .65);
+    const focused=focusSetting.checked && (selected.size>0 || pointer?.cardId!=null || thumbAim?.cardId!=null ||
+      game.siege.placing || assistPointer!==null || pendingSkillButton());
+    stage.classList.toggle('card-focus',focused);
+    update(focused ? dt*.20 : dt);
     if (now >= hudRefresh || mode !== 'playing') {
       refreshHud();
       hudRefresh = now + 85;

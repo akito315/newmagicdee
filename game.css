@@ -656,3 +656,8 @@ html.touch-device body {
 
 #overlay[data-mode="paused"] #actions { flex-wrap:wrap; gap:.4em; }
 #overlay[data-mode="paused"] #actions button { padding-inline:.75em; }
+
+.device-sigil { background-image:url('assets/device-sigils.webp'); background-size:400% 400%; }
+.card-index .card-seal { width:.94em; height:.94em; border-radius:50%; box-shadow:0 0 0 1px #ad8a47; }
+.recipe-hint { display:block; color:#eac989; font-style:normal; font-size:.83em; }
+#overlay[data-mode="reward"] .recipe-hint { margin-top:.35em; line-height:1.25; }
