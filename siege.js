@@ -78,12 +78,24 @@ const gearCatalog = [
 ];
 legendaryWeapon.slot = 'weapon';
 
+// Index of the one main arrival carrying equipment in each wave after the tutorial.
+function equipmentCarriers() {
+  return waves.map((wave, index) => {
+    const number = index + 1;
+    if (number === 1) return -1;
+    if (wave.kind !== 'normal') return wave.count - 1;
+    if (number % 5 === 3) return wave.rareAt;
+    if (number % 5 === 4 && Math.random() < .5) return -1;
+    return Math.floor(Math.random() * wave.count);
+  });
+}
+
 function rollEquipment(enemy, defeats) {
   const starterSlot = {1:'weapon',3:'armor',6:'charm'}[defeats];
   const elite = enemy.rare || enemy.captain || enemy.boss;
-  if (!starterSlot && !elite && Math.random() >= (defeats <= 6 ? .08 : .025)) return null;
+  if (!starterSlot && !enemy.carriesEquipment) return null;
   const legendaryChance = enemy.boss ? .001 : enemy.captain ? .0001 : enemy.rare ? .0005 : 0;
-  if (Math.random() < legendaryChance) return legendaryWeapon;
+  if ((!starterSlot || starterSlot === 'weapon') && Math.random() < legendaryChance) return legendaryWeapon;
   const slot = starterSlot || Object.keys(slotLabels)[Math.floor(Math.random()*3)];
   const rank = Math.random();
   const rarity = rank < (elite ? .22 : .04) ? '史詩' : rank < (elite ? .68 : .20) ? '稀有'
@@ -98,7 +110,7 @@ const chargeCapacity = s => baseDeployCharges*s.summonFactor;
 function freshSiege(role) {
   return { role, summonFactor:1, deployCharges:baseDeployCharges, focusEnemy:null, focusUntil:0, units:[], unitsPlaced:0, clones:[], tier:0, cloneReady:0, skillStartedAt:0, skillCooldownScale:1, placing:false, cursor:null, landings:[], chains:[], shots:[], falls:[], spellShows:[], fields:[],
     nextAuto:3, attackSpeed:1, ice:false, towers:[], fence:0, chippedFence:new Set(), wallArmor:0, weapon:null,
-    nextWeapon:0, gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
+    nextWeapon:0, gearCarriers:equipmentCarriers(), gearQueue:[], armor:null, charm:null, lootName:"", lootUntil:0 };
 }
 
 function nearest(origin, candidates, maxDistance = Infinity) {

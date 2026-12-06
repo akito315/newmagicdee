@@ -61,7 +61,7 @@ const spells = {
 const waves = Array.from({ length: 20 }, (_, index) => {
   const number = index + 1;
   return {
-    count: 16 + index * 3,
+    count: 16 + index * 3, rareAt: index === 0 ? 6 : 7,
     delay: index === 0 ? 1.7 : Math.max(.52, 1.47 - index * .055),
     speed: [24 + Math.min(28, index * 3), 32 + Math.min(42, index * 4)],
     kind: number % 10 === 0 ? 'boss' : number % 5 === 0 ? 'captain' : 'normal',
@@ -1063,7 +1063,7 @@ function spawnEnemy() {
   const boss = last && wave.kind === 'boss';
   const captain = last && wave.kind === 'captain';
   const training = game.wave === 0;
-  const rare = !last && game.spawned === (training ? 6 : 7);
+  const rare = !last && game.spawned === wave.rareAt;
   const rangedWave = isRangedWave();
   const shooter = rangedWave || boss || captain || rare || (training ? game.spawned === 4 || game.spawned === 9 : game.spawned % 3 === 1);
   const normalHp = (training ? 24 : 34 + game.wave * 5) + (shooter ? 12 : 0);
@@ -1080,6 +1080,7 @@ function spawnEnemy() {
   const entryX = flank ? (leftFlank ? LEFT + 170 : RIGHT - 170) + (x-W/2)*.12 : x;
   game.enemies.push({
     x: boss || captain ? W / 2 : entryX, y: 26,
+    carriesEquipment: game.spawned === game.siege.gearCarriers[game.wave],
     breacher: !rangedWave && flank && flankSlot === 0,
     speed: (boss ? 34 : random(...wave.speed)) * (1+siegeTier*.025), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
@@ -1095,7 +1096,7 @@ function spawnEnemy() {
     for (let i=0;i<count;i++) {
       const packSkin=rangedWave ? 1 : i%2 ? 2 : 0;
       const bodyHp=Math.max(1,Math.round(hp*.22));
-      game.enemies.push({...leader,x:clamp(leader.x+(i-(count-1)/2)*33,LEFT+16,RIGHT-16),
+      game.enemies.push({...leader,carriesEquipment:false,x:clamp(leader.x+(i-(count-1)/2)*33,LEFT+16,RIGHT-16),
         y:leader.y+12+12*(i%2),skin:packSkin,element:enemySpecies[packSkin].element,
         hp:bodyHp,maxHp:bodyHp,phase:random(0,TAU),shot:random(.9, 2.4),shooter:rangedWave,breacher:false,pack:true,radius:12});
     }
