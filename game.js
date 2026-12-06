@@ -370,6 +370,7 @@ function pollGamepad(dt) {
     const bounds = game.siege.role === 1 ? walkableWall : {left: LEFT, right: RIGHT, top: 24, bottom: WALL_BOTTOM};
     cursor.x = clamp(cursor.x + right.x*500*dt, bounds.left, bounds.right);
     cursor.y = clamp(cursor.y + right.y*500*dt, bounds.top, bounds.bottom);
+    if (game.siege.role===3) Object.assign(cursor,towerEdgePoint(cursor.x));
     if (pressed(7)) summon(cursor);
     if (pressed(0)) game.siege.placing=false;
     return;
@@ -709,6 +710,7 @@ function moveThumbAim(event) {
   if (!a.origin || a.maxTravel < 5) return;
   const scale = W / stage.clientWidth * 2.5;
   a.point = {x:clamp(a.origin.x + dx * scale, LEFT, RIGHT), y:clamp(a.origin.y + dy * scale, 24, WALL_BOTTOM)};
+  if (a.placing && game.siege.role===3) a.point=towerEdgePoint(a.point.x);
   if (a.placing) game.siege.cursor = a.point;
 }
 
@@ -1453,6 +1455,7 @@ function displayReward() {
   if (source==='milestone') {
     const s=game.siege;
     let effect=kitNames[s.role]+'上限 +1，提升技能威力';
+    if (s.role===3) effect='箭塔彈跳增至 '+(3+s.tier)+' 次，提升威力';
     if (s.role===2) effect='每枚最多爆 '+Math.min(3,s.tier+2)+' 次，基礎半徑 +10，提升威力';
     if (s.role===1 && reserveLimit(s)===elements.length) effect='提升四元素傀儡攻擊威力';
     options.unshift({name:kitNames[s.role]+'強化',describe:()=>effect,apply:()=>s.tier++});
@@ -1910,6 +1913,24 @@ function render(time) {
     ctx.strokeStyle=spellMaterials[cast.elementMask]?.ink || color;
     ctx.lineWidth=1.5;
     ctx.stroke();
+    if (!matchReducedMotion.matches && !cast.echo) {
+      ctx.save();
+      ctx.globalAlpha=(1-age/.4)*.66;
+      ctx.lineWidth=2;
+      const progress=Math.min(1,age/.33);
+      if(cast.spell.shape==='area') {
+        ctx.beginPath();ctx.arc(cast.point.x,cast.point.y,cast.size*progress,0,TAU);ctx.stroke();
+      } else {
+        ctx.translate(cast.origin.x,cast.origin.y);ctx.rotate(cast.angle);
+        for(let i=0;i<4;i++) {
+          const tip=cast.reach*progress-i*25;
+          if(tip<10)continue;
+          const span=cast.spell.shape==='cone' ? Math.tan(cast.size)*tip : cast.size;
+          ctx.beginPath();ctx.moveTo(tip-8,-span*.66);ctx.lineTo(tip,0);ctx.lineTo(tip-8,span*.66);ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
     ctx.globalAlpha = 1;
   }
   drawSiege(time);

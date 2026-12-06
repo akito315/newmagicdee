@@ -23,7 +23,9 @@ const spellMaterials = {
 };
 
 const impactArt = new Image();
-impactArt.src='assets/spell-materials.webp';
+impactArt.src='assets/spell-pixels.webp';
+const spellFrames=new Image();
+spellFrames.src='assets/spell-motion.webp';
 
 function cardElementMask(cards) {
   return cards.reduce((mask,card)=>mask | (1<<card.element),0);
@@ -49,13 +51,19 @@ function applyFusion(mask,enemy,center) {
 }
 
 // Continuous shear keeps the crest intact as it rolls over its grounded base.
-function materialStamp(tile,x,y,w,h,turn=0,shear=0,phase=0) {
+function materialStamp(tile,x,y,w,h,turn=0,shear=0,phase=0,frame=null) {
   if (!impactArt.naturalWidth) return;
-  const cell=impactArt.naturalWidth/4, sx=tile%4*cell, sy=Math.floor(tile/4)*cell;
+  const animated=frame!==null && spellFrames.naturalWidth>0;
+  const sheet=animated ? spellFrames : impactArt;
+  const cell=sheet.naturalWidth/(animated ? 52 : 4);
+  const index=Math.max(0,Math.min(51,Math.floor((frame || 0)*52)));
+  const col=animated ? (tile%4)*13+index%13 : tile%4;
+  const row=animated ? Math.floor(tile/4)*4+Math.floor(index/13) : Math.floor(tile/4);
   ctx.save();
-  ctx.translate(x,y);ctx.rotate(turn);
+  ctx.imageSmoothingEnabled=false;
+  ctx.translate(Math.round(x),Math.round(y));ctx.rotate(turn);
   ctx.transform(1,0,Math.sin(phase)*shear/Math.max(1,h),1,0,0);
-  ctx.drawImage(impactArt,sx+1,sy+1,cell-2,cell-2,-w*.5,-h*.5,w,h);
+  ctx.drawImage(sheet,col*cell,row*cell,cell,cell,-w*.5,-h*.5,w,h);
   ctx.restore();
 }
 
@@ -166,10 +174,10 @@ function drawMaterialMotion(m,t,reduced){
 }
 
 function materialImpact(m,x,y,r,t,reduced) {
-  const k=1-Math.pow(1-t,3), life=Math.min(1,t*12, (1-t)*3);
+  const k=1-Math.pow(1-t,3), life=Math.min(1,t*18,(1-t)*6);
   const size=r*(.55+1.18*k), phase=reduced ? 0 : t*7;
   ctx.save();
-  ctx.globalCompositeOperation='screen';
+  ctx.globalCompositeOperation='source-over';
   ctx.globalAlpha*=life;
   ctx.translate(x,y);
   let w=size,h=size, lift=0,turn=0,shear=0;
@@ -195,25 +203,24 @@ function materialImpact(m,x,y,r,t,reduced) {
     case 'meteor':
       lift=-r*.85*Math.pow(1-Math.min(1,t*4),2);break;
   }
-  materialStamp(m.tile,0,lift,w,h,turn,reduced?0:shear,phase);
+  // A short contact pose separates the incoming stroke from the recoil.
+  const accent=reduced ? 0 : Math.max(0,1-Math.abs(t-.19)/.09);
+  materialStamp(m.tile,0,lift,w*(1+.12*accent),h*(1-.08*accent),turn,reduced?0:shear,phase,reduced ? .46 : t);
   ctx.save();
   ctx.scale(r,r);
-  ctx.globalAlpha*=.78;
+  ctx.globalAlpha*=.58;
   drawMaterialMotion(m,t,reduced);
   ctx.restore();
   if(!reduced){
-    ctx.strokeStyle=m.ink;
+    const recoil=clamp((t-.15)/.85,0,1);
     for(let i=0;i<7;i++){
-      const a=i*2.4+.37*m.tile, d=r*(.17+(i%3)*.10+t*.65);
-      const px=Math.cos(a)*d,py=Math.sin(a)*d*.55;
-      ctx.beginPath();
-      if(['vortex','waterspout','whirlpool','rift'].includes(m.motion)) {
-        ctx.ellipse(0,lift*.5,d,d*.43,t*.5,a+phase*.23,a+phase*.23+.48);
-      } else {
-        const up=(m.motion==='fissure'?4:23)*Math.sin(t*Math.PI);
-        ctx.moveTo(px,py-up);ctx.lineTo(px-Math.cos(a)*4,py-up+2+t*4);
-      }
-      ctx.lineWidth=1.3*(1-t)+.4;ctx.stroke();
+      const a=i*2.4+.37*m.tile,d=r*(.20+recoil*(.46+i%3*.16));
+      const x=Math.round(Math.cos(a)*d/2)*2;
+      const y=Math.round((Math.sin(a)*d*.5-r*.32*Math.sin(recoil*Math.PI))/2)*2;
+      const size=recoil<.6?4:2;
+      ctx.fillStyle=i%3===0?'#fff4d3':m.ink;
+      ctx.fillRect(x,y,size,size);
+      if (accent>.4) ctx.fillRect(x+2,y-2,2,6);
     }
   }
   ctx.restore();
@@ -237,21 +244,51 @@ function drawMagicStamp(element, phase, x, y, diameter, rotation) {
 function queueBattleSpell(origin,point,type,element,mask,echo=false,blastRadius=0) {
   const events=game.siege.spellShows;
   if(events.length>=16) events.shift();
-  events.push({ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time});
+  const event={ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time};
+  events.push(event);
+  return event;
 }
 
 function drawBattleSpell(f,time) {
-  const age=time-f.start;
+  let age=time-f.start;
+  if (f.contributors) {
+    const t=clamp(age/.18,0,1);
+    if (t<1) {
+      ctx.save();ctx.globalCompositeOperation='screen';
+      for(const u of f.contributors) {
+        const x=u.x+(f.ox-u.x)*t, y=u.y+(f.oy-u.y)*t-10*Math.sin(t*Math.PI);
+        ctx.strokeStyle=elements[u.element].light; ctx.lineWidth=2;
+        ctx.beginPath();ctx.moveTo(u.x,u.y);ctx.quadraticCurveTo(x,y-5,x,y);ctx.stroke();
+        materialStamp(spellMaterials[1<<u.element].tile,x,y,16,17,t);
+      }
+      ctx.restore();
+      return;
+    }
+    age-=.18;
+  }
   const style=spellChoreography[f.type];
   const reduced=matchReducedMotion.matches;
   const material=spellMaterials[f.mask] || spellMaterials[1<<f.element];
   const dx=f.x-f.ox,dy=f.y-f.oy;
   const length=Math.hypot(dx,dy)||1;
   const nx=-dy/length,ny=dx/length;
-  const travel=Math.min(1,age/.24);
+  const travel=clamp((age-.045)/.20,0,1);
   ctx.save();
   ctx.globalCompositeOperation='lighter';
   ctx.globalAlpha=(f.echo ? .48 : .88)*(reduced ? .58 : 1);
+  if (!reduced && !f.echo && age<.24 && (f.blastRadius || spells[f.type]?.shape==='area')) {
+    // Corner marks locate the receiving tile. Line and cone spells advance along the lane.
+    const t=clamp(age/.24,0,1);
+    ctx.save();
+    ctx.translate(f.x,f.y);ctx.strokeStyle=material.ink;ctx.lineWidth=2;
+    ctx.globalAlpha=.72*(1-t);
+    const half=(f.blastRadius||style.radius)*(.55+.23*t);
+    for(const side of [-1,1])for(const end of [-1,1]){
+      ctx.beginPath();ctx.moveTo(side*(half-6),end*half*.47);
+      ctx.lineTo(side*half,end*half*.47);ctx.lineTo(side*half,end*(half*.47-5));ctx.stroke();
+    }
+    ctx.restore();
+  }
   if(age<.36 && length>2) {
     const launch=1-Math.min(1,age/.36);
     ctx.strokeStyle=material.ink;
@@ -301,12 +338,12 @@ function drawWeatherFront(field,time) {
     const progress=(age*(field.kind==='fire'?.95:.58)+i*.618)%1;
     const x=LEFT+width*((i*.379+.09)%1),y=24+height*((i*.417+.13)%1);
     switch(field.kind) {
-      case 'fire': materialStamp(12,x+70*(1-progress),y-120*(1-progress),58,84,-.3);break;
-      case 'frost': materialStamp(15,x+55*Math.sin(progress*TAU),24+height*progress,64,74,progress*1.8);break;
-      case 'sand': materialStamp(9,LEFT+width*progress,y,150,70,0,7,progress*8);break;
-      case 'tide': materialStamp(1,x,WALL_TOP-height*Math.min(1,age),172,118,0,9,age*6);break;
-      case 'gale': materialStamp(3,x,WALL_TOP-height*progress,96,120,progress);break;
-      case 'quake': materialStamp(2,x,y,92,90*Math.sin(Math.PI*Math.min(1,age))+8);break;
+      case 'fire': materialStamp(12,x+70*(1-progress),y-120*(1-progress),58,84,-.3,0,0,progress);break;
+      case 'frost': materialStamp(15,x+55*Math.sin(progress*TAU),24+height*progress,64,74,progress*1.8,0,0,progress);break;
+      case 'sand': materialStamp(9,LEFT+width*progress,y,150,70,0,7,progress*8,progress);break;
+      case 'tide': materialStamp(1,x,WALL_TOP-height*Math.min(1,age),172,118,0,9,age*6,progress);break;
+      case 'gale': materialStamp(3,x,WALL_TOP-height*progress,96,120,progress,0,0,progress);break;
+      case 'quake': materialStamp(2,x,y,92,90*Math.sin(Math.PI*Math.min(1,age))+8,0,0,0,Math.min(1,age));break;
     }
   }
   if (!matchReducedMotion.matches) {
