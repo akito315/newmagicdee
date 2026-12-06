@@ -2,7 +2,7 @@
 
 const roster = [
   ['主角', '元素法師', '自行走位的幻影分身，跟隨出牌同步施法。'],
-  ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，以對應元素牌強化。'],
+  ['女主角', '傀儡召喚師', '傀儡跟隨你在牆頂走位，全場攻擊最近敵人，可用對應元素牌強化。'],
   ['宿敵', '陷阱法師', '最多九陣。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。'],
   ['跟班', '魔導器工匠', '建造元素箭塔，魔箭在敵群之間彈跳衰減。'],
 ];
@@ -711,6 +711,7 @@ function reserveCast(cast,type,cards,field) {
 }
 function tickReserve(dt) {
   const s=game.siege;
+  const attackRange = s.role === 1 ? Infinity : 310;
   for(const u of [...s.units]) {
     if(s.role===2) {
       if(nearest(u,game.enemies,u.size)) triggerTrap(u);
@@ -727,13 +728,13 @@ function tickReserve(dt) {
       u.moving=travelled>.02;
       u.stride=((u.stride || 0)+travelled/8)%4;
       if(Math.abs(dx)>1) u.lookRight=dx>0;
-      u.charging=u.next>game.time && u.next-game.time<.20 && !!nearest(u,game.enemies,310);
+      u.charging=u.next>game.time && u.next-game.time<.20 && !!nearest(u,game.enemies,attackRange);
       u.x += dx * step;
       u.y += dy * step;
     }
     if(game.time<u.next) continue;
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
-    const e = focus && focus.hp > 0 && distance(u,focus) <= 310 ? focus : nearest(u,game.enemies,310);
+    const e = focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange);
     if(!e) continue;
     const power=(13+4*s.tier+(u.castPower || 0))*u.boost*game.power*multiplier();
     if(u.castPower) queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
