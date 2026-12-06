@@ -970,7 +970,7 @@ function drawSiege(time) {
     }
     ctx.restore();
   }
-  if(s.placing && s.cursor){
+  if(s.placing && s.cursor && !thumbAim?.cancel){
     let cursor=s.cursor, valid=true;
     if(s.role===3) {
       const edge=towerEdgePoint(cursor.x);
@@ -985,7 +985,20 @@ function drawSiege(time) {
     ctx.strokeStyle=sites.length?'#9df5f7':'#ff7771';ctx.lineWidth=2;
     for(const site of sites.length?sites:[cursor]){
       ctx.beginPath();ctx.arc(site.x,site.y,23,0,TAU);ctx.stroke();
-      if(sites.length) atlasStamp(magicArt,5,site.x,site.y,48,time*.7);
+      if(!sites.length)continue;
+      ctx.save();
+      if(s.role===3){
+        ctx.globalAlpha=.58;
+        drawTurret({...site,element:s.unitsPlaced%4},false,time);
+      }else{
+        const f=mineFlight(site),radius=blastRadius({size:46,blastBonus:0,placed:-Infinity});
+        ctx.strokeStyle='#d6b5ff';ctx.fillStyle='#bc8aff16';ctx.lineWidth=1.6;
+        ctx.beginPath();ctx.arc(site.x,site.y,radius,0,TAU);ctx.fill();ctx.stroke();
+        ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(f.x,f.y-f.lift);
+        ctx.quadraticCurveTo((f.x+site.x)/2,(f.y-f.lift+site.y)/2-2*f.height,site.x,site.y);ctx.stroke();
+        atlasStamp(trapModel,4,site.x,site.y,35);
+      }
+      ctx.restore();
     }
   }
 }
@@ -1021,17 +1034,20 @@ function deployReserve(point) {
   if (s.role===3) unit.commandUntil=game.time+(trained('command-time') ? 3.6 : 3);
   if (s.role === 2) {
     const p = game.player;
-    const angle = Math.atan2(point.y-p.y,point.x-p.x);
     faceDirection(p,point.x-p.x,point.y-p.y);
     p.castAt = p.throwAt = game.time;
     p.throwSide = point.x >= p.x ? 1 : -1;
-    const duration = clamp(.28+distance(p,point)/1250,.28,.76)*(trained('fast-throw') ? .8 : 1);
-    unit.flight = {x:p.x+15*modelScale*Math.cos(angle), y:p.y+12+(7*Math.sin(angle)-12)*modelScale, lift:26*modelScale,
-      release:game.time+.09, duration, height:26+duration*64, spin:p.throwSide};
-    unit.placed = unit.flight.release+duration;
+    unit.flight=mineFlight(point);
+    unit.placed = unit.flight.release+unit.flight.duration;
     unit.blastsUsed = 0;
   }
   s.units.push(unit);
+}
+function mineFlight(point){
+  const p=game.player,angle=Math.atan2(point.y-p.y,point.x-p.x);
+  const duration = clamp(.28+distance(p,point)/1250,.28,.76)*(trained('fast-throw') ? .8 : 1);
+  return {x:p.x+15*modelScale*Math.cos(angle), y:p.y+12+(7*Math.sin(angle)-12)*modelScale, lift:26*modelScale,
+      release:game.time+.09, duration, height:26+duration*64, spin:point.x>=p.x ? 1 : -1};
 }
 function mineCharged(trap){
   return game.time-trap.placed >= (trained('short-fuse') ? 1.25 : 1.5);

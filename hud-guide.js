@@ -69,7 +69,7 @@ function openGuide(button,input) {
 }
 function resetHudGuide() {
   clearTimeout(guideTimer);guideHover=null;guidePress=null;padGuideDirection=0;
-  deployPress=null;closeGuide();
+  closeGuide();
 }
 
 function guideAt(event) {
@@ -88,7 +88,7 @@ document.addEventListener('pointerdown',event=>{
   guidePress={id:event.pointerId,button,x:event.clientX,y:event.clientY,inspecting:false};
   guideTimer=setTimeout(()=>{
     if(!guidePress || mode!=='playing' || orientationBlocked)return;
-    guidePress.inspecting=true;deployPress=null;
+    guidePress.inspecting=true;
     if(assistPointer===guidePress.id)assistPointer=null;
     openGuide(button,'touch');
   },440);
@@ -97,6 +97,10 @@ document.addEventListener('pointermove',event=>{
   if(mode!=='playing' || orientationBlocked)return;
   if(event.pointerType==='touch'){
     if(guidePress?.id!==event.pointerId)return;
+    if(guidePress.inspecting && thumbAim?.placing && thumbAim.id===event.pointerId &&
+        Math.hypot(event.clientX-guidePress.x,event.clientY-guidePress.y)>=5){
+      closeGuide();guidePress=null;return;
+    }
     if(guidePress.inspecting){
       if(!overElement(event,guidePress.button))closeGuide();
       event.stopPropagation();return;
@@ -123,6 +127,7 @@ for(const type of ['pointerup','pointercancel']){
     clearTimeout(guideTimer);
     if(guidePress.inspecting){
       swallowClick=guidePress.button;
+      if(thumbAim?.placing && thumbAim.id===event.pointerId)clearThumbAim();
       event.preventDefault();event.stopImmediatePropagation();closeGuide();
     }
     guidePress=null;

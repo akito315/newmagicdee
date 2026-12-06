@@ -25,6 +25,9 @@ function refreshSkillHud(s, shared) {
   const total = s.cloneReady-s.skillStartedAt;
   const remaining = passive || (charged && charges>0) ? 0 : recharge;
   first.dataset.role = s.role;
+  const ranked=game.time-(s.rankGlowAt ?? -5)<1.5;
+  first.classList.toggle('ranked',ranked);
+  first.querySelector('.rank-flare').textContent=ranked ? 'Lv '+(s.tier+1) : '';
   first.classList.toggle('armed',s.placing);
   first.classList.toggle('passive',passive);
   first.classList.toggle('charged',charged);

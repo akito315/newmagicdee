@@ -919,6 +919,7 @@ function clearThumbAim() {
   if (!thumbAim) return;
   const {id, surface, placing} = thumbAim;
   thumbAim = null;
+  if (placing) byId('aim-wheel').hidden=true;
   if (placing) game.siege.placing = false;
   if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id);
 }
@@ -929,17 +930,14 @@ function moveThumbAim(event) {
   const dx = event.clientX - a.x, dy = event.clientY - a.y;
   const travel = Math.hypot(dx, dy);
   a.maxTravel = Math.max(a.maxTravel, travel);
-  if (a.placing && game.siege.role===2) {
-    a.velocity = travel < 4 ? {x:0,y:0} : {x:dx / Math.max(20,travel), y:dy / Math.max(20,travel)};
-    a.point ??= {...a.origin};
+  if (a.placing) {
+    if(a.maxTravel>=5) updatePlacementWheel(a,event);
     return;
   }
   a.cancel = a.maxTravel >= 5 && travel < 5;
   if (!a.origin || a.maxTravel < 5) return;
   const scale = viewSpan / canvas.getBoundingClientRect().width * 2.5 * relativeAimSensitivity;
   a.point = {x:clamp(a.origin.x + dx * scale, LEFT, RIGHT), y:clamp(a.origin.y + dy * scale, 24, WALL_BOTTOM)};
-  if (a.placing && game.siege.role===3) a.point=towerEdgePoint(a.point.x);
-  if (a.placing) game.siege.cursor = a.point;
 }
 
 function startThumbAim(event, origin, cardId, placing) {
@@ -966,24 +964,40 @@ handElement.addEventListener('pointerdown', event => {
   startThumbAim(event, origin, cardId, false);
 });
 
-let deployPress=null;
+// A fixed thumb position maps to one world point for the entire gesture.
+function openPlacementWheel(event) {
+  const wheel=byId('aim-wheel'), hud=byId('hud').getBoundingClientRect();
+  const radius=clamp(hud.height*.12,34,50);
+  const cx=clamp(event.clientX,hud.left+radius+58,hud.right-radius-9);
+  const cy=clamp(event.clientY,hud.top+radius+9,hud.bottom-radius-9);
+  Object.assign(wheel.style,{left:(cx-hud.left)+'px',top:(cy-hud.top)+'px',width:radius*2+'px',height:radius*2+'px'});
+  wheel.style.setProperty('--dx','0px');wheel.style.setProperty('--dy','0px');
+  wheel.classList.remove('cancel');wheel.hidden=false;
+  return {cx,cy,radius};
+}
+
+function updatePlacementWheel(a,event) {
+  const wheel=byId('aim-wheel'),{cx,cy,radius}=a.wheel;
+  const x=event.clientX-cx,y=event.clientY-cy;
+  a.cancel=overElement(event,wheel.querySelector('span'));
+  wheel.classList.toggle('cancel',a.cancel);
+  const len=Math.max(radius,Math.hypot(x,y));
+  wheel.style.setProperty('--dx',(x*radius/len)+'px');
+  wheel.style.setProperty('--dy',(y*radius/len)+'px');
+  const axis=n=>Math.sign(n)*Math.pow(clamp(Math.abs(n)/(radius*.7071),0,1),1.35);
+  const u=axis(x),v=axis(y),o=a.origin;
+  const targetX=o.x+u*(u<0 ? o.x-LEFT : RIGHT-o.x);
+  a.point=game.siege.role===3 ? towerEdgePoint(targetX) :
+    {x:clamp(targetX,LEFT,RIGHT),y:clamp(o.y+v*(v<0 ? o.y-24 : WALL_BOTTOM-o.y),24,WALL_BOTTOM)};
+  game.siege.cursor=a.point;
+}
 fixedSkillButton.addEventListener('pointerdown', event => {
   if (!canStartThumbAim(event) || game.siege.role<2) return;
-  deployPress={id:event.pointerId,x:event.clientX,y:event.clientY};
-  fixedSkillButton.setPointerCapture(event.pointerId);
-});
-fixedSkillButton.addEventListener('pointermove', event=>{
-  if(deployPress?.id!==event.pointerId || Math.hypot(event.clientX-deployPress.x,event.clientY-deployPress.y)<5) return;
-  const start=deployPress;deployPress=null;
   beginClone();
-  if(game.siege.placing){
-    startThumbAim(event,{...game.siege.cursor},null,true);
-    thumbAim.x=start.x;thumbAim.y=start.y;
-  }
+  if(!game.siege.placing)return;
+  startThumbAim(event,{...game.siege.cursor},null,true);
+  thumbAim.wheel=openPlacementWheel(event);
 });
-for(const type of ['pointerup','pointercancel','lostpointercapture']){
-  fixedSkillButton.addEventListener(type,event=>{if(deployPress?.id===event.pointerId)deployPress=null;});
-}
 // Deployment roles use the aiming drag above. Direct skills commit on their
 // own pointer release, including the second finger while the joystick is held.
 bindActionTap(fixedSkillButton, beginClone, event =>
@@ -1443,6 +1457,7 @@ function collect(drop) {
   while (game.xp >= game.xpNeeded) {
     game.xp -= game.xpNeeded;
     game.level++;
+    game.levelGlowAt=game.time;
     if(game.siege.role===1)puppetLevelUp();
     game.xpNeeded += game.level < 5 ? 24 : 32;
     if (game.handLimit < 13) {
@@ -1455,6 +1470,7 @@ function collect(drop) {
     if (game.level % 6 === 0 && game.level <= 18) {
       const s=game.siege;
       s.tier++;
+      s.rankGlowAt=game.time;
       if (s.role===0) addClones(s.summonFactor);
       if (s.role===1) musterPuppets();
       showNotice(signatureNames[s.role]+' · Lv '+(s.tier+1),2);
@@ -2235,6 +2251,18 @@ function drawMage(player, time) {
   ctx.scale(modelScale,modelScale);
   ctx.translate(0,-12);
   ellipse(0, 12, 17, 6, '#090a13a0');
+  const glowAge=time-(game.levelGlowAt ?? -5);
+  const glow=player===game.player && glowAge>=0 && glowAge<1.1 ? Math.sin(Math.PI*glowAge/1.1) : 0;
+  if(glow){
+    ctx.save();ctx.globalAlpha*=glow;ctx.strokeStyle='#ffe7a2';ctx.lineWidth=2;
+    ctx.beginPath();ctx.ellipse(0,11,18+glowAge*12,5+glowAge*3,0,0,TAU);ctx.stroke();
+    if(!matchReducedMotion.matches)for(let i=0;i<6;i++){
+      const t=(glowAge*.8+i/6)%1,x=Math.sin(i*2.4)*22;
+      ellipse(x,6-56*t,1.2,2.4,'#ffe7ad');
+    }
+    ctx.restore();
+    ctx.shadowColor='#ffdd80';ctx.shadowBlur=4+7*glow;
+  }
   const hurtAge=time-(player.hitAt ?? -5);
   if (hurtAge<.22) ctx.rotate(.1*Math.sin(hurtAge/.22*Math.PI*2)*(1-hurtAge/.22));
   const sway = Math.sin(time * 8) * 1.5;
@@ -2415,7 +2443,7 @@ function render(time) {
 }
 
 function pendingSkillButton() {
-  return !!deployPress || (game.siege.role===0 && game.siege.cloneReady<=game.time && fixedSkillButton.matches(':active')) ||
+  return (game.siege.role===0 && game.siege.cloneReady<=game.time && fixedSkillButton.matches(':active')) ||
     byId('extra-skill').matches(':enabled:active');
 }
 
@@ -2489,12 +2517,6 @@ function frame(now) {
     const focused=focusSetting.checked && assistPointer===null && (selected.size>0 || pointer?.cardId!=null || thumbAim?.cardId!=null ||
       game.siege.placing || padAim || pendingSkillButton());
     stage.classList.toggle('card-focus',focused);
-    if (thumbAim?.placing && game.siege.role===2 && thumbAim.velocity) {
-      const a=thumbAim;
-      a.point.x=clamp(a.point.x+a.velocity.x*560*dt,LEFT,RIGHT);
-      a.point.y=clamp(a.point.y+a.velocity.y*560*dt,24,WALL_BOTTOM);
-      game.siege.cursor=a.point;
-    }
     update(focused ? dt*.5 : dt);
     if (now >= hudRefresh || mode !== 'playing') {
       refreshHud();
