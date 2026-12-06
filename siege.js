@@ -493,7 +493,8 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   const directTool = s.role===3 && !nearest(cast.point,s.units,30);
   if (s.role===0 || s.role===1 || directTool || kind) {
     const event=queueBattleSpell(cast.origin,cast.point,type,cast.element,cast.elementMask);
-    if(s.role===1 || directTool){
+    if(!kind && (s.role===0 || directTool))event.geometry=cast;
+    if(s.role===1){
       const target=nearest(cast.point,game.enemies,40);
       if(target && distance(target,cast.point)<=target.radius+5) event.target=target;
     }
@@ -519,7 +520,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
     const span=Math.min(aim.reach,distance(clone,cast.point));
     const point=target ? {x:target.x,y:target.y} : {x:clone.x+span*Math.cos(aim.angle),y:clone.y+span*Math.sin(aim.angle)};
     faceDirection(clone,point.x-clone.x,point.y-clone.y);
-    queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true);
+    queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true).geometry={...aim,angle:Math.atan2(point.y-clone.y,point.x-clone.x)};
     game.casts.push({...cast,...aim,...rates,origin:{x:clone.x,y:clone.y},point,angle:Math.atan2(point.y-clone.y,point.x-clone.x),
       echo:true,echoPower:clone.power,echoMultiplier:clone.hitMultiplier});
   }
@@ -922,7 +923,15 @@ function drawSiege(time) {
   }
   if (s.role===1) for(const unit of s.units) drawPuppetWire(unit,time);
   for (const unit of s.units) {
-    if (s.role === 3) drawTurret(unit,false,time);
+    if (s.role === 3) {
+      const toss=unit.toss;
+      if(toss && time-unit.placed<.32){
+        const t=clamp((time-unit.placed)/.32,0,1);
+        const x=toss.x+(unit.x-toss.x)*t,y=toss.y+(unit.y-toss.y)*t;
+        ctx.save();ctx.translate(x,y-34*Math.sin(Math.PI*t));ctx.rotate(.35*(1-t));
+        atlasStamp(emplacementModel,2,0,0,45+9*t);ctx.restore();
+      }else drawTurret(unit,false,time);
+    }
     else if (s.role === 1) drawPuppet(unit,time);
     else if (!unit.flight) drawTrap(unit);
   }

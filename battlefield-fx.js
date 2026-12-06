@@ -66,303 +66,178 @@ function materialStamp(tile,x,y,w,h,turn=0,shear=0,phase=0,frame=null) {
   ctx.restore();
 }
 
-// Local coordinates span one impact radius. All trajectories are evaluated in
-// continuous time; particles do not depend on redraw count or gameplay RNG.
-function flameJets(t,ink){
-  for(let i=0;i<8;i++){
-    const u=(t*1.7+i*.387)%1;
-    const base=Math.sin(i*2.4)*.36;
-    const x=base+Math.sin(u*5+i)*.17;
-    const y=-u*(.62+.26*Math.sin(i));
-    const half=.085*Math.sin(Math.PI*u);
-    const heat=ctx.createLinearGradient(0,.12,0,y-.01);
-    heat.addColorStop(0,'#ff9c3d08');heat.addColorStop(.5,ink+'88');heat.addColorStop(1,'#ffe2a20c');
-    ctx.fillStyle=heat;
-    ctx.beginPath();ctx.moveTo(base-half,.12);
-    ctx.quadraticCurveTo(x-half*1.8,y*.44,x,y);
-    ctx.quadraticCurveTo(x+half,y*.54,base+half,.09);ctx.fill();
-  }
-}
-
-function liquidCrests(t,ink,muddy){
-  for(let i=0;i<4;i++){
-    const u=(t+i*.22)%1,x=(u-.5)*1.6,y=.17-i*.08;
-    ctx.strokeStyle=i%2 ? ink : muddy ? '#cca47c' : '#e7ffff';
-    ctx.lineWidth=.045*(1-u)+.008;ctx.beginPath();
-    ctx.moveTo(x-.55,y+.08);ctx.bezierCurveTo(x-.21,y+.09,x-.12,y-.52*(1-u),x+.07,y-.33*(1-u));
-    ctx.quadraticCurveTo(x+.21,y-.20,x+.02,y-.16);ctx.stroke();
-  }
-}
-
-function flyingFragments(t,ink,ice){
-  for(let i=0;i<11;i++){
-    const u=clamp((t-i%3*.045)*1.25,0,1),a=i*2.399;
-    const speed=.26+.50*((i*7)%11)/11;
-    const x=Math.cos(a)*speed*u,y=Math.sin(a)*speed*.38*u-(.45+speed)*4*u*(1-u);
-    const length=(ice?.16:.095)*(1-.6*u), turn=a+u*(i%2?4:-3);
-    const dx=Math.cos(turn)*length,dy=Math.sin(turn)*length;
-    ctx.beginPath();ctx.moveTo(x+dx,y+dy);ctx.lineTo(x-dy*.44,y+dx*.44);
-    ctx.lineTo(x-dx,y-dy);ctx.lineTo(x+dy*.27,y-dx*.27);ctx.closePath();
-    ctx.fillStyle=i%3 ? ink : ice ? '#effcff' : '#b38f6d';ctx.fill();
-  }
-}
-
-function vortexBands(t,ink,funnel){
-  for(let i=0;i<3;i++){
-    ctx.strokeStyle=i===1 ? '#e6fbff' : ink;ctx.lineWidth=i===1?.012:.027;
-    ctx.beginPath();
-    for(let j=0;j<=20;j++){
-      const u=j/20,a=u*Math.PI*1.7+t*8+i*2.09;
-      const r=funnel ? .14+u*.48 : (.12+u*.62)*(.65+t*.35);
-      const x=r*Math.cos(a),y=r*.38*Math.sin(a)-(funnel ? u*.60 : .05);
-      if(j) ctx.lineTo(x,y);else ctx.moveTo(x,y);
-    }
-    ctx.stroke();
-  }
-}
-
-function groundFractures(t,ink){
-  ctx.strokeStyle=ink;
-  for(let i=0;i<6;i++){
-    const a=i*2.4;ctx.lineWidth=.028*(1-t)+.006;ctx.beginPath();ctx.moveTo(0,0);
-    for(let j=1;j<=5;j++){
-      const r=Math.min(j/5,t*2.5)*.85;
-      const turn=a+.17*Math.sin(j*4+i);ctx.lineTo(Math.cos(turn)*r,Math.sin(turn)*r*.48);
-      if(t*2.5<j/5)break;
-    }
-    ctx.stroke();
-  }
-}
-
-function branchingArc(t,ink){
-  ctx.strokeStyle=ink;ctx.lineWidth=.024;ctx.beginPath();
-  let x=0,y=-.88;ctx.moveTo(x,y);
-  for(let i=1;i<=8;i++){
-    x=Math.sin(i*12+t*28)*.105; y=-.88+i*.11;ctx.lineTo(x,y);
-    if(i%3===0){ctx.lineTo(x+.19*Math.sin(i),y-.09);ctx.lineTo(x+.32*Math.sin(i),y+.04);ctx.moveTo(x,y);}
-  }
-  ctx.stroke();
-}
-
-function billowingCloud(t,ink){
-  for(let i=0;i<6;i++){
-    const u=(t*.96+i*.167)%1, x=Math.sin(i*2.4+u*2)*(.12+.42*u);
-    const y=.13-.63*u,r=.04+.19*u;
-    ctx.strokeStyle=ink;ctx.lineWidth=.019*(1-u)+.004;
-    ctx.beginPath();ctx.arc(x,y,r,i+t,i+t+Math.PI*1.24);ctx.stroke();
-  }
-}
-
-function drawMaterialMotion(m,t,reduced){
-  if(reduced) return;
-  switch(m.motion){
-    case 'plume': flameJets(t,m.ink);break;
-    case 'wave': liquidCrests(t,m.ink,m.tile===7);if(m.tile===7)flyingFragments(t,m.ink,false);break;
-    case 'spires': groundFractures(t,m.ink);flyingFragments(t,m.ink,false);break;
-    case 'vortex': vortexBands(t,m.ink,m.tile===6);if(m.tile===6)flameJets(t,'#ff883c');break;
-    case 'cloud': billowingCloud(t,m.ink);break;
-    case 'fissure': groundFractures(t,m.ink);flameJets(t*.49,'#e46a36');break;
-    case 'waterspout': vortexBands(t,m.ink,true);branchingArc(t,'#badbff');break;
-    case 'gust': flyingFragments(t,m.ink,false);vortexBands(t,m.ink,false);break;
-    case 'eruption': billowingCloud(t,'#f3b48b');flyingFragments(t,m.ink,false);break;
-    case 'burst': flyingFragments(t,m.ink,true);billowingCloud(t,'#aad7ed');break;
-    case 'meteor': groundFractures(t,'#ffc47b');flyingFragments(t,'#ff9764',false);break;
-    case 'whirlpool': vortexBands(t,m.ink,false);liquidCrests(t,'#bdebe4',false);break;
-    case 'rift': vortexBands(t,'#c59bff',false);flyingFragments(t,'#f2d397',true);branchingArc(t,'#dda3ff');break;
-  }
-}
-
-function materialImpact(m,x,y,r,t,reduced) {
-  const k=1-Math.pow(1-t,3), life=Math.min(1,t*18,(1-t)*6);
-  const size=r*(.55+1.18*k), phase=reduced ? 0 : t*7;
-  ctx.save();
-  ctx.globalCompositeOperation='source-over';
-  ctx.globalAlpha*=life;
-  ctx.translate(x,y);
-  let w=size,h=size, lift=0,turn=0,shear=0;
-  switch(m.motion){
-    case 'plume': case 'cloud': case 'eruption':
-      h*=.65+.65*k;lift=-h*(.20+.14*t);shear=size*.07;
-      if(m.motion==='cloud') {w*=1+.4*t; lift-=r*.2*t;}
-      if(m.motion==='eruption') materialStamp(5,0,r*.12,w,.32*h);
-      break;
-    case 'wave': case 'gust':
-      w*=1+.36*k;h*=1-.3*t;shear=r*.20;lift=-.19*h;
-      break;
-    case 'spires': case 'burst':
-      h*=.35+.85*Math.min(1,t*5);lift=-.24*h;break;
-    case 'fissure':
-      w*=1.15;h*=.60;turn=-.12;break;
-    case 'vortex': case 'waterspout':
-      h*=1.22;w*=.82;lift=-h*.26;shear=r*.15;
-      if(m.motion==='waterspout') materialStamp(13,0,0,size,.36*size,0,r*.04,phase);
-      break;
-    case 'whirlpool': case 'rift':
-      turn=(m.motion==='rift'?-1:1)*phase*.24;h*=.82;break;
-    case 'meteor':
-      lift=-r*.85*Math.pow(1-Math.min(1,t*4),2);break;
-  }
-  // A short contact pose separates the incoming stroke from the recoil.
-  const accent=reduced ? 0 : Math.max(0,1-Math.abs(t-.19)/.09);
-  materialStamp(m.tile,0,lift,w*(1+.12*accent),h*(1-.08*accent),turn,reduced?0:shear,phase,reduced ? .46 : t);
-  ctx.save();
-  ctx.scale(r,r);
-  ctx.globalAlpha*=.58;
-  drawMaterialMotion(m,t,reduced);
-  ctx.restore();
-  if(!reduced){
-    const recoil=clamp((t-.15)/.85,0,1);
-    for(let i=0;i<7;i++){
-      const a=i*2.4+.37*m.tile,d=r*(.20+recoil*(.46+i%3*.16));
-      const x=Math.round(Math.cos(a)*d/2)*2;
-      const y=Math.round((Math.sin(a)*d*.5-r*.32*Math.sin(recoil*Math.PI))/2)*2;
-      const size=recoil<.6?4:2;
-      ctx.fillStyle=i%3===0?'#fff4d3':m.ink;
-      ctx.fillRect(x,y,size,size);
-      if (accent>.4) ctx.fillRect(x+2,y-2,2,6);
-    }
-  }
-  ctx.restore();
-}
-
-const spellChoreography = {
-  single:   {rays:1, spread:0,  radius:36, petals:5},
-  pair:     {rays:2, spread:28, radius:58, petals:2},
-  triple:   {rays:3, spread:54, radius:72, petals:3},
-  straight: {rays:1, spread:0,  radius:66, petals:5},
-  flush:    {rays:5, spread:42, radius:84, petals:5},
-  house:    {rays:3, spread:44, radius:90, petals:2},
-  four:     {rays:4, spread:62, radius:98, petals:4},
-  royal:    {rays:5, spread:76, radius:112,petals:8},
-};
-
 function drawMagicStamp(element, phase, x, y, diameter, rotation) {
   atlasStamp(burstAtlas,element*4+phase,x,y,diameter,rotation);
 }
 
-const strikeAtlas = new Image();
-strikeAtlas.src = 'assets/element-strikes.webp';
-// Flight frames accelerate; the impact's silhouette holds before the residue fades.
-const impactTimes = [0, .045, .115, .225, .365, .51];
-const flightTimes = [.235, .27, .22, .24];
-const elementArcs = [6, 18, 27, 13];
-
-function strikeFrame(material, frame, x, y, size, angle, baseline=false) {
-  const sheet=material.tile<4 ? strikeAtlas : materialFrames;
-  if (!sheet.naturalWidth) {
-    materialStamp(material.tile,x,y-(baseline ? size*.36 : 0),size*.74,size*(baseline?.75:.40),angle);
-    return;
-  }
-  const cell = sheet.naturalWidth / 10;
-  ctx.save();
-  ctx.translate(x,y);
-  ctx.rotate(angle);
-  ctx.drawImage(sheet, cell*frame,cell*material.tile,cell,cell,
-    -size/2,-size*(baseline ? 147/160 : .5),size,size);
-  ctx.restore();
+// Each brush is drawn in local material space; t runs from contact to dissipation.
+function spellCurve(x,y,cx,cy,ex,ey,color,width){
+  ctx.beginPath();ctx.moveTo(x,y);ctx.quadraticCurveTo(cx,cy,ex,ey);
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
 }
-
-function spellAfterglow(element, x, y, radius, age) {
-  const glow = ['255,135,53','98,193,255','234,176,91','118,246,184'][element];
-  ctx.save();
-  ctx.translate(x,y);
-  ctx.scale(1,.36);
-  const r = radius*(.56+.58*age);
-  const g = ctx.createRadialGradient(0,0,0,0,0,r);
-  g.addColorStop(0,'rgba('+glow+','+(.35*(1-age))+')');
-  g.addColorStop(.4,'rgba('+glow+','+(.15*(1-age))+')');
-  g.addColorStop(1,'rgba('+glow+',0)');
-  ctx.fillStyle=g;ctx.fillRect(-r,-r,2*r,2*r);
-  ctx.restore();
+function spellBlade(x,y,dx,dy,bend,width,ink){
+  const len=Math.hypot(dx,dy)||1,nx=-dy/len,ny=dx/len;
+  const mx=x+dx*.52+nx*bend,my=y+dy*.52+ny*bend;
+  ctx.beginPath();ctx.moveTo(x,y);
+  ctx.quadraticCurveTo(mx+nx*width,my+ny*width,x+dx,y+dy);
+  ctx.quadraticCurveTo(mx-nx*width,my-ny*width,x,y);
+  ctx.fillStyle=ink;ctx.fill();
+  spellCurve(x,y,mx,my,x+dx,y+dy,'#fff3d6',.024);
 }
-
-function spellFragments(element, x, y, diameter, time, color) {
-  ctx.save();
-  const count=[6,7,5,6][element], drift=[.42,.46,.33,.56][element];
-  ctx.fillStyle=color;
-  for (let i=0;i<count;i++) {
-    const side=(i%2 ? 1 : -1), seed=(i*.618+.19)%1;
-    const t=clamp((time-seed*.08)/(.43+seed*.17),0,1);
-    if (!t || t===1) continue;
-    const dx=side*diameter*(.12+seed*drift)*t;
-    const dy=element===3 ? -diameter*(t*.55+Math.sin(t*Math.PI)*.07)
-      : diameter*(-(.55+seed*.75)*t+(.45+seed*.58)*t*t);
-    ctx.save();
-    ctx.translate(x+dx+(element===3 ? Math.sin(t*5+i)*diameter*.07 : 0),y+dy);
-    ctx.rotate(side*(t*4+seed));
-    ctx.globalAlpha*=(1-t)*.86;
-    ctx.beginPath();
-    if(element===2){
-      const r=(1.4+2.4*seed)*(1-t*.5);
-      ctx.moveTo(0,-r*1.7);ctx.lineTo(r,0);ctx.lineTo(-r*.35,r);ctx.lineTo(-r,0);
-      ctx.closePath();
-    }else{
-      ctx.ellipse(0,0,.65+seed,1.2+seed*(element===3?3.5:1.8),0,0,TAU);
-    }
-    ctx.fill();ctx.restore();
-  }
-  ctx.restore();
+function basalt(x,y,w,h,lean,ink){
+  polygon([[x-w,y],[x-w*.48+lean,y-h*.85],[x+lean,y-h],[x+w*.66+lean,y-h*.76],[x+w,y]],ink);
+  polygon([[x-w,y],[x+lean,y-h],[x+w*.14,y]],'#443545');
+  spellCurve(x+w*.14,y,x+lean,y-h*.7,x+lean,y-h,'#ffe5a4',.032);
 }
-
-function drawElementStrike(f, style, age, reduced) {
-  const element = f.element, local = Math.hypot(f.x-f.ox,f.y-f.oy)<3;
-  const duration = local ? 0 : flightTimes[element];
-  const originY=f.oy-18;
-  const dx=f.x-f.ox,dy=f.y-originY,len=Math.hypot(dx,dy)||1;
-  const radius=f.blastRadius || style.radius;
-  const size=clamp(radius*1.85,58,168)*(f.echo ? .76 : 1);
-  const material=spellMaterials[f.mask] || spellMaterials[1<<element];
-  const ink=material.ink;
-  ctx.save();
-  ctx.imageSmoothingEnabled=true;
-  ctx.globalAlpha*=f.echo ? .60 : 1;
-  if(age<duration){
-    const u=clamp(age/duration,0,1);
-    const t=clamp((u-.11)/.89,0,1)**(element===2 ? 1.42 : 1.17);
-    const frame=Math.min(3,Math.floor(u*4));
-    const count=f.echo || reduced ? 1 : style.rays;
-    for(let ray=0;ray<count;ray++){
-      const lane=count>1 ? (ray/(count-1)-.5)*style.spread : 0;
-      const arc=elementArcs[element]*Math.min(1,len/160);
-      const lift=Math.sin(Math.PI*t);
-      const x=f.ox+dx*t-dy/len*lane*lift;
-      const y=originY+dy*t+(dx/len*lane-arc)*lift;
-      const angle=Math.atan2(dy+(dx/len*lane-arc)*Math.PI*Math.cos(Math.PI*t),
-                            dx-dy/len*lane*Math.PI*Math.cos(Math.PI*t));
-      ctx.save();
-      ctx.translate(x,y);ctx.rotate(angle);
-      if(!reduced && t>0){
-        const tail=Math.min(len*t,(30+44*t)*(f.echo?.65:1)),w=2.6+Math.sin(Math.PI*t)*2;
-        const ribbon=ctx.createLinearGradient(-tail,0,0,0);
-        ribbon.addColorStop(0,'transparent');ribbon.addColorStop(.7,ink);ribbon.addColorStop(1,'#fff6df');
-        ctx.save();ctx.globalAlpha*=.65;ctx.fillStyle=ribbon;
-        ctx.beginPath();ctx.moveTo(-tail,0);ctx.quadraticCurveTo(-tail*.28,-w,0,-w*.43);
-        ctx.lineTo(0,w*.43);ctx.quadraticCurveTo(-tail*.42,w*.5,-tail,0);ctx.fill();ctx.restore();
+function spellBrush(mask,t){
+  const ink=spellMaterials[mask].ink, swell=Math.sin(Math.PI*t), lift=.22+.78*swell;
+  const spin=t*TAU;
+  switch(mask){
+    case 1: // Forked flame, with an incandescent foot and a curling tip.
+      for(let i=-1;i<=1;i++)spellBlade(i*.21,.12,i*.31+.18*Math.sin(spin+i),-(1.12-Math.abs(i)*.39)*lift,.18*Math.sin(spin+i),.27,ink);
+      break;
+    case 2: // Two membranes implode, then shed a crown of droplets.
+      for(let i=0;i<2;i++){
+        const r=(.65-i*.17)*(1-.72*t);
+        ctx.beginPath();ctx.ellipse(0,-.26,r,r*(.73+.23*swell),0,0,TAU);
+        ctx.fillStyle='#71c9f62a';ctx.fill();ctx.strokeStyle=i?'#e5ffff':ink;ctx.lineWidth=.045;ctx.stroke();
       }
-      strikeFrame(material,frame,0,0,(f.echo?44:63)*(count>2?.82:1),0);
-      ctx.restore();
-    }
-  } else {
-    const elapsed=age-duration, life=.65;
-    if(elapsed<life){
-      let frame=4;
-      while(frame<9 && elapsed>=impactTimes[frame-3]) frame++;
-      const t=elapsed/life;
-      const x=f.x,y=f.y+4;
-      if(!reduced) spellAfterglow(element,x,y,size*.72,t);
-      ctx.globalAlpha*=clamp((life-elapsed)/.16,0,1)*(reduced?.76:1);
-      // Interpolate the footprint within each exposure, retaining the painted silhouette.
-      const stretch=1+.055*Math.sin(Math.PI*t);
-      strikeFrame(material,frame,x,y,size*stretch,0,true);
-      if(!reduced && !f.echo) {
-        spellFragments(element,x,y-3,size,elapsed,ink);
-        if(material.tile>=4){
-          ctx.save();ctx.translate(x,y-3);ctx.scale(size*.46,size*.46);
-          ctx.globalAlpha*=.42*Math.sin(Math.PI*t);
-          drawMaterialMotion(material,t,false);ctx.restore();
-        }
+      for(let i=0;i<5;i++){const a=i*Math.PI/4;ellipse(Math.cos(a)*t,-Math.sin(a)*swell*.83,.045,.08,ink);}
+      break;
+    case 4:
+      for(let i=-1;i<=1;i++)basalt(i*.36,.12+Math.abs(i)*.08,.25,(.48+.54*(1-Math.abs(i)))*lift,i*.16,ink);
+      break;
+    case 8:
+      for(let i=0;i<3;i++)spellBlade(-.85+t*.48,-.32+i*.24,1.37,-.45+.22*t,.41-i*.11,.12-i*.019,ink);
+      break;
+    case 3: // Steam valve opens in alternating jets.
+      for(let i=0;i<6;i++){
+        const k=(t+i*.16)%1,s=i%2?1:-1;
+        ctx.beginPath();ctx.arc(s*k*.43,-k*.98,.08+k*.29,-2.9,1.6);
+        ctx.strokeStyle=i%2?ink:'#f6f1e5';ctx.lineWidth=.065*(1-k)+.02;ctx.stroke();
+      }break;
+    case 5:
+      for(let i=-1;i<2;i++){
+        const x=i*.33;basalt(x,.05,.23,.28+lift*.28,i*.12,'#644553');
+        spellBlade(x-.08,0,.18,-.42*lift,i*.11,.07,'#ff9c38');
+      }break;
+    case 9:
+      for(let i=0;i<4;i++){
+        const a=spin+i*1.57;
+        spellBlade(.52*Math.cos(a),.18*Math.sin(a),-.78*Math.cos(a+.7),-.8*lift,.4*Math.sin(a),.19,ink);
+      }break;
+    case 6:
+      for(let i=0;i<4;i++){const k=(t+i*.21)%1;
+        spellBlade(-.9+1.4*k,.1+i*.07,.67,-.18,-.35*swell,.21,'#94704f');
+        ellipse(-.55+1.4*k,-.25*swell,.11,.075,ink);
+      }break;
+    case 10:
+      for(let i=0;i<6;i++){
+        const y=i*.15,r=.16+i*.072;
+        ctx.beginPath();ctx.ellipse(.14*Math.sin(spin-y),-y,r,.12,0,spin+y,spin+y+4.9);
+        ctx.strokeStyle=i%2?ink:'#e0ffff';ctx.lineWidth=.068;ctx.stroke();
+      }break;
+    case 12:
+      for(let i=0;i<7;i++){
+        const k=(t+i*.37)%1;spellCurve(-1+k,-.1*i,.16,-.4-i*.06,.7+k*.3,-.13*i,ink,.028+.03*(i%2));
+        ctx.fillStyle='#ffda95';ctx.fillRect(k*1.8-.9,-i*.11,.07,.045);
+      }break;
+    case 7:
+      basalt(0,.1,.59,.59,0,'#786051');
+      for(let i=-2;i<=2;i++){const k=(t+Math.abs(i)*.09)%1;
+        spellBlade(i*.04,-.39,i*.34*k,-1.45*Math.sin(k*Math.PI)+.22*k,i*.05,.10,ink);}
+      break;
+    case 11:
+      for(let i=-1;i<2;i++){
+        const x=i*.42;ellipse(x,-.74,.33,.17,'#8491aa');
+        const j=.15*Math.sin(Math.floor(t*12)+i);
+        ctx.beginPath();ctx.moveTo(x,-.65);ctx.lineTo(x-.14+j,-.34);ctx.lineTo(x+.09,-.38);ctx.lineTo(x-.11-j,.06);
+        ctx.strokeStyle=ink;ctx.lineWidth=.048;ctx.stroke();
+      }break;
+    case 13:
+      for(let i=0;i<3;i++){const k=(t+i*.29)%1,x=i*.34-.5+.33*k,y=-1.12+1.12*k*k;
+        spellBlade(x-.34,y-.72,.34,.72,.07,.12,ink);basalt(x,y,.13,.17,.05,'#883f32');}
+      break;
+    case 14:
+      for(let i=0;i<3;i++){const k=(t+i*.30)%1;
+        spellBlade(-.9+k,.15,.94,-.25,-.55,.28,ink);
+        basalt(-.62+1.25*k,-.24*swell,.10,.18,-.08,'#957353');}
+      break;
+    case 15:
+      ctx.rotate(.25*Math.sin(spin));
+      for(let i=0;i<4;i++){ctx.rotate(Math.PI/2);spellBlade(.12,0,.57*lift,-.4,.22,.17,['#ffc18a','#a8e8ff','#dfbd83','#a8f8d4'][i]);}
+      basalt(0,.22,.16,.70,0,'#eabaff');break;
+  }
+}
+function paintHandSpell(f,age,reduced){
+  const elapsed=clamp(age/.90,0,1);
+  const t=reduced ? .42 : elapsed;
+  if(age<0 || elapsed>=1)return;
+  const mask=f.mask || 1<<f.element, ink=spellMaterials[mask].ink;
+  const g=f.geometry, angle=g?.angle ?? Math.atan2(f.y-f.oy,f.x-f.ox);
+  const linear=g && spells[f.type].shape!=='area';
+  const r=g && !linear ? g.size : f.blastRadius || (f.echo ? 26 : 50);
+  const beat=Math.max(0,1-(age%.14)/.14)*(age<.14*spells[f.type].pulses ? 1 : 0);
+  ctx.save();ctx.globalAlpha*=Math.min(1,(1-elapsed)*4)*(f.echo?.65:1);
+  ctx.translate(linear?f.ox:f.x,linear?f.oy:f.y);
+  ctx.rotate(linear?angle:0);
+  const unit=(x,y,size,phase,rotation=0)=>{
+    ctx.save();ctx.translate(x,y);ctx.rotate(rotation-(linear?angle:0));
+    ctx.scale(size,size);spellBrush(mask,clamp(phase,.01,.99));ctx.restore();
+  };
+  const reach=linear?g.reach:r*1.65;
+  const start=linear?0:-reach*.5;
+  const width=linear?(spells[f.type].shape==='cone'?Math.sin(g.size)*reach:g.size):r*.55;
+  const extent=(f.type==='triple'||f.type==='house') && linear?Math.cos(g.size)*reach:reach;
+  ctx.lineCap='round';ctx.lineJoin='round';
+  switch(f.type){
+    case 'single':
+      spellBlade(start,0,reach,0,-width*.18,width*(.55+.4*beat),ink);
+      unit(start+reach*(.12+.88*Math.min(1,t*3)),0,Math.min(37,width*1.35),t);break;
+    case 'pair':
+      for(const sign of [-1,1]){
+        const x=sign*r*(.8-.72*Math.sin(Math.PI*Math.min(1,t*1.8)/2));
+        spellCurve(sign*r,0,sign*r*.62,-sign*r*.55,x,0,ink,2+2*beat);
+        unit(x,sign*r*.12*Math.sin(t*TAU),r*.55,t,sign*(.32-t*.46));
+      }break;
+    case 'triple':
+      for(let i=-1;i<=1;i++){
+        const k=clamp((age-(i+1)*.085)/.36,0,1),x=start+extent*(.4+.6*k),y=i*width*k;
+        spellBlade(start,0,extent,y,-i*width*.15,4+4*beat,ink);
+        unit(x,y,Math.max(18,width*.34),k*.96,i*.27);
+      }break;
+    case 'straight':
+      for(let i=0;i<5;i++){
+        const k=clamp((age-i*.055)/.42,0,1),x=start+reach*(i+.5)/5;
+        const y=Math.sin(i*1.5+t*6)*width*.34;
+        spellCurve(x-reach*.1,0,x,y*2,x+reach*.1,0,ink,2+beat*3);
+        if(k>0)unit(x,y,Math.min(42,width*.85),k*.96);
+      }break;
+    case 'flush':
+      for(let i=0;i<5;i++){
+        const a=i*TAU/5+t*.42,k=r*(.18+.66*Math.min(1,t*2.5));
+        ctx.save();ctx.rotate(a);spellBlade(0,0,k,0,-k*.42,k*.22,ink);ctx.restore();
+        unit(k*Math.cos(a),k*Math.sin(a),r*.28,t,a);
+      }break;
+    case 'house':
+      for(const sign of [-1,1])spellBlade(start,0,extent,sign*width,-sign*width*.29,5+beat*5,ink);
+      for(let i=0;i<3;i++){const k=clamp((age-i*.12)/.32,0,1);
+        unit(start+extent*(i+1)/3,-(1-k)*width*.27,Math.max(20,width*(.24+i*.085)),k*.98);}
+      break;
+    case 'four':
+      for(let i=0;i<4;i++){
+        const a=i*Math.PI/2+.32,d=r*(.82-.66*Math.sin(Math.min(1,t*2.6)*Math.PI/2)+.37*t*t);
+        ctx.save();ctx.rotate(a);spellBlade(d,0,r-d,0,-r*.06,r*.09,ink);ctx.restore();
+        unit(Math.cos(a)*d,Math.sin(a)*d,r*.43,t,a);
+      }break;
+    case 'royal':
+      for(let i=0;i<8;i++){
+        const a=i*TAU/8-.5*Math.PI,k=clamp(age*4-i*.14,0,1);
+        ctx.beginPath();ctx.arc(0,0,r*.91,a,a+k*TAU/8);
+        ctx.strokeStyle=ink;ctx.lineWidth=2+3*beat;ctx.stroke();
+        if(k>0)unit(r*.80*Math.cos(a),r*.80*Math.sin(a),r*.21,k*.78,a);
       }
-    }
+      if(age>.32)unit(0,0,r*(.30+.61*Math.sin(Math.PI*(age-.32)/.58)),t);break;
   }
   ctx.restore();
 }
@@ -397,61 +272,54 @@ function drawBattleSpell(f,time) {
     }
     age-=.18;
   }
-  drawElementStrike(f,spellChoreography[f.type],age,matchReducedMotion.matches);
+  paintHandSpell(f,age,matchReducedMotion.matches);
 }
 
-function drawWeatherFront(field,time) {
-  const age=time-field.start;
-  const width=RIGHT-LEFT,height=WALL_TOP-24;
-  const fade=Math.min(1,age*5,(field.end-time)*4);
-  const count=matchReducedMotion.matches ? 3 : 8;
-  ctx.save();
-  ctx.beginPath();ctx.rect(LEFT,24,width,height);ctx.clip();
-  ctx.globalCompositeOperation='screen';ctx.globalAlpha=.65*fade;
-  for(let i=0;i<count;i++) {
-    const progress=(age*(field.kind==='fire'?.95:.58)+i*.618)%1;
-    const x=LEFT+width*((i*.379+.09)%1),y=24+height*((i*.417+.13)%1);
-    switch(field.kind) {
-      case 'fire': materialStamp(12,x+70*(1-progress),y-120*(1-progress),58,84,-.3,0,0,progress);break;
-      case 'frost': materialStamp(15,x+55*Math.sin(progress*TAU),24+height*progress,64,74,progress*1.8,0,0,progress);break;
-      case 'sand': materialStamp(9,LEFT+width*progress,y,150,70,0,7,progress*8,progress);break;
-      case 'tide': materialStamp(1,x,WALL_TOP-height*Math.min(1,age),172,118,0,9,age*6,progress);break;
-      case 'gale': materialStamp(3,x,WALL_TOP-height*progress,96,120,progress,0,0,progress);break;
-      case 'quake': materialStamp(2,x,y,92,90*Math.sin(Math.PI*Math.min(1,age))+8,0,0,0,Math.min(1,age));break;
-    }
-  }
-  if (!matchReducedMotion.matches) {
-    for (let i=0;i<12;i++) {
-      const t=(age*.85+i*.618)%1, lane=(i*.38197)%1;
-      let x=LEFT+width*lane, y=24+height*((i*.721)%1);
-      ctx.save();
-      switch (field.kind) {
-        case 'frost': case 'sand': {
-          const snow=field.kind==='frost';
-          x=LEFT+width*((lane+t*(snow?.25:1))%1);
-          y=snow ? 24+height*t : y+9*Math.sin(6*t+i);
-          ctx.translate(x,y);ctx.rotate(snow?t*2:-.18);ctx.strokeStyle=snow?'#d1efff':'#e2c18f';
-          ctx.beginPath();
-          if(snow) for(let j=0;j<3;j++){
-            const a=j*Math.PI/3;ctx.moveTo(-4*Math.cos(a),-4*Math.sin(a));ctx.lineTo(4*Math.cos(a),4*Math.sin(a));
-          } else {ctx.moveTo(-25,3);ctx.quadraticCurveTo(-5,-2,10,0);}
-          ctx.stroke();break;
-        }
-        case 'fire':
-          if(t>.68)materialImpact(spellMaterials[1],x,y,44,(t-.68)/.32,false);
-          break;
-        case 'tide':
-          ctx.translate(x,WALL_TOP-height*Math.min(1,age));ctx.scale(62,39);
-          liquidCrests((t+i*.1)%1,'#a7e2ff',false);break;
-        case 'quake':
-          ctx.translate(x,y);ctx.scale(63,63);groundFractures(Math.min(1,age*1.6),'#dda674');
-          flyingFragments(t,'#c6a57e',false);break;
-        case 'gale':
-          ctx.translate(x,WALL_TOP-height*t);ctx.scale(39,33);
-          vortexBands(t,'#c4eedb',false);break;
+function drawWeatherFront(field,time){
+  const age=time-field.start,w=RIGHT-LEFT,h=WALL_TOP-24;
+  ctx.save();ctx.beginPath();ctx.rect(LEFT,24,w,h);ctx.clip();
+  ctx.translate(LEFT,24);
+  ctx.globalAlpha*=Math.max(0,Math.min(.73,(field.end-time)*2));
+  const calm=matchReducedMotion.matches;
+  const flow=calm ? .43 : age;
+  const n=calm ? 4 : 12;
+  for(let i=0;i<n;i++){
+    const seed=(i*.618+.12)%1,x=w*((i*.377+.11)%1),y=h*((i*.713+.13)%1);
+    const k=(flow*.82+seed)%1;
+    ctx.save();
+    switch(field.kind){
+      case 'frost': {
+        const sx=(x+w*k*.25)%w,sy=h*k;
+        spellCurve(sx-17,sy-23,sx-5,sy-7,sx,sy,'#acdff1',1.8);
+        ctx.translate(sx,sy);ctx.rotate(seed+k);
+        for(let j=0;j<3;j++){ctx.rotate(Math.PI/3);spellCurve(-5,0,0,0,5,0,'#e1faff',1.3);}
+        break;
       }
-      ctx.restore();
+      case 'sand': {
+        const sx=w*((flow*.23+seed)%1);
+        spellBlade(sx-95,y,147,-12,22*Math.sin(k*TAU),12,'#c18a5188');
+        for(let j=0;j<5;j++){ctx.fillStyle='#e6c394';ctx.fillRect(sx-48+j*19,y+8*Math.sin(j+k*8),3,2);}
+        break;
+      }
+      case 'fire':
+        if(k<.72){const fall=k/.72;
+          spellBlade(x+55*(1-fall),y-114*(1-fall),-18,36,-2,5,'#ff9b53');
+        }else{ctx.translate(x,y);ctx.scale(32,39);spellBrush(1,(k-.72)/.28);}break;
+      case 'tide': {
+        const crest=h*(1-clamp(age,0,1))+9*Math.sin(i*.7+age*8);
+        spellBlade(w*i/n,crest,w/n*1.2,-5,-25,16,'#54bbdfa0');
+        break;
+      }
+      case 'gale': {
+        const sy=h*(1-k);
+        spellBlade(x-25,sy+30,48,-80,40*Math.sin(seed*7),5,'#a5ebd5');break;
+      }
+      case 'quake':
+        ctx.translate(x,y);ctx.rotate(seed*TAU);
+        for(let j=0;j<4;j++)spellBlade(j*15,j%2*9,18,(j%2?-9:9),0,3+3*Math.sin(age*3),'#ceb483');
+        basalt(5,0,8,19*Math.sin(Math.min(1,age)*Math.PI),3,'#c4a183');break;
     }
+    ctx.restore();
   }
   ctx.restore();
 }

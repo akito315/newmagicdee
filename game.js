@@ -931,7 +931,7 @@ function moveThumbAim(event) {
   const travel = Math.hypot(dx, dy);
   a.maxTravel = Math.max(a.maxTravel, travel);
   if (a.placing) {
-    if(a.maxTravel>=5) updatePlacementWheel(a,event);
+    if(a.maxTravel>=10) updatePlacementWheel(a,event);
     return;
   }
   a.cancel = a.maxTravel >= 5 && travel < 5;
@@ -1007,7 +1007,16 @@ function finishThumbAim(event) {
   if (thumbAim?.id !== event.pointerId) return;
   moveThumbAim(event);
   const a = thumbAim;
-  if (a.placing && a.point && !a.cancel && mode === 'playing') summon(a.point);
+  if (a.placing && !a.cancel && mode==='playing') {
+    const tap=a.maxTravel<10;
+    const p=game.player,s=game.siege;
+    const point=tap ? (s.role===3 ? towerEdgePoint(p.x) : {x:p.x,y:clamp(p.y-160,24,WALL_BOTTOM)}) : a.point;
+    const placed=s.unitsPlaced;
+    if(point)summon(point);
+    if(tap && s.role===3 && s.unitsPlaced>placed){
+      for(const unit of s.units.slice(placed-s.unitsPlaced))unit.toss={x:p.x,y:p.y-20};
+    }
+  }
   clearThumbAim();
   if (a.placing || mode !== 'playing' || a.cancel) return;
   if (a.maxTravel < 5) {

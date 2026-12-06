@@ -98,14 +98,14 @@ document.addEventListener('pointermove',event=>{
   if(event.pointerType==='touch'){
     if(guidePress?.id!==event.pointerId)return;
     if(guidePress.inspecting && thumbAim?.placing && thumbAim.id===event.pointerId &&
-        Math.hypot(event.clientX-guidePress.x,event.clientY-guidePress.y)>=5){
+        Math.hypot(event.clientX-guidePress.x,event.clientY-guidePress.y)>=(thumbAim?.placing ? 10 : 5)){
       closeGuide();guidePress=null;return;
     }
     if(guidePress.inspecting){
       if(!overElement(event,guidePress.button))closeGuide();
       event.stopPropagation();return;
     }
-    if(Math.hypot(event.clientX-guidePress.x,event.clientY-guidePress.y)>=5){
+    if(Math.hypot(event.clientX-guidePress.x,event.clientY-guidePress.y)>=(thumbAim?.placing ? 10 : 5)){
       clearTimeout(guideTimer);guidePress=null;
     }
     return;

@@ -1102,3 +1102,7 @@ html.touch-device, #training:not(:empty) {
 .rank-flare {display:none;}
 #hud .ranked .rank-flare {position:absolute;inset:auto 0 17%;display:block;z-index:6;
   color:#fff1b7;background:#362319dc;font:bold 13px Georgia;text-shadow:0 1px 2px #231720;pointer-events:none;}
+
+.touch-device #clone:is([data-role="2"],[data-role="3"])::before {
+  content:'';position:absolute;inset:-3px;pointer-events:auto;
+}
