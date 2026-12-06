@@ -399,3 +399,25 @@
 [data-ui="buy"] { --ix:33.33333%; --iy:100.0%; --icon-atlas:url("assets/talent-relics.webp"); }
 [data-ui="forward"] { --ix:66.66667%; --iy:100.0%; --icon-atlas:url("assets/talent-relics.webp"); }
 [data-ui="exit"] { --ix:100.0%; --iy:100.0%; --icon-atlas:url("assets/talent-relics.webp"); }
+#specialty-heroes:not([hidden]) {display:flex;gap:4px;margin:.16rem 0;flex:none;}
+#specialty-heroes button {flex:1;min-height:36px;padding:2px 4px;}
+.hero-tab::before {content:"";display:inline-block;width:1.5em;height:1.5em;vertical-align:middle;margin-right:.35em;background:url('assets/talent-relics.webp') var(--hero-x) 0 / 400% 400%;}
+#specialty-heroes [aria-pressed="true"] {border-color:#e8c37e;color:#ffdf96;}
+#study-list[data-section="special"] {grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:max-content;overflow-y:auto;}
+#study-list[data-section="special"] .talent-root .academy-tile {width:min(100%,9rem);}
+#study-list[data-section="special"] .talent-root i {width:100%;height:100%;border:0;outline:0;box-shadow:none;}
+#study-list[data-section="special"] .talent-root .academy-tile::before {display:none;}
+#study-list .academy-tile[data-state="locked"] .catalog-art {filter:saturate(.45);box-shadow:0 0 0 1px #776c69;}
+#study-list .academy-tile[data-state="locked"] .catalog-art::after {content:'◆';position:absolute;right:0;bottom:0;color:#c1b3a3;font-size:10px;background:#28202a;border-radius:50%;}
+.talent-emblem.path-emblem {background-size:500% 400%;border-radius:50%;}
+#trial-wallet:not([hidden]) {display:grid;grid-template-columns:auto minmax(4.2em,1fr);gap:5px;align-items:center;border:1px solid #977c51;border-radius:5px;padding:8px;}
+#trial-wallet legend {color:#edcb87;}
+#settings #trial-wallet :is(input,select) {width:100%;min-width:0;height:auto;padding:5px;background:#17151e;border:1px solid #8b785b;color:#fff3d9;border-radius:4px;}
+#settings #trial-wallet input::before {display:none;}
+#trial-wallet small {grid-column:1/-1;}
+#study-list[data-section="special"] .talent-root .talent-emblem {background:url('assets/talent-relics.webp') var(--x) 0 / 400% 400%;}
+
+@media(max-height:480px){
+  #study-list[data-section="special"] .talent-root .academy-tile {width:auto;display:flex;align-items:center;gap:.5em;padding:4px;}
+  #study-list[data-section="special"] .talent-root .catalog-art {width:38px;}
+}

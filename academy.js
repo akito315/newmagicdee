@@ -50,11 +50,21 @@ const studies = [
 
 let academyProfile={gold:0,owned:[],equipped:null,best:[0,0,0,0]};
 let vaultConnection;
+function vaultName(){
+  return trialActive ? 'newmagicdee-trial-academy' : authorEdition ? 'newmagicdee-author-academy' : 'newmagicdee-academy';
+}
+function vaultLabel(){
+  return trialActive ? '試玩金庫' : authorEdition ? '作者捷徑金庫' : '玩家金庫';
+}
 function openVault() {
   if (!vaultConnection) vaultConnection=new Promise((resolve,reject)=>{
-    const request=indexedDB.open(trialActive ? 'newmagicdee-trial-academy' : authorEdition ? 'newmagicdee-author-academy' : 'newmagicdee-academy',1);
+    const request=indexedDB.open(vaultName(),1);
     request.onupgradeneeded=()=>request.result.createObjectStore('vault');
-    request.onsuccess=()=>resolve(request.result);
+    request.onsuccess=()=>{
+      const db=request.result;
+      db.onversionchange=()=>{db.close();vaultConnection=null;};
+      resolve(db);
+    };
     request.onerror=()=>reject(request.error);
   }).catch(error=>{vaultConnection=null;throw error;});
   return vaultConnection;
@@ -71,61 +81,117 @@ function initialProfile() {
   return {gold:0,owned:[],equipped:null,best};
 }
 
-// The receipt and gold balance commit together. Read-modify-write purchases also serialize across tabs.
+function validProfile(value){
+  return value && Number.isSafeInteger(value.gold) && value.gold>=0 && Array.isArray(value.owned) &&
+    Array.isArray(value.best) && value.best.length===4 && value.best.every(Number.isSafeInteger);
+}
+
+// Keep the original database and record keys across releases. Purchases and run receipts
+// always read the current balance inside the same serialized transaction as the write.
 async function vaultAction(action={}) {
   await editionReady;
   const db=await openVault();
+  const backupKey=vaultName()+'.recovery';
   return new Promise((resolve,reject)=>{
-    const tx=db.transaction('vault',action.run || action.study || action.unlockRole ? 'readwrite' : 'readonly');
-    const store=tx.objectStore('vault');
+    const tx=db.transaction('vault','readwrite'), store=tx.objectStore('vault');
+    let profile, snapshot, message='', failure;
     const read=store.get('profile');
-    let profile, message='';
     read.onsuccess=()=>{
-      profile=read.result || initialProfile();
+      if(validProfile(read.result)){
+        profile=read.result;
+        transact(!profile.vaultRevision);
+        return;
+      }
+      const backup=store.get('profile.recovery');
+      backup.onsuccess=()=>{
+        if(validProfile(backup.result)){profile=backup.result;transact(true);return;}
+        let copy;
+        try {
+          const raw=localStorage.getItem(backupKey);
+          if(raw!==null)copy=JSON.parse(raw);
+        } catch(error){
+          if(error instanceof SyntaxError){fail('金庫備份無法讀取');return;}
+        }
+        if(validProfile(copy?.profile) && Array.isArray(copy.runs) && copy.runs.every(k=>typeof k==='string' && k.startsWith('run/'))){
+          profile=copy.profile;
+          for(const key of copy.runs)store.put(true,key);
+          transact(true);return;
+        }
+        const count=store.count();
+        count.onsuccess=()=>{
+          if(count.result || copy!==undefined){fail('金庫記錄不完整，已保留原檔');return;}
+          profile=initialProfile();
+          transact(true);
+        };
+      };
+    };
+    function fail(reason){failure=Error(reason);tx.abort();}
+    function save(){
+      if(!validProfile(profile)){fail('金庫金額超出可儲存範圍');return;}
+      profile.vaultRevision=(profile.vaultRevision || 0)+1;
+      store.put(profile,'profile');
+      store.put(profile,'profile.recovery');
+      const keys=store.getAllKeys(IDBKeyRange.bound('run/','run/\uffff'));
+      keys.onsuccess=()=>{snapshot={profile,runs:keys.result};};
+    }
+    function transact(recovered){
       if(action.run){
         const key='run/'+action.run;
         const receipt=store.get(key);
         receipt.onsuccess=()=>{
-          if(receipt.result!==undefined) return;
+          if(receipt.result!==undefined){if(recovered)save();return;}
+          if(!Number.isSafeInteger(action.coins) || action.coins<0){fail('無效入帳金額');return;}
           profile.gold+=action.coins;
           profile.best[action.role]=Math.max(profile.best[action.role],action.cleared);
           store.put(action.coins,key);
-          store.put(profile,'profile');
+          save();
         };
-      } else if (action.unlockRole) {
-        const index=action.unlockRole, id=rolePurchases[index];
-        if (!id || authorAccess() || profile.owned.includes(id)) return;
-        if (profile.gold<roleCost) {message='金庫金幣不足';return;}
-        profile.gold-=roleCost;
-        profile.owned.push(id);
-        store.put(profile,'profile');
-        message=roster[index][0]+'已解鎖，可以出陣';
-      } else if(action.study){
-        const item=action.study;
-        if(!profile.owned.includes(item.id)){
-          if(profile.gold<item.cost){message='金庫金幣不足';return;}
-          profile.gold-=item.cost;
-          profile.owned.push(item.id);
-          if(item.cd && !profile.equipped) profile.equipped=item.id;
-          message='已解鎖'+item.name;
-        } else if(item.cd && action.equip){
-          profile.equipped=item.id;
-          message='已裝備'+item.name;
-        } else return;
-        store.put(profile,'profile');
+        return;
       }
+      if(Object.hasOwn(action,'testGold')){
+        if(!trialActive || !Number.isSafeInteger(action.testGold) || action.testGold<0){
+          fail('試玩金額無效');return;
+        }
+        profile.gold=action.testGold;
+      } else if(action.unlockRole || action.study){
+        const item=action.study, id=item?.id || rolePurchases[action.unlockRole];
+        if(!id || (!item && authorAccess())){if(recovered)save();return;}
+        if(!profile.owned.includes(id)){
+          if(item?.requires && !profile.owned.includes(item.requires)){
+            message='請先學習前置天賦';
+          } else if(profile.gold<(item?.cost ?? roleCost)){
+            message='金庫金幣不足';
+          } else {
+            profile.gold-=item?.cost ?? roleCost;
+            profile.owned.push(id);
+            if(item?.cd && !profile.equipped)profile.equipped=id;
+            message=item ? '已解鎖'+item.name : roster[action.unlockRole][0]+'已解鎖，可以出陣';
+            save();return;
+          }
+        } else if(item?.cd && action.equip){
+          profile.equipped=id;message='已裝備'+item.name;save();return;
+        }
+        if(recovered)save();return;
+      } else if(!recovered)return;
+      save();
+    }
+    tx.oncomplete=()=>{
+      if(snapshot){
+        try{localStorage.setItem(backupKey,JSON.stringify(snapshot));}catch{}
+      }
+      academyProfile=profile;resolve(message);
     };
-    tx.oncomplete=()=>{academyProfile=profile;resolve(message);};
-    tx.onabort=()=>reject(tx.error || Error('金庫未能儲存'));
+    tx.onabort=()=>reject(failure || tx.error || Error('金庫未能儲存'));
   });
 }
 
-const specialTalents=[
+const signatureRoots=[
   {id:'afterimage',hero:0,name:'留影沙漏',cost:200,detail:'主角分身持續時間延長 2 秒，技能冷卻與持續時間的差距維持原值。',tactic:'在敵群抵達前召喚，讓同一批幻影多跟一手牌。'},
   {id:'silk-core',hero:1,name:'牽絲銘印',cost:200,detail:'女主角傀儡的普通攻擊基礎威力提高 10%。',tactic:'傀儡會優先狙擊攻城敵人，遠處走位時仍能支援城門。'},
   {id:'blast-ring',hero:2,name:'擴爆刻環',cost:200,detail:'宿敵地雷的爆炸半徑增加 12%。',tactic:'在敵彈密集的路線部署，蓄滿的地雷可以在更大範圍消除敵彈。'},
   {id:'far-sight',hero:3,name:'遠星瞄鏡',cost:200,detail:'跟班元素戰塔的首次索敵及指揮射程增加 12%。',tactic:'架塔後瞄準遠處敵人出牌，可以提早指揮戰塔連射。'}
 ];
+const specialTalents=[...signatureRoots,...createSignatureNodes(signatureRoots)];
 const academyItems=[...studies,...specialTalents,...roster.map(([name,role,detail],i)=>({
   id:'role-'+i,name,cost:i ? roleCost : 0,role:i,detail:role+'。'+detail
 }))];
@@ -135,9 +201,24 @@ const studyList=document.getElementById('study-list');
 let detailItem=null;
 let vaultReadable=false;
 const sectionButtons=[...document.querySelectorAll('#academy-sections button')];
-let academySection='shared';
+let academySection='shared', specialtyHero=0;
+const heroPicker=document.getElementById('specialty-heroes');
+roster.forEach(([name],hero)=>{
+  const button=document.createElement('button');
+  button.type='button';button.textContent=name;
+  button.className='hero-tab';button.style.setProperty('--hero-x',hero*100/3+'%');
+  button.setAttribute('aria-pressed',String(hero===0));
+  button.onclick=()=>{
+    specialtyHero=hero;
+    [...heroPicker.children].forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===hero)));
+    studyList.scrollTop=0;
+    renderAcademy();
+  };
+  heroPicker.append(button);
+});
 function selectAcademySection(section){
   academySection=section;
+  heroPicker.hidden=section!=='special';
   sectionButtons.forEach(b=>b.setAttribute('aria-pressed',String(section===b.dataset.section)));
   document.getElementById('equipped-study').hidden=section!=='skills';
   studyList.setAttribute('aria-label',sectionButtons.find(b=>b.dataset.section===section).textContent);
@@ -160,7 +241,12 @@ function academyState(item) {
 function academyArt(item) {
   if(item.hero!==undefined){
     const icon=document.createElement('i');icon.className='talent-emblem';
-    icon.style.setProperty('--x',item.hero*100/3+'%');return icon;
+    if(item.column!==undefined){
+      icon.classList.add('path-emblem');
+      icon.style.backgroundImage='url("assets/specialty-'+item.hero+'.webp")';
+      icon.style.backgroundPosition=item.depth*25+'% '+item.column*100/3+'%';
+    }else icon.style.setProperty('--x',item.hero*100/3+'%');
+    return icon;
   }
   if(item.role!==undefined) {
     const art=document.createElement('span');
@@ -180,15 +266,16 @@ function goldPrice(value) {
   return price;
 }
 function renderAcademy() {
-  document.getElementById('vault-gold').textContent=academyProfile.gold;
+  document.getElementById('vault-label').textContent=vaultLabel();
+  document.getElementById('vault-gold').textContent=vaultReadable ? academyProfile.gold : '—';
   const equipped=studies.find(s=>s.id===academyProfile.equipped);
   document.getElementById('equipped-study').textContent='出陣技 2　'+(equipped ? equipped.name+'　·　冷卻 '+equipped.cd+' 秒' : '空置　·　學習技能後可裝備一招');
   const scroll=studyList.scrollTop;
   const tree=academySection==='shared' || academySection==='special';
-  const visible=academySection==='special' ? specialTalents : academySection==='roles' ? academyItems.filter(i=>i.role!==undefined)
+  const visible=academySection==='special' ? specialTalents.filter(i=>i.hero===specialtyHero && i.requires).sort((a,b)=>a.depth-b.depth || a.column-b.column) : academySection==='roles' ? academyItems.filter(i=>i.role!==undefined)
     : academySection==='skills' ? studies.filter(i=>i.cd) : ['stride','masonry','mana','resonance'].map(id=>studies.find(i=>i.id===id));
   studyList.dataset.section=academySection;
-  studyList.replaceChildren(...visible.map(item=>{
+  function tileFor(item){
     const tile=document.createElement('button'),art=document.createElement('span'),name=document.createElement('strong');
     const state=academyState(item);
     tile.dataset.kind=item.role!==undefined ? 'role' : item.cd ? 'skill' : 'talent';
@@ -202,20 +289,30 @@ function renderAcademy() {
     }
     name.textContent=item.name;
     tile.append(art,name,goldPrice(item.cost));tile.onclick=()=>showItem(item);
+    if(item.requires && !academyProfile.owned.includes(item.requires)){
+      tile.dataset.state='locked';
+      tile.setAttribute('aria-label',tile.getAttribute('aria-label')+' · 尚欠前置天賦');
+    }
     return tile;
-  }));
+  }
+  studyList.replaceChildren(...visible.map(tileFor));
   if(tree){
     const branches=document.createElement('div');branches.className='talent-branches';
-    const labels=academySection==='shared'?['守城','施法']:roster.map(r=>r[0]);
+    const labels=academySection==='shared'?['守城','施法']:[...signaturePaths[specialtyHero].map(path=>path[0]),'牌型秘術'];
     for(const [i,label] of labels.entries()){
       const branch=document.createElement('span'),icon=document.createElement('i');
       icon.className='branch-emblem';icon.setAttribute('aria-hidden','true');
-      if(academySection==='special'){icon.classList.add('signature-art');icon.dataset.role=i;}
+      if(academySection==='special'){icon.classList.add('signature-art');icon.dataset.role=specialtyHero;}
       else icon.classList.add(i?'arcane-branch':'guard-branch');
       branch.append(icon,label);branches.append(branch);
     }
     studyList.prepend(branches);
-    const root=document.createElement('div');root.className='talent-root';root.setAttribute('aria-hidden','true');root.append(document.createElement('i'));studyList.prepend(root);
+    const root=document.createElement('div');root.className='talent-root';if(academySection==='special'){
+      root.append(tileFor(signatureRoots[specialtyHero]));
+    }else{
+      root.setAttribute('aria-hidden','true');root.append(document.createElement('i'));
+    }
+    studyList.prepend(root);
   }
   studyList.scrollTop=scroll;
 }
@@ -230,9 +327,12 @@ function renderItem(item,message='') {
   document.getElementById('detail-price').replaceChildren(goldPrice(item.cost));
   action.dataset.ui=equip ? 'confirm' : item.role!==undefined ? 'unlock' : 'talent';
   action.textContent=equip ? '裝備到技 2' : state || (item.role!==undefined ? '解鎖角色' : '學習');
-  action.disabled=!vaultReadable || (state ? !equip : academyProfile.gold<item.cost);
+  const prerequisite=specialTalents.find(parent=>parent.id===item.requires);
+  const locked=prerequisite && !academyProfile.owned.includes(prerequisite.id);
+  if(locked)action.textContent='尚未開放';
+  action.disabled=locked || !vaultReadable || (state ? !equip : academyProfile.gold<item.cost);
   const shortage=!state && vaultReadable && academyProfile.gold<item.cost;
-  document.getElementById('detail-status').textContent=message || (shortage ? '金庫尚欠 '+(item.cost-academyProfile.gold)+' 金' : '');
+  document.getElementById('detail-status').textContent=message || (locked ? '先學習「'+prerequisite.name+'」即可派生。' : shortage ? '金庫尚欠 '+(item.cost-academyProfile.gold)+' 金' : '');
 }
 function showItem(item) {
   studyList.querySelector('[data-item="'+item.id+'"]')?.focus();
@@ -264,6 +364,8 @@ async function showAcademy(selectedRole=null) {
   selectAcademySection(selectedRole===null ? 'shared' : 'roles');
   document.getElementById('carry-percent').textContent=carryPercent+'%';
   vaultReadable=false;
+  document.getElementById('vault-label').textContent=vaultLabel();
+  document.getElementById('vault-gold').textContent='…';
   studyList.replaceChildren();
   document.getElementById('academy-status').textContent='';
   academyDialog.showModal();
@@ -282,15 +384,27 @@ function navigateAcademy(dx,dy) {
   const close=academyDialog.querySelector('form button');
   const tiles=[...studyList.querySelectorAll('button')], index=tiles.indexOf(document.activeElement);
   const active=document.activeElement,tab=sectionButtons.indexOf(active);
+  const pickers=[...heroPicker.children],picker=pickers.indexOf(active);
+  if(picker>=0){
+    if(dx)pickers[Math.max(0,Math.min(3,picker+dx))].focus();
+    if(dy<0)sectionButtons[1].focus();
+    if(dy>0)tiles[0]?.focus();
+    return;
+  }
   if(tab!==-1){
     if(dx)sectionButtons[Math.max(0,Math.min(sectionButtons.length-1,tab+dx))].focus();
-    else if(dy>0)tiles[0]?.focus();
+    else if(dy>0)(academySection==='special' ? pickers[specialtyHero] : tiles[0])?.focus();
     else if(dy<0)close.focus();
     return;
   }
   if(index<0){sectionButtons.find(b=>b.dataset.section===academySection)?.focus();return;}
-  if(dy<0 && index<6){sectionButtons.find(b=>b.dataset.section===academySection)?.focus();return;}
-  const next=dy ? Math.min(tiles.length-1,index+dy*6) : index+dx;
+  const columns=academySection==='shared' || academySection==='special' ? 4 : 6;
+  if(academySection==='special'){
+    if(index===0){if(dy>0)tiles[1]?.focus();else if(dy<0)pickers[specialtyHero].focus();return;}
+    if(dy<0 && index<=4){tiles[0].focus();return;}
+  }
+  if(academySection!=='special' && dy<0 && index<columns){sectionButtons.find(b=>b.dataset.section===academySection)?.focus();return;}
+  const next=dy ? Math.min(tiles.length-1,index+dy*columns) : index+dx;
   if(next>=0 && next<tiles.length)tiles[next].focus();
 }
 academyDialog.addEventListener('keydown',event=>{
@@ -301,8 +415,20 @@ academyDialog.addEventListener('keydown',event=>{
 function applyStudies() {
   const owned=academyProfile.owned;
   game.talents=studies.filter(item=>!item.cd && owned.includes(item.id)).map(item=>item.id);
-  const specialty=specialTalents[game.siege.role];
-  if(owned.includes(specialty.id))game.talents.push(specialty.id);
+  const specialties=specialTalents.filter(item=>item.hero===game.siege.role && owned.includes(item.id));
+  game.signature=new Set(specialties.map(i=>i.id));
+  game.rites=new Map(specialties.filter(i=>i.pattern).map(i=>[i.pattern,i]));
+  game.riteEffects=[];
+  game.talents.push(...game.signature);
+  if(trained('mana-well')){game.player.maxMana++;game.player.mana++;}
+  if(trained('long-rune'))game.rangeBonus+=20;
+  if(trained('wide-rune'))game.areaBonus+=.06;
+  if(trained('steady-rune'))game.hitDelay+=2;
+  if(trained('blood-seal')){game.player.maxHp+=8;game.player.hp+=8;}
+  if(trained('mirror-ward'))game.ward+=.12;
+  if(trained('field-balm'))game.pickupHeal+=2;
+  if(trained('return-banner'))game.waveHeal+=3;
+  if(trained('repair-gate'))game.gateRepair+=2;
   if(owned.includes('stride')) game.player.speed*=1.07;
   if(owned.includes('mana')){game.player.maxMana++;game.player.mana++;}
   if(owned.includes('masonry')) game.gateRepair+=2;

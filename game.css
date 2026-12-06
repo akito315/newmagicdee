@@ -928,12 +928,14 @@ html.touch-device, #training:not(:empty) {
   height:clamp(36px,3.6vw,52px); padding-top:1px; border:1px solid #bca574; border-radius:3px;
   color:var(--card-ink); text-shadow:0 0 2px #fff1cc,0 0 3px #fff1cc; font:bold clamp(12px,1.2vw,15px)/1.4 Georgia,serif; }
 
-/* Raise the previous fan position by 20% of one card. */
+/* Keep all tilted card corners visible at the bottom of the safe viewport. */
 #hud #cards {
-  --battle-face: clamp(46px, 6.3cqw, 90px);
+  --previous-face:clamp(46px,6.3cqw,90px);
+  --battle-face:calc(var(--previous-face)*.85);
+  --fan-clearance:calc(.87em + var(--battle-face)*.28 + 2px);
   --card-height: calc(var(--battle-face) * 1.28);
   width: min(calc(98.9% - var(--hand-start)), 37%, 680px);
-  bottom: calc(2.05% - var(--card-height) * .15);
+  bottom:max(var(--fan-clearance),calc(2.05% - var(--card-height)*.45));
 }
 #hud #hand { --face: var(--battle-face); }
 @container (max-width:680px) {
@@ -1044,13 +1046,39 @@ html.touch-device, #training:not(:empty) {
 #test-message { color:#ffd096; }
 
 /* Keep the lowest touch target clear of the home gesture even on a two-row deal. */
-.touch-device #hud #cards { bottom:max(calc(2.05% - var(--card-height)*.15),calc(29px + .7em + var(--battle-face)*.11)); }
+.touch-device #hud #cards {
+  bottom:max(var(--fan-clearance),calc(29px + .7em + var(--previous-face)*.11 - var(--previous-face)*1.28*.30));
+}
 #hand .card { transition:transform .14s ease-out,opacity .1s linear; }
-#hand .card.reveal-field { opacity:.28; }
+#hand .card.reveal-field { opacity:.55; }
 @media (prefers-reduced-motion:reduce) { #hand .card { transition:none; } }
-@container (max-height:520px) {
-  /* Raised cards share the right edge with the vertical skill column. Keep the tools beside it. */
-  #hud #hand-top:has(#assist-cast:not([hidden])) {
-    right:calc(max(5px,1.1cqw) + clamp(48px,5cqw,76px) + 8px - 1.1cqw);
+
+
+
+/* The HUD already excludes the device safe area. Keep these controls independent
+   of the card fan so neither the hand size nor the browser aspect ratio can shift them. */
+#action-rail {
+  --rail-size:clamp(44px,min(clamp(56px,6cqw,68px),calc((100cqh - 68px)/5)),68px);
+  --rail-gap:clamp(8px,2.9cqh,14px);
+  position:absolute;right:3px;top:clamp(4px,1.5cqh,14px);
+  display:grid;justify-items:end;gap:calc(var(--rail-gap) + 3px);z-index:1;
+}
+#hud #action-rail #skills, #hud #action-rail #hand-top {
+  position:static;display:grid;grid-auto-flow:row;grid-template-columns:var(--rail-size);
+  justify-items:end;gap:var(--rail-gap);width:auto;margin:0;pointer-events:none;
+}
+#hud #action-rail #skills .skill-tile, #hud #action-rail #hand-top button {
+  width:var(--rail-size);height:var(--rail-size);
+}
+#action-rail #skills #third-skill:disabled {display:none;}
+#hud #action-rail #hand-top button {display:block;opacity:.30;}
+#action-rail #hand-top button:is(:active,:focus-visible) {outline:2px solid #fff4c1;outline-offset:1px;}
+#action-rail #skills button {pointer-events:auto;}
+#hud #action-rail #skills {pointer-events:auto;}
+@container (max-height:410px) {
+  #hud #cards {
+    --rail-clearance:calc(9px + clamp(44px,min(clamp(56px,6cqw,68px),calc((100cqh - 68px)/5)),68px));
+    right:var(--rail-clearance);
+    width:min(calc(100% - var(--hand-start) - var(--rail-clearance)),37%,680px);
   }
 }

@@ -264,10 +264,43 @@ bestiary.addEventListener('keydown', event => {
 const settingsButton = byId('settings-open');
 const trialDialog=byId('test-gate');
 const trialEntry=byId('test-entry');
+const walletTarget=byId('wallet-target'),walletAmount=byId('wallet-amount'),walletApply=byId('wallet-apply');
+async function loadTrialBalance(){
+  if(!trialActive)return;
+  const target=walletTarget.value;
+  walletApply.disabled=true;walletAmount.value='';
+  byId('wallet-status').textContent='';
+  try{
+    if(target==='vault')await vaultAction();
+    if(target!==walletTarget.value)return;
+    walletAmount.value=String(target==='vault' ? academyProfile.gold : game.gold);
+    walletApply.disabled=false;
+  }catch{byId('wallet-status').textContent='讀取失敗，請重開設定';}
+}
+walletTarget.onchange=loadTrialBalance;
+walletApply.onclick=async()=>{
+  if(!trialActive || walletApply.disabled)return;
+  const text=walletAmount.value.trim(), value=Number(text);
+  if(!/^\d+$/.test(text) || !Number.isSafeInteger(value)){
+    byId('wallet-status').textContent='請輸入有效的非負整數';return;
+  }
+  walletApply.disabled=true;
+  try{
+    if(walletTarget.value==='vault')await vaultAction({testGold:value});
+    else if(mode==='paused' && game){game.gold=value;refreshHud();}
+    else return;
+    byId('wallet-status').textContent='已設定為 '+value+' 金';
+  }catch{byId('wallet-status').textContent='未能儲存，請重試';}
+  finally{walletApply.disabled=false;}
+};
 settingsButton.onclick=()=>{
   trialEntry.hidden=mode!=='title';
   trialEntry.textContent=trialActive ? '退出作者 Test Mode' : '作者 Test Mode';
+  byId('trial-wallet').hidden=!trialActive;
+  walletTarget.options[1].disabled=mode!=='paused';
+  walletTarget.value=mode==='paused' ? 'run' : 'vault';
   settingsDialog.showModal();
+  if(trialActive)loadTrialBalance();
 };
 trialEntry.onclick=()=>{
   if(mode!=='title')return;
@@ -305,9 +338,8 @@ try {
   focusSetting.checked = localStorage.getItem('newmagicdee.cardFocus') !== 'off';
   assistSetting.checked = localStorage.getItem('newmagicdee.assistMode') === 'on';
 } catch {}
-assistButton.hidden = !assistSetting.checked;
+
 assistSetting.onchange = () => {
-  assistButton.hidden = !assistSetting.checked;
   try { localStorage.setItem('newmagicdee.assistMode', assistSetting.checked ? 'on' : 'off'); } catch {}
 };
 let assistPointer = null;
@@ -319,12 +351,12 @@ assistButton.onpointerdown = event => {
 assistButton.onpointerup = event => {
   if (event.pointerId !== assistPointer) return;
   assistPointer = null;
-  if (overElement(event, assistButton)) castAssistedHand();
+  if (overElement(event, assistButton)) useHandShortcut(event.pointerType==='touch');
 };
 assistButton.onlostpointercapture = assistButton.onpointercancel = event => {
   if (event.pointerId === assistPointer) assistPointer = null;
 };
-assistButton.onclick = event => { if (event.detail === 0) castAssistedHand(); };
+assistButton.onclick = event => { if (event.detail === 0) useHandShortcut(false); };
 function bindActionTap(button,act,acceptPress = () => true){
   let activeId=null;
   button.onpointerdown=event=>{
@@ -395,7 +427,13 @@ function pollGamepad(dt) {
   const right = stick(pad.axes[2], pad.axes[3]);
   if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
 
-  if(mode==='playing' && pollGuidePad(buttons,pressed,released,right,left)) return;
+  if(mode==='playing' && pollGuidePad(pressed,right,left)) return;
+  if(mode==='playing' && pressed(6)){
+    padMove=left;
+    if(assistSetting.checked)useHandShortcut(false);
+    else pause();
+    return;
+  }
   const menuButton = pressed(9) || (mode!=='playing' && pressed(6));
   if (byId('grimoire').open && handleGrimoirePad(menuButton,pressed,right,dt)) return;
   if (detailDialog.open) {
@@ -423,7 +461,7 @@ function pollGamepad(dt) {
     const dialog=trialDialog.open ? trialDialog : settingsDialog;
     if (menuButton || pressed(0)) dialog.close();
     else if (pressed(12) || pressed(13)) {
-      const controls = [...dialog.querySelectorAll('input,button')].filter(control => control.offsetWidth);
+      const controls = [...dialog.querySelectorAll('input,select,button')].filter(control => control.offsetWidth);
       const index = controls.indexOf(document.activeElement);
       controls[(index + (pressed(13) ? 1 : -1) + controls.length) % controls.length].focus();
     }
@@ -469,7 +507,6 @@ function pollGamepad(dt) {
     return;
   }
   if (pressed(11) && !padAim) findHand();
-  if (pressed(3) && !padAim) return assistSetting.checked ? castAssistedHand() : autoCast();
   if (pressed(0)) {
     if (padAim) {
       padAim = null;
@@ -608,7 +645,7 @@ function updateOrb(fill, value, maximum) {
 
 // Fade only the small part of the lower HUD covering the player's sprite.
 // The mask changes paint only, so card selection and button hit areas stay put.
-const lowerHud = ['hand', 'hand-top', 'vitals', 'loot'].map(byId);
+const lowerHud = ['vitals', 'loot'].map(byId);
 function revealPlayerUnderHud() {
   const field = canvas.getBoundingClientRect();
   const scale = field.width / viewSpan;
@@ -825,7 +862,7 @@ function refreshSelection() {
     return;
   }
   const cards = chosenCards(), type = handType(cards), ready = spells[type];
-  const action = padActive ? '扳機／Y' : touchDevice ? '滑牌瞄準' : '拖出施法';
+  const action = padActive ? 'R2 瞄準施法' : touchDevice ? '滑牌瞄準' : '拖出施法';
   const hintSpell = hint && spells[hint.type];
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
   label.textContent = ready ? (fieldStyles[fieldType(type,cards)]?.[0] || spellMaterials[cardElementMask(cards)].name+'・'+ready.name) + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
@@ -1078,8 +1115,13 @@ function startCastRecovery(handRecoverySeconds = 0) {
   game.castFeedbackUntilMs = 0;
 }
 
+function useHandShortcut(touch){
+  if(mode!=='playing' || pointer || thumbAim || padAim || game.siege.placing)return;
+  if(touch && !assistSetting.checked)autoCast();
+  else castAssistedHand();
+}
 function castAssistedHand() {
-  if ((!touchDevice && !padActive) || !assistSetting.checked || mode !== 'playing' || orientationBlocked || pointer || thumbAim || padAim) return;
+  if (mode !== 'playing' || orientationBlocked || pointer || thumbAim || padAim) return;
   if (game.siege.placing) return reject('請先完成部署');
   if (castStillCooling(true)) return;
   if (game.player.mana < spells.single.cost) return reject('Mana 不足');
@@ -1148,6 +1190,7 @@ function castAt(point, cards = chosenCards()) {
   if (game.spellCombo && Math.random() < .5) {
     game.followUps.push({cast:{...cast,point:{...point}}, type, cards:cards.slice(), echoes:echoes.filter(e=>e.clone.spellCombo), due:game.time+.35});
   }
+  startSignatureRite(cast,type);
   triggerHandDevices(cast,type,cards);
   launchMagic(cast,type,cards,echoes);
   game.player.mana -= spell.cost;
@@ -1366,6 +1409,7 @@ function collect(drop) {
   while (game.xp >= game.xpNeeded) {
     game.xp -= game.xpNeeded;
     game.level++;
+    if(game.siege.role===1)puppetLevelUp();
     game.xpNeeded += game.level < 5 ? 24 : 32;
     if (game.handLimit < 13) {
       game.levelsSinceHandGrowth++;
@@ -1461,6 +1505,7 @@ function recoverActor(actor,stats,gear,dt) {
 function update(dt) {
   const { player } = game;
   game.time += dt;
+  updateSignatureRites();
   recoverActor(player,game,game.siege,dt);
   game.impact = Math.max(0, game.impact - dt);
   game.hurtPenalty -= dt;
@@ -1998,8 +2043,10 @@ window.addEventListener('keydown', event => {
     else if (padAim) padAim = null;
     else pause();
   }
+  if(mode==='playing' && code==='KeyX' && !event.repeat){clearSelection();return;}
   if(mode==='playing' && !event.repeat && !pointer && !thumbAim && !padAim) {
-    if(code==='KeyF') findHand();
+    if(code==='KeyC') findHand();
+    if(code==='KeyF') useHandShortcut(false);
     if(code==='KeyQ') beginClone();
     if(code==='KeyE') useExtraSkill();
     if(code==='Space') { event.preventDefault(); if (!game.siege.placing) autoCast(); }
@@ -2305,6 +2352,7 @@ function render(time) {
   for (const drop of game.drops) drawLoot(drop,time);
   for (const enemy of game.enemies.slice().sort((a,b)=>a.y-b.y)) drawEnemy(enemy, time);
   for (const effect of game.siege.spellShows) drawBattleSpell(effect,time);
+  for (const rite of game.riteEffects)drawSignatureRite(rite,time);
   for (const particle of game.particles) drawParticle(particle);
   if(game.frostPulse!==undefined && time-game.frostPulse<.65){
     const t=clamp((time-game.frostPulse)/.65,0,1);
@@ -2416,8 +2464,8 @@ function frame(now) {
   lastTime = now;
   pollGamepad(dt);
   if (!orientationBlocked && mode === 'playing') {
-    const focused=focusSetting.checked && (selected.size>0 || pointer?.cardId!=null || thumbAim?.cardId!=null ||
-      game.siege.placing || assistPointer!==null || pendingSkillButton());
+    const focused=focusSetting.checked && assistPointer===null && (selected.size>0 || pointer?.cardId!=null || thumbAim?.cardId!=null ||
+      game.siege.placing || padAim || pendingSkillButton());
     stage.classList.toggle('card-focus',focused);
     update(focused ? dt*.5 : dt);
     if (now >= hudRefresh || mode !== 'playing') {

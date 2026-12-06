@@ -3,19 +3,19 @@
 const guidePanel=byId('hud-guide');
 const guideButtons=[...document.querySelectorAll('[data-guide]')];
 const handGuide={
-  'find-hand':['找牌型','找出目前夠 MP 施放嘅合法組合，再撳可換另一組。','只會揀牌，留待你瞄準出手。'],
-  'cancel-hand':['取消牌型','清空已選手牌，收起手牌準星。','保留手牌同 MP。'],
-  'assist-cast':['一鍵出牌','自動揀一組射程內可用嘅牌型，向最近嘅敵人施法。','如已揀好合適牌型，會優先用你揀嗰組。']
+  'find-hand':['找牌型','找出目前夠 MP 施放嘅合法組合，再撳可換另一組。','C／按右搖桿 R3 · 揀好後仍可自行瞄準。'],
+  'cancel-hand':['取消牌型','清空已選手牌，收起手牌準星。','X／手柄下方鍵 · 保留手牌同 MP。'],
+  'assist-cast':['一鍵出牌','自動揀一組射程內可用嘅牌型，向最近嘅敵人施法。','F／手柄 L2（手殘模式） · 優先用已選組合。手機可在設定開啟自動揀牌。']
 };
 let guideOwner=null,guideInput='',guidePress=null,guideHover=null,guideTimer=0,swallowClick=null;
-let padGuideStart=null,padGuideDirection=0;
+let padGuideDirection=0;
 
 function guideDetails(button) {
   const s=game.siege;
   if(button===fixedSkillButton){
     const descriptions=[
       '分身複製召喚時嘅 HP、能力、裝備同增幅，跟你同步出牌。各自有血量，造成 90% 傷害，承受 110% 傷害。',
-      '傀儡自動出陣，在城牆上巡守及普攻。普通傀儡可合擊，進階傀儡獨立施法。',
+      '你同傀儡可以一齊邊行邊射，傀儡喺你 25 個身位內沿牆頂巡守。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。普通傀儡可合擊。',
       '將地雷拋向指定位置。用元素牌打中可附魔，每枚最多引爆 '+trapBlastLimit(s)+' 次。',
       '在城牆前緣架塔，再向敵人出牌指揮連射。彈射最多連跳十一個敵人。'
     ];
@@ -68,7 +68,7 @@ function openGuide(button,input) {
   guidePanel.hidden=false;refreshGuide();
 }
 function resetHudGuide() {
-  clearTimeout(guideTimer);guideHover=null;guidePress=null;padGuideStart=null;padGuideDirection=0;
+  clearTimeout(guideTimer);guideHover=null;guidePress=null;padGuideDirection=0;
   deployPress=null;closeGuide();
 }
 
@@ -141,19 +141,17 @@ window.addEventListener('blur',resetHudGuide);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)resetHudGuide();});
 new ResizeObserver(positionGuide).observe(guidePanel.parentElement);
 
-function pollGuidePad(buttons,pressed,released,right,left) {
-  if(pressed(6))padGuideStart=performance.now();
-  if(padGuideStart===null)return false;
-  if(released(6)){
-    const inspected=guideInput==='pad';resetHudGuide();
-    if(!inspected)pause();
+function pollGuidePad(pressed,right,left) {
+  if(pressed(3) && !padAim && !pointer && !thumbAim && !game.siege.placing){
+    if(guideInput==='pad')resetHudGuide();
+    else openGuide(fixedSkillButton,'pad');
+    padMove=left;
     return true;
   }
-  if(!buttons[6]){resetHudGuide();return false;}
-  if(pressed(9)){resetHudGuide();pause();return true;}
+  if(guideInput!=='pad')return false;
   padMove=left;
-  if(performance.now()-padGuideStart<350)return true;
-  if(guideInput!=='pad')openGuide(fixedSkillButton,'pad');
+  if(pressed(0)){resetHudGuide();return true;}
+  if(pressed(9)){resetHudGuide();pause();return true;}
   const axis=Math.abs(right.x)>Math.abs(right.y)?right.x:right.y;
   const direction=Math.abs(axis)>.55?Math.sign(axis):0;
   const step=pressed(15)||pressed(13)?1:pressed(14)||pressed(12)?-1:direction!==padGuideDirection?direction:0;
