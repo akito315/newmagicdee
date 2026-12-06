@@ -1012,6 +1012,18 @@ function spawnEnemy() {
     skin, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.9, 1.7),
     element: enemySpecies[skin].element, phase: random(0, TAU), flash: 0,
   });
+  // Regular arrivals lead packs; elites keep their own entrance and reward.
+  if (!training && game.spawned % 3 === 0 && !rare && !boss && !captain) {
+    const leader=game.enemies.at(-1);
+    const count=game.wave<5 ? 2 : game.wave<10 ? 3 : 4;
+    for (let i=0;i<count;i++) {
+      const packSkin=i%2 ? 2 : 0;
+      const bodyHp=Math.max(1,Math.round(hp*.22));
+      game.enemies.push({...leader,x:clamp(leader.x+(i-(count-1)/2)*33,LEFT+16,RIGHT-16),
+        y:leader.y+12+12*(i%2),skin:packSkin,element:enemySpecies[packSkin].element,
+        hp:bodyHp,maxHp:bodyHp,phase:random(0,TAU),shooter:false,breacher:false,pack:true,radius:12});
+    }
+  }
   if (boss) showNotice('裂縫領主 · Boss', 3);
   else if (captain) showNotice('裂縫守衛 · 小王', 2);
   game.spawned++;
@@ -1039,8 +1051,8 @@ function defeat(enemy) {
   rememberFall('enemy',enemy);
   game.defeated++;
   game.drops.push({
-    x: enemy.x, y: enemy.y, age: 0, gear:rollEquipment(enemy,game.defeated), xp: enemy.boss ? 75 : enemy.captain ? 55 : enemy.rare ? 45 : 24,
-    gold: enemy.boss ? 28 : enemy.captain ? 17 : enemy.rare ? 9 : 2,
+    x: enemy.x, y: enemy.y, age: 0, gear:enemy.pack ? null : rollEquipment(enemy,game.defeated), xp: enemy.pack ? 4 : enemy.boss ? 75 : enemy.captain ? 55 : enemy.rare ? 45 : 24,
+    gold: enemy.pack ? 1 : enemy.boss ? 28 : enemy.captain ? 17 : enemy.rare ? 9 : 2,
     reward: enemy.boss ? 'boss' : enemy.captain ? 'captain' : enemy.rare ? 'rare' : null,
   });
   addSparks(enemy.x, enemy.y, '#f6d795', enemy.boss ? 32 : 14, 'star');
