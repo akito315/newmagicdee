@@ -41,12 +41,16 @@ function drawEnemyBody(enemy,time) {
   const attackAge = time-(enemy.attackedAt ?? -10);
   const preparing = enemy.aimAngle != null ||
     (enemy.siegeTime != null && enemy.siegeTime>time && enemy.siegeTime-time<.3);
+  const gateLead = enemy.siegingGate && enemy.siegeTime != null ? enemy.siegeTime-time : Infinity;
+  const windup = gateLead > 0 && gateLead < .48 ? 1-gateLead/.48 : 0;
+  const contactAge = time-(enemy.gateImpactAt ?? -10);
+  const recoil = contactAge >= 0 && contactAge < .32 ? (1-contactAge/.32)**2 : 0;
   const hovering = enemy.skin===2 && !(enemy.rootUntil>time);
   const cycle = hovering ? time*2+phase : stride;
   let frame = Math.floor(cycle*4)%4;
-  if (preparing) frame=4;
+  if (preparing || windup>0) frame=4;
   if (attackAge<.3) frame=5;
-  if (enemy.flash>.045) frame=6;
+  if (enemy.flash>.045 && !windup && !recoil) frame=6;
   const reduced=matchReducedMotion.matches;
   const thrust=attackAge>=0 && attackAge<.3 ? Math.sin(Math.PI*attackAge/.3) : 0;
   const lift=hovering ? 2.5*Math.sin(cycle*Math.PI*2) : 0;
@@ -57,7 +61,9 @@ function drawEnemyBody(enemy,time) {
   ellipse(0,radius*.7,radius*(hovering ? .78 : 1.05),radius*.36,'#09071198');
   ctx.translate(0,radius*.7);
   if (!reduced) {
-    ctx.translate(0,lift+thrust*radius*.13);
+    const reach = enemy.boss ? .85 : .65;
+    ctx.translate(0,lift+radius*(thrust*.13-windup*.38+recoil*reach));
+    ctx.rotate((enemy.phase%2<1 ? 1 : -1)*(.15*windup-.11*recoil));
     const compress=preparing ? .045 : -thrust*.04;
     ctx.scale(1+compress,1-compress);
     if(enemy.flash>.045) ctx.rotate((enemy.flash/.13)*-.07);
