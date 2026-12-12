@@ -1243,7 +1243,7 @@ function reserveCast(cast,type,cards,field) {
   }
 }
 const puppetAttackRange = 450;
-const puppetLeash = 25*characterWidth;
+const puppetLeash = 18*characterWidth;
 function puppetAttackRate(level){return 1+(level-1)*.01;}
 function puppetLevelUp(){
   const ratio=puppetAttackRate(game.level-1)/puppetAttackRate(game.level);
