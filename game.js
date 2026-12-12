@@ -1628,6 +1628,7 @@ function update(dt) {
     const atDefense = fort || enemy.y>=barrier;
     if (enemy.breachStart != null && (!atDefense || blind || decoy || enemy.rootUntil>game.time ||
         enemy.breachHp-enemy.hp>=enemy.maxHp*.15)) interruptBreach(enemy);
+    enemy.siegingGate = atDefense && !fort && !blind && !decoy;
     if(atDefense && !blind && !decoy) {
       let breachBonus=0;
       if (enemy.breacher && !enemy.breachSpent) {
@@ -1658,7 +1659,10 @@ function update(dt) {
           (enemy.boss?7:enemy.captain?4:game.wave===0?1:2)+Math.floor((enemy.siegeTier || 0)/2)+breachBonus;
         enemy.attackedAt=game.time;
         if(fort) damageFort(fort,damage);
-        else game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
+        else {
+          game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
+          enemy.gateImpactAt=game.time;
+        }
         enemy.siegeTime=game.time+(enemy.pack ? 4 : 2.7);
         addSparks(enemy.x,enemy.y+10,'#ffba6d',8);
       }
