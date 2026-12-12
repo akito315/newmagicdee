@@ -963,6 +963,11 @@ function drawSiege(time) {
     ctx.fillStyle='#131724';ctx.fillRect(c.x-width/2-1,y-1,width+2,5);
     ctx.fillStyle=game.time-c.hitAt<.18 ? '#fff3cc' : '#86cfc3';
     ctx.fillRect(c.x-width/2,y,width*c.hp/c.maxHp,3);
+    const remaining = clamp((c.end-game.time)/Math.max(.001,c.end-c.bornAt),0,1);
+    ctx.fillStyle='#261c13';
+    ctx.fillRect(c.x-width/2,y-4,width,2);
+    ctx.fillStyle='#f4d78e';
+    ctx.fillRect(c.x-width/2,y-4,width*remaining,2);
   }
   for(const shot of s.shots){
     const u=clamp((time-shot.start)/(shot.flight ?? .22),0,1);
