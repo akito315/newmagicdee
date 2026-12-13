@@ -49,8 +49,13 @@ function snakeBounce(cast,e,damage){
   const other=nearest(e,game.enemies.filter(t=>t!==e && t.hp>0),115);
   if(!other)return;
   cast.bounced=true;
-  game.siege.shots.push({from:{x:e.x,y:e.y},to:other,mask:cast.elementMask,art:cast.element,start:game.time,flight:.12,scale:.6});
-  registerContact(other,cast.elementMask,true);
+  const mask=cast.elementMask||(1<<cast.element);
+  game.siege.shots.push({from:{x:e.x,y:e.y},to:other,mask,art:cast.element,start:game.time,flight:.12,scale:.6});
+  registerContact(other,mask,true);
+  if(other.contact.dir==null){
+    other.contact.dir=Math.atan2(other.y-e.y,other.x-e.x);
+    other.contact.travel=.12;other.contact.seed=cast.fxSeed;
+  }
   strike(other,damage*.35,elements[cast.element].light,0,'蛇尾追擊');
 }
 function markImpact(e,mask){
@@ -72,17 +77,17 @@ function baseEffect(e,element,strength=1) {
 }
 // Contact art outlives a defeated sprite. Successive damage pulses refresh the
 // light, not the age of the material. A simultaneous fusion is its own strand.
-function registerContact(target,mask,weak=false,weather=null){
+function registerContact(target,mask,weak=false,weather=null,hostileShot=false){
   if(!spellMaterials[mask])return;
   const list=game.siege.contacts??=[];
   const time=game.time;
   const old=target.contact;
-  if(old && old.mask===mask && old.weather===weather && time-old.start<.49){
+  if(old && old.mask===mask && old.weather===weather && !!old.hostileShot===hostileShot && time-old.start<.49){
     old.pulse=time;
     if(!weak)old.weak=false;
     return;
   }
-  const contact={mask,target,weak,weather,start:time,pulse:time};
+  const contact={mask,target,weak,weather,hostileShot,start:time,pulse:time};
   target.contact=contact;
   list.push(contact);
 }
@@ -109,7 +114,7 @@ const impactMotion=[
 ];
 function impactArtAt(contact,time){
   const {target:e,mask,weak,weather}=contact;
-  const elapsed=time-contact.start,flash=time-contact.pulse;
+  const elapsed=magicVolume.tick(time-contact.start)/30,flash=time-contact.pulse;
   if(elapsed<0||elapsed>=.8)return;
   const r=Math.min(32,(e.radius||13)*modelScale)*(weak?.59:1);
   const quiet=matchReducedMotion.matches;
@@ -117,56 +122,50 @@ function impactArtAt(contact,time){
   const smooth=n=>{n=clamp(n,0,1);return n*n*(3-2*n);};
   const t=elapsed/.8;
   const fade=1-smooth((t-.62)/.38);
-  const seed=e.phase||0;
+  const seed=contact.seed??e.phase??0;
   const angle=contact.dir??(-Math.PI/2+.36*Math.sin(seed));
-  const push=quiet?0:drift*r*smooth(t*1.45);
-  const cx=e.x,cy=(contact.mapOnly||weather?Math.min(MAP_FX_EDGE-2,e.y):e.y)-r*.60;
-  const x=cx+Math.cos(angle)*push,y=cy+Math.sin(angle)*push*.58;
-  const build=quiet?1:smooth(elapsed/rise);
-  const tip=y-(quiet?0:r*lift*smooth(t*1.65));
-  const core=r*(.16+.84*build);
+  const travel=quiet?0:contact.travel||0;
+  const reach=smooth(elapsed/(travel+.08));
+  const co=Math.cos(angle),si=Math.sin(angle);
+  // The very first glint is a real hit. Its entry point lies on the near
+  // side of the body. The travelling front then feeds that same root.
+  const transfer=quiet?0:r*(.64*(reach-1)+drift*smooth(t*1.45));
+  const x=e.x+co*transfer;
+  const limit=contact.mapOnly||weather;
+  const y=(limit?Math.min(MAP_FX_EDGE-2,e.y):e.y)-r*.6+si*transfer*.68;
+  const u=quiet?t:Math.max(0,elapsed-.53*travel)/(.8-.53*travel);
+  const build=quiet?1:smooth(u*.8/rise);
+  const tip=y-(quiet?0:r*lift*smooth(1.65*u));
   const busy=(game.siege.contacts?.length||0)>10;
   const close=!weak&&!quiet&&(!busy||e.boss||e.captain);
-  // Only the glint restarts on a repeated pulse. Its footprint follows
-  // existing growth, including the delayed ember on the same flame.
-  const glint=1-smooth(flash/.19);
-  ctx.save();
-  ctx.globalAlpha*=fade;
-  magicVolume.light(mask,cx,cy,r*(.79+1.65*build),(.3*build+.49*glint)*(quiet?.48:1));
-  if(!quiet && glint>0)magicVolume.mist(mask,cx,cy,r*(.52+build*1.3)*glint,elapsed);
+  const glint=1-smooth(flash/.17);
+  ctx.save();ctx.globalAlpha*=fade;
+  magicVolume.light(mask,x,y,r*(.81+1.69*build),(.26*build+.54*glint)*(quiet?.48:1));
+  if(!quiet&&elapsed<travel+.14&&!weather){
+    // Compress the incoming tail along its tangent at impact.
+    const left=1-smooth(elapsed/(travel+.14));
+    const length=r*(.25+1.6*left);
+    ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+    ctx.globalAlpha*=left;
+    const color=spellMaterials[mask].ink;
+    const g=ctx.createLinearGradient(-length,0,r*.3,0);
+    g.addColorStop(0,color+'00');g.addColorStop(.68,color);g.addColorStop(1,'#fffde7');
+    ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(-length,0);
+    ctx.quadraticCurveTo(r*.47,-r*.55,r*.25,0);
+    ctx.quadraticCurveTo(r*.47,r*.55,-length,0);ctx.fill();ctx.restore();
+  }
+  if(!quiet && glint>0)magicVolume.mist(mask,x,y,r*(.52+build*1.3)*glint,elapsed);
   if(!weak){
-    crown(mask,cx,cy+r*.47,r*(.45+3.45*smooth(elapsed/(rise*.79))),elapsed,.78);
+    crown(mask,x,y+r*.47,r*(.31+3.56*smooth(u*.8/(rise*.79))),u*.8,.76);
     if(close){
-      afterglow(mask,x,y+r*.38,core*2.24,elapsed,seed);
-      // Local trails come out of the hit. Fire forks into three tongues,
-      // water curls outwards, stone breaks the surface, wind winds upwards.
-      const stride=mask===1?3:2;
-      for(let k=0;k<stride;k++){
-        const v=clamp((elapsed-.054*k)/(.8-.054*k),0,1);
-        if(v<=0)continue;
-        const swell=Math.sin(Math.PI*smooth(v));
-        const side=k%2?1:-1;
-        const size=r*swell*(1-.13*k);
-        if(mask===1){
-          const lean=(k-1)*r*.57*build+Math.sin(seed+k+v*7)*size*.18;
-          magicVolume.mist(1,cx+lean,cy-size*.33,size*2.44,v*.81+k*.12,size*(1.42-.31*k));
-        }else if(mask===2){
-          const arc=angle+side*(.46+v*.9);
-          magicVolume.mist(2,x+Math.cos(arc)*r*build,y+Math.sin(arc)*r*build*.6,
-             size*1.8,v*.85,size*.58);
-        }else if(mask===4){
-          magicVolume.crystal(4,cx+side*size*.64,cy+r*.38,0,size*.48,size*1.69,seed+side*v,side*size*.43);
-        }else if(mask===8){
-          const a=angle+Math.PI*k+v*6;
-          magicVolume.mist(8,x+Math.cos(a)*size,tip+Math.sin(a)*size*.6,2.08*size,v*.83,size*.44);
-        }
-      }
-      if(mask&(mask-1))magicVolume.aerial(mask,x,tip,core*.65*fade,elapsed,angle,seed);
+      const size=r*(.13+.94*build)*fade;
+      magicVolume.crest(mask,x,y,size,u,angle,seed,false);
+      if(mask===1||mask===8)afterglow(mask,x,tip+r*.38,size*1.87,u*.8,seed,true);
     }
   }
-  magicVolume.bloom(mask,x,tip+r*.32,r*(.56+3.87*build),elapsed,.94,seed%2>1?-1:1);
+  magicVolume.bloom(mask,x,tip+r*.29,r*(.45+3.61*build),u*.8,.94,seed%2>1?-1:1);
   // Rime grows from the impact, not a complete ice crown on the first frame.
-  if(weather==='frost'&&!quiet){
+  if((weather==='frost'||contact.ice)&&!quiet){
     for(let i=-1;i<=1;i++){
       const u=clamp((t-.08*Math.abs(i))*1.25,0,1);
       const k=Math.sin(u*Math.PI);

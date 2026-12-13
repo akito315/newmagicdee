@@ -295,15 +295,15 @@ function columnHit(e,x,r=32,column=e.telegraph?.column,source=e){
   const a={x:source.x,y:source.y-22};
   const joints=column?[a,column,{x,y:WALL_TOP}]:[a,{x,y:e.y+30}];
   (game.rays??=[]).push({joints:[...joints,{x,y:WALL_BOTTOM}],x,r,mask:1<<e.element,start:game.time});
-  queueBattleSpell({x,y:34},{x,y:WALL_TOP},'single',e.element,1<<e.element,false,30);
+  queueBattleSpell({x,y:34},{x,y:WALL_TOP},'single',e.element,1<<e.element,false,30).hostileShot=true;
   for(const actor of [game.player,...game.siege.clones])if(Math.abs(x-actor.x)<r+10)
     hurtActor(actor,e.boss?16:10,e);
 }
 function pointHit(e,x,y,r,damage){
   const p={x,y};
-  queueBattleSpell(p,p,'pair',e.element,1<<e.element,false,r);
+  queueBattleSpell(p,p,'pair',e.element,1<<e.element,false,r).hostileShot=e.skin!==21;
   for(const actor of [game.player,...game.siege.clones])if(distance(actor,p)<r+10){
-    shotEnd(actor,e.element,x-e.x,y-e.y,61);hurtActor(actor,damage,e);
+    shotEnd(actor,e.element,x-e.x,y-e.y,61,e.skin===21);hurtActor(actor,damage,e);
   }
 }
 function bellPoint(a,t){

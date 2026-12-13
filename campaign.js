@@ -157,14 +157,14 @@ function updateVolleys(){
     if(game.time<b.start+b.delay+1.08)return true;
     soundscape.play('land',b.element);
     soundscape.play(b.element===1?'splash':'collapse');
-    queueBattleSpell(b,b,'pair',b.element,1<<b.element,false,b.r);
+    queueBattleSpell(b,b,'pair',b.element,1<<b.element,false,b.r).hostileShot=true;
     const fort=nearestFort(b,b.r);
     if(fort){
       shotEnd(fort,b.element,b.x-b.origin.x,b.y-b.origin.y,84);
-      registerContact(fort,1<<b.element);damageFort(fort,b.damage);
+      registerContact(fort,1<<b.element,false,null,true);damageFort(fort,b.damage);
     }else for(const actor of [game.player,...game.siege.clones])if(distance(b,actor)<b.r+12){
       shotEnd(actor,b.element,b.x-b.origin.x,b.y-b.origin.y,84);
-      if(hurtActor(actor,b.damage,b.source))registerContact(actor,1<<b.element);
+      if(hurtActor(actor,b.damage,b.source))registerContact(actor,1<<b.element,false,null,true);
     }
     return false;
   });

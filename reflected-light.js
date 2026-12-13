@@ -73,7 +73,7 @@ const reflectedLight=(()=>{
         add(m,o.x+.52*g.reach*Math.cos(g.angle),o.y+.52*g.reach*Math.sin(g.angle),g.reach*.86,power);
       }else{
         const arc=f.type==='straight';
-        const u=quiet?1:Math.min(1,.07+t*(arc?2.9:4.7));
+        const u=quiet?1:spellMotion.fraction(f.type,t);
         const side=arc?65*Math.sin(u*TAU):0;
         const c=Math.cos(g.angle),s=Math.sin(g.angle);
         add(m,o.x+c*u*g.reach-s*side,o.y+s*u*g.reach+c*side,104+g.size,power);

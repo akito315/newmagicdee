@@ -1,4 +1,10 @@
-# 鋤DEE魔法守城 · Prototype 0.6e
+# 鋤DEE魔法守城 · Prototype 0.6f
+
+## 0.6f · 霜落岩裂
+
+普通同花出手即可截停已擺出的蜘蛛后吊鐘，敵方光束與舊遠攻餘效同步清走。暴風雪逐點落冰結霜，裂地震波沿岩縫抬起岩層。四種基礎及十一種進階屬性重新銜接出手、命中和餘效。
+
+[改動及實測](design/0.6f.md) · [施法動作研究](design/author-spell-study-2026-12-14.md)
 
 [開始守城](https://akito315.github.io/newmagicdee/) · [0.5f 畫面與測試](design/0.5f.md) · [語音來源及檢查](design/0.5b-audio.md) · [原始規格](design/0.5a-author.md)
 

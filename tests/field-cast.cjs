@@ -34,7 +34,10 @@ const assert=require('node:assert/strict');
     await page.evaluate(()=>changeSelection(game.hand[0].id));
     await page.keyboard.press('Space');
     await page.mouse.move(650,384);
-    await page.keyboard.down('d');await page.waitForTimeout(130);await page.keyboard.up('d');
+    await page.keyboard.down('d');
+    // Wait for an actual movement tick, even on a cold software renderer.
+    await page.waitForFunction(()=>game.player.x>640,undefined,{timeout:2500});
+    await page.keyboard.up('d');
     assert(await page.evaluate(()=>game.player.x>640 && Math.abs(liveHandAim().x-650)<2));
     await page.mouse.click(650,384);
     assert.deepEqual(await page.evaluate(()=>[mouseAim,game.handsPlayed,game.player.mana]),[false,1,5]);
@@ -80,6 +83,41 @@ const assert=require('node:assert/strict');
           check(game.bullets.length===(type==='flush' && el===3?0:1),'cleared new shot '+type+el);
           cases++;
         }
+      }
+      // An airborne bell computes damage directly, outside the bullet arrays.
+      // Prove the unprotected swing connects first, then cancel it mid-flight.
+      for(const el of [-1,0,1,2,3]){
+        restart();game.time=10;game.wave=44;
+        const spider=Object.assign(mob(640,208),{skin:24,boss:true,shooter:false,nextArt:90});
+        prepareArt(spider);spider.telegraph.at=game.time-.31;game.player.x=770;
+        const friendly=queueBattleSpell(game.player,spider,'single',2,4);
+        columnHit(spider,640);
+        pointHit(spider,630,340,31,10);
+        shotEnd(game.player,1);
+        registerContact(game.player,2,false,null,true);
+        const selfDestruct=Object.assign(mob(400,350),{skin:21,shooter:false});
+        pointHit(selfDestruct,400,350,21,10);
+        const old=game.siege.spellShows.slice();
+        if(el>=0){
+          castAt({x:640,y:254},hand('flush',el));
+          check(game.handsPlayed===1 && !spider.telegraph,'bell still live '+el);
+          check(!game.rays.length && !game.shotEnds.length && !game.player.contact,'old cues');
+          check(game.siege.spellShows.includes(friendly) && game.siege.spellShows.includes(old.at(-1)) &&
+            !game.siege.spellShows.some(f=>f.hostileShot),'wrong spell removed');
+        }
+        let hp=100;
+        for(let i=0;i<38;i++){update(1/60);hp=Math.min(hp,game.player.hp);}
+        check(hp===(el<0?84:100),'swing HP '+el+' '+hp);
+      }
+      for(let role=0;role<4;role++)for(let el=0;el<4;el++){
+        restart(role);game.time=10;
+        for(const skin of [7,11])Object.assign(mob(640,300),{skin,shot:.005,aimAngle:null});
+        for(let i=0;i<9;i++)update(1/60);
+        check(game.mortars.length && game.volley.length && game.bullets.length,'missing real volley');
+        for(const e of game.enemies)e.shot=100;
+        castAt({x:640,y:254},hand('flush',el));
+        check(game.handsPlayed===1 && !game.volley.length && !game.bullets.length && !game.mortars.length,'real volley not cleared');
+        for(let i=0;i<104;i++){update(1/60);check(game.player.hp===100,'residual damage');}
       }
       restart();barrage();game.player.mana=0;castAt(game.player,hand('royal',0));
       check(game.bullets.length===1 && game.mortars.length===1 && game.volley.length===1,'failed hand');

@@ -121,6 +121,7 @@ function tickIceBook(){
     if(game.time<s.at)return true;
     const e=s.target;
     markImpact(e,2);
+    e.contact.ice=true;e.contact.dir=Math.atan2(99,-32*s.side);
     strike(e,iceBookDamage*(1+affinityFor(1,e)),elements[1].light,0,'冰之書');
     soundscape.play('shard',1);
     return false;
@@ -135,9 +136,8 @@ function drawIceBook(time){
     ctx.globalAlpha=Math.min(1,t*5);
     magicVolume.light(2,s.target.x,s.target.y-10,24,.21+.43*p);
     if(!matchReducedMotion.matches){
-      ctx.translate(x,y);ctx.rotate(Math.PI-s.side*.31);
-      magicVolume.mist(2,0,16,32,t*.5);
-      magicVolume.crystal(2,0,16,0,5,35,t*3,0);
+      magicVolume.mist(2,x+5*s.side,y-14,32,t*.5);
+      spellMotion.shard(ctx,x,y,39,6,s.side*.31,t*3);
     }
     ctx.restore();
   }

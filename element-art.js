@@ -317,12 +317,8 @@ function drawBeamTraces(t){
     if(k>=1)continue;
     const m=l.mask,r=l.jump?2.1:3.7;
     ctx.save();ctx.globalCompositeOperation='screen';ctx.globalAlpha*=1-k*k;
-    for(const [w,col] of [[5,spellMaterials[m].ink+'36'],[2,spellMaterials[m].ink+'9a'],[.72,'#fff6d8']])lineArt(l.a,l.b,col,w*r);
+    spellMotion.link(ctx,m,l.a,l.b,k,r,l.at);
     magicVolume.light(m,l.a.x,l.a.y,32*(1-k),.8);
-    if(!matchReducedMotion.matches){
-      const u=easeOutFall(k*2.5);
-      magicVolume.mist(m,l.a.x+(l.b.x-l.a.x)*u,l.a.y+(l.b.y-l.a.y)*u,31-10*k,k*.33);
-    }
     magicVolume.light(m,l.b.x,l.b.y,19+25*k,.84);
     ctx.restore();
   }
@@ -382,24 +378,45 @@ function afterglow(m,x,y,r,age,phase,light=false){
   ctx.restore();
 }
 function fanLip(m,o,angle,spread,r,age,seed,busy){
-  if(age>=.5)return;
-  const q=matchReducedMotion.matches,steps=q?4:busy?6:10;
-  const u=age*2;
-  ctx.save();ctx.translate(o.x,o.y);
-  // Keep the contact edge fixed while the crown expands above and inward.
-  const fade=q?.45:Math.min(1,(1-u)*1.6);
-  ctx.globalAlpha*=fade;
-  ctx.beginPath();ctx.arc(0,0,r,angle-spread,angle+spread);
-  const ink=spellMaterials[m].ink;
-  for(const [w,a] of [[23,'22'],[9,'52'],[3,'bb']]){
-    ctx.lineWidth=w*(.64+u);ctx.strokeStyle=ink+a;ctx.stroke();
+  if(age>=.74)return;
+  const quiet=matchReducedMotion.matches,n=busy?22:44;
+  const u=quiet?.28:age/.74,ink=spellMaterials[m].ink;
+  const fade=quiet?.43:Math.min(1,(1-u)*1.7);
+  ctx.save();ctx.translate(o.x,o.y);ctx.rotate(angle);ctx.globalAlpha*=fade;
+  const g=ctx.createRadialGradient(0,0,.66*r,0,0,1.05*r);
+  g.addColorStop(0,ink+'00');g.addColorStop(.53,ink+'41');
+  g.addColorStop(.79,ink+'ae');g.addColorStop(.86,'#fffadaee');g.addColorStop(1,ink+'00');
+  const front=[],foam=[],back=[];
+  for(let i=0;i<=n;i++){
+    const v=i/n,a=spread*(2*v-1),edge=Math.sin(v*Math.PI)**.48;
+    const q=Math.sin(seed+v*23-u*7)*.041+Math.sin(v*57+seed+8*u)*.024;
+    const k=r*(1+edge*q*(.34+u)),h=r*edge*(.056+.24*u+q);
+    const x=Math.cos(a),y=Math.sin(a);
+    front.push([x*k,y*k]);foam.push([x*(k-h*.22),y*(k-h*.22)]);
+    back.push([x*(k-h),y*(k-h)]);
   }
-  if(!q)for(let i=0;i<=steps;i++){
-    const b=angle-spread+2*i*spread/steps,s=seed+i*8.53;
-    const x=r*Math.cos(b),y=r*Math.sin(b);
-    const d=r*spread*(.42+.09*Math.cos(s));
-    crown(m,x,y,d,age,.87,i%2?1:-1);
-    if(!busy)afterglow(m,x,y,d*.58,age,s,true);
+  function paint(l,r,color){
+    ctx.beginPath();ctx.moveTo(...l[0]);
+    for(const p of l)ctx.lineTo(...p);
+    for(let i=r.length-1;i>=0;i--)ctx.lineTo(...r[i]);
+    ctx.closePath();ctx.fillStyle=color;ctx.fill();
+  }
+  paint(front,back,g);paint(front,foam,ink+'51');
+  if(!quiet){
+    const N=busy?6:11;
+    for(let i=0;i<N;i++){
+      const s=seed+i*2.4,a=spread*(2*(i+.5+.38*Math.sin(s))/N-1);
+      const R=r*(.937+.04*Math.cos(s)+.022*Math.sin(5*u+s));
+      const x=Math.cos(a)*R,y=Math.sin(a)*R;
+      const d=r*spread*(.22+.093*Math.sin(s*3))*(.53+.82*Math.sin(u*Math.PI));
+      ctx.save();ctx.translate(x,y);ctx.rotate(a);
+      ctx.scale(.65,1.9);ctx.globalAlpha*=.56;
+      if(m===7||m===13)magicVolume.mist(1,0,0,d,u*.8+.17*i);
+      else magicVolume.mist(m,0,0,d,u*.8+.17*i);
+      ctx.restore();
+      if(i%3===1)magicVolume.crest(m,x,y,d*.47,u,a,s,true);
+      if(!busy)afterglow(m,x,y,d*.69,age,s,true);
+    }
   }
   ctx.restore();
 }

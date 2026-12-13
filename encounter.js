@@ -99,10 +99,10 @@ function lineEntry(b,dx,dy,a,z){
   const x=a.x-b.x,y=a.y-b.y,t=(x*py-y*px)/D,u=(x*dy-y*dx)/D;
   return t>=0&&u>=0&&u<=1?t:Infinity;
 }
-function shotEnd(p,element,vx=0,vy=1,size=49){
+function shotEnd(p,element,vx=0,vy=1,size=49,melee=false){
   const ends=game.shotEnds??=[];
   if(ends.length>=48)ends.shift();
-  ends.push({x:p.x,y:p.y,m:1<<(element??0),angle:Math.atan2(vy,vx),size,at:game.time});
+  ends.push({x:p.x,y:p.y,m:1<<(element??0),angle:Math.atan2(vy,vx),size,melee,at:game.time});
 }
 function moveHostileShot(b,dt){
   if(b.spent)return;
@@ -142,13 +142,13 @@ function moveHostileShot(b,dt){
   }
   b.spent=true;
   shotEnd(b,b.element,b.vx,b.vy);
-  if(kind==='fort'){registerContact(hit,1<<b.element);damageFort(hit,b.damage);}
+  if(kind==='fort'){registerContact(hit,1<<b.element,false,null,true);damageFort(hit,b.damage);}
   else if(kind==='parry')interceptAt(b,hit);
   else if(kind==='thread'||kind==='bridge'){hit.charges--;soundscape.play('block');}
   else if(kind==='shade'){hit.hp--;soundscape.play('block');}
-  else if(kind==='echo'){if(hurtActor(hit,b.damage,b.source))registerContact(hit,1<<b.element);}
+  else if(kind==='echo'){if(hurtActor(hit,b.damage,b.source))registerContact(hit,1<<b.element,false,null,true);}
   else if(!absorbShot(b)){
-    if(!phaseActive()&&p.invulnerable<=0)registerContact(p,1<<b.element);
+    if(!phaseActive()&&p.invulnerable<=0)registerContact(p,1<<b.element,false,null,true);
     damagePlayer(b.damage,b.source);
   }
 }

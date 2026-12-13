@@ -454,7 +454,13 @@ function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊
     (game.beamTraces??=[]).push({a:shot.from,b:shot.to,mask:beam.mask,at:game.time,jump:beam.links.length>1});
   }
   else game.siege.shots.push(shot);
-  if(mask || element!==null)markImpact(enemy,mask || 1<<element);
+  if(mask || element!==null){
+    markImpact(enemy,mask || 1<<element);
+    if(enemy.contact.dir==null){
+      enemy.contact.dir=Math.atan2(enemy.y-origin.y,enemy.x-origin.x);
+      enemy.contact.travel=beam?.09:.22;
+    }
+  }
   const factor = mask ? 1+maskAffinity(mask,enemy,weights) : element === null ? 1 : 1+affinityFor(element,enemy);
   strike(enemy, damage * factor, elements[element]?.light || '#c9deef',.35,source);
   return shot;
@@ -571,12 +577,23 @@ function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source
 
 // One defensive pulse per successful hand. Echoes and recurring damage
 // are not new hands. In-flight components must not pay out kills or loot.
-const rangedArts=new Set([16,17,19,20,22,23,25,29,30,31,32,33,36,37]);
+const rangedArts=new Set([16,17,19,20,22,23,24,25,29,30,31,32,33,36,37]);
 function dispelBarrage(){
   const t=game.time;
   const shards=game.bullets.slice(0,48).map(b=>({x:b.x,y:b.y,start:t}));
   game.bullets.length=game.mortars.length=game.volley.length=0;
   if(game.rays)game.rays.length=0;
+  // Shots, rays and delayed boss strikes have separate render lifetimes.
+  // Remove only hostile ranged entries. A friendly spell can share the same
+  // material, position and start time as a hostile one.
+  const s=game.siege;
+  s.spellShows=s.spellShows.filter(f=>!f.hostileShot);
+  if(game.shotEnds)game.shotEnds=game.shotEnds.filter(f=>f.melee);
+  if(s.contacts)s.contacts=s.contacts.filter(f=>{
+    if(!f.hostileShot)return true;
+    if(f.target.contact===f)delete f.target.contact;
+    return false;
+  });
   for(const e of game.enemies){
     if(e.hp<=0)continue;
     if(e.part){
@@ -610,6 +627,7 @@ function pulseField(field) {
     if (field.kind === 'quake') { enemy.shot = Math.max(enemy.shot,1.5*controlScale(enemy)); enemy.siegeTime = game.time+2*controlScale(enemy); }
     const contactMask={frost:2,sand:12,fire:1,gale:8,quake:4}[field.kind];
     registerContact(enemy,contactMask,false,field.kind);
+    enemy.contact.seed=field.turn*TAU+enemy.x*.028;
     const ramp = field.kind === 'fire' ? 1 + .2*(game.time-field.start) : 1;
     const hp=enemy.hp;
     strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0],true);
@@ -633,6 +651,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   const directTool = s.role===3 && (global || !nearest(cast.point,s.units,30));
   if (!kind && (s.role!==3 || directTool)) {
     const event=queueBattleSpell(cast.origin,cast.point,type,cast.element,cast.elementMask);
+    cast.fxSeed=event.turn;
     event.geometry=cast;
   }
   if (s.role===1 || (s.role===2 && type!=='four') || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind || (global && s.role!==3));
@@ -648,7 +667,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   if(echoes.length) cast.fusedTargets=new Set();
   for (const {clone,rates,weather} of echoes) {
     if(clone.hp<=0 || game.time>=clone.end || !s.clones.includes(clone)) continue;
-    clone.castAt=game.time;clone.poseKind='card';clone.castMask=cast.elementMask;
+    clone.castAt=game.time;clone.poseKind='card';clone.castMask=cast.elementMask;clone.castMapOnly=cast.mapOnly;
     if(weather) {
       const power=clone.power*clone.hitMultiplier*rates.damageRate*cloneOutput;
       weatherPower.set(weather,(weatherPower.get(weather) || 0)+power);
@@ -661,8 +680,9 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
     const point=target ? {x:target.x,y:target.y} : {x:clone.x+span*Math.cos(aim.angle),y:clone.y+span*Math.sin(aim.angle)};
     if(type==='four')faceDirection(clone,0,-1);
     else faceDirection(clone,point.x-clone.x,point.y-clone.y);
-    queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true).geometry={...aim,sweepTimes:cast.sweepTimes,angle:Math.atan2(point.y-clone.y,point.x-clone.x)};
-    game.casts.push({...cast,...aim,...rates,origin:{x:clone.x,y:clone.y},point,angle:Math.atan2(point.y-clone.y,point.x-clone.x),
+    const show=queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true);
+    show.geometry={...aim,sweepTimes:cast.sweepTimes,angle:Math.atan2(point.y-clone.y,point.x-clone.x)};
+    game.casts.push({...cast,...aim,...rates,fxSeed:show.turn,origin:{x:clone.x,y:clone.y},point,angle:Math.atan2(point.y-clone.y,point.x-clone.x),
       echo:true,echoPower:clone.power,echoMultiplier:clone.hitMultiplier});
   }
   // Add each caster's damage while applying a weather status only once.
@@ -1229,11 +1249,8 @@ function drawSiege(time) {
     const x=shot.from.x+(shot.to.x-shot.from.x)*u,y=shot.from.y+(shot.to.y-shot.from.y)*u;
     ctx.save();ctx.globalAlpha=Math.min(1,(.32-time+shot.start)*10);
     // Bolts resolve instantly. Anchor the trailing head to its impact with a thin initial beam.
-    if(shot.mask&&u<1){
-      ctx.save();ctx.globalAlpha*=.68*(1-u);
-      ctx.strokeStyle=spellMaterials[shot.mask].ink;ctx.lineWidth=1.65;
-      ctx.beginPath();ctx.moveTo(shot.from.x,shot.from.y);ctx.lineTo(shot.to.x,shot.to.y);ctx.stroke();
-      ctx.restore();
+    if(shot.mask){
+      spellMotion.link(ctx,shot.mask,shot.from,shot.to,clamp((time-shot.start)/.32,0,1),1.7*(shot.scale??1),shot.start);
     }
     const swell=clamp((u-.7)/.3,0,1);
     if(shot.mask)magicVolume.mist(shot.mask,x,y,(35+17*swell)*(shot.scale??1),time-shot.start);

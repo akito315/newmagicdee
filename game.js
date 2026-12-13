@@ -1465,6 +1465,7 @@ function castAt(point, cards = chosenCards()) {
   soundscape.hero(game.handsPlayed%3===2?'draw':'cast');
   scoreTier(type);
   cast.mapOnly=type==='royal'||!!fieldType(type,cards);
+  game.player.castMapOnly=cast.mapOnly;
   if (game.spellCombo && runRandom() < .5) {
     game.followUps.push({cast:{...cast,point:{...point}}, type, cards:cards.slice(), echoes:echoes.filter(e=>e.clone.spellCombo), due:game.time+.35});
   }
@@ -1550,14 +1551,7 @@ function advanceCasts() {
       if(enemy.contact){
         const contact=enemy.contact;
         if(cast.mapOnly)contact.mapOnly=true;
-        if(contact.dir==null){
-          const radial=cast.spell.shape==='area',o=radial?cast.point:cast.origin;
-          contact.dir=sweep?(enemy.x>=o.x?0:Math.PI):Math.atan2(enemy.y-o.y,enemy.x-o.x);
-          if(cast.spell===spells.straight){
-            const d=(enemy.x-o.x)*Math.cos(cast.angle)+(enemy.y-o.y)*Math.sin(cast.angle);
-            contact.dir=cast.angle+Math.atan(65*TAU/cast.reach*Math.cos(TAU*d/cast.reach));
-          }
-        }
+        spellMotion.bind(contact,cast,enemy);
       }
       if(enemy.part){if(enemy.hp<=0)defeat(enemy);continue;}
       snakeBounce(cast,enemy,cast.echo ? damage*cloneOutput : damage);
@@ -2740,6 +2734,7 @@ function drawHeroAction(sprite,p,time){
     const mask=kind==='card'&&p.castMask?p.castMask:[1,5,11,8][role];
     const x=dx+Math.sin(angle)*[21,15,21,19][role],y=-24+dy-12*Math.cos(angle);
     magicVolume.light(mask,x,y,18+12*reach,pulse*(quiet?.22:.53));
+    if(kind==='card' && !p.castMapOnly)spellMotion.grip(ctx,mask,x,y,angle,age,cue);
     if(role===1){
       for(const side of [-1,1]){
         const point=conductorGrip(p,time,side,m);
@@ -2978,11 +2973,11 @@ function render(time) {
   drawIceBook(time);
   paintDuoFx(time);
   drawAcademyTechnique(time);
-  drawFrontierWarnings(time);
   for(const contact of game.siege.contacts||[]){
     if(contact.weather || contact.mapOnly)overField(impactArtAt,contact,time);
     else impactArtAt(contact,time);
   }
+  drawFrontierWarnings(time);
   for(const enemy of game.enemies)drawHazards(enemy,time);
   drawMortars(time);
   if(game.wardUntil>time){
