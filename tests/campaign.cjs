@@ -80,7 +80,11 @@ console.log(await page.evaluate(async()=>{
  for(let i=0;i<52;i++){update(.045);render(game.time);}
  summary.puppets=game.siege.units.length;
  fresh();const before=samples.length;
- for(const name of Object.keys(cues))soundscape.play(name);
+ // Element impacts share a polyphony limit. Send them on distinct audio ticks.
+ for(const name of Object.keys(cues)){
+   if(name.startsWith('element'))await new Promise(done=>setTimeout(done,145));
+   soundscape.play(name);
+ }
  summary.audio=Object.entries(cues).filter(([k,vs])=>!vs.some(v=>samples.includes(v[0]))).map(([k])=>k);
  summary.samples=samples.length-before;
  assert(!summary.audio.length,'missing sounds '+summary.audio);

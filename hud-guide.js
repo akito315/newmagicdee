@@ -16,7 +16,7 @@ function guideDetails(button) {
     const descriptions=[
       '分身複製召喚時嘅 HP、能力、裝備同增幅，跟你同步出牌。各自有血量，造成 90% 傷害，承受 110% 傷害。',
       '你同傀儡可以一齊邊行邊射，傀儡喺你 18 個身位內沿牆頂巡守。每具射程 450。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。普通傀儡可合擊。',
-      '短按拋到牆前，按住加距，放手向正北拋出。用元素牌打中可附魔，每枚最多引爆 '+trapBlastLimit(s)+' 次。',
+      '每格拋 '+((s.trident?3:1)*s.summonFactor)+' 枚。按住加距至 400，撞雷向北續彈 112。元素牌可附魔，每枚最多爆 '+trapBlastLimit(s)+' 次。',
       '在城牆前緣架塔，再向敵人出牌指揮連射。彈射最多連跳十一個敵人。'
     ];
     return ['固有技能 · Lv '+(s.tier+1),signatureNames[s.role],descriptions[s.role],

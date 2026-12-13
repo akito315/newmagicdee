@@ -1,11 +1,11 @@
 'use strict';
 
 const soundscape=(()=>{
-  let context,output,bank,loading,muted=false,soft=false,beat=0,nextBeat=0;
+  let context,output,bank,loading,sceneId=-1,muted=false,soft=false,beat=0,nextBeat=0;
   const buses={},last=new Map();
   const volume={music:.46,effects:.7,voice:.8};
-  const loud={drop:.075,turn:.05,cloth:.08,servo:.06,trigger:.17,tail:.06,release:.075,click:.115,hiss:.075,splash:.14,milestone:.52,gate:.48,rift:.6,warning:.52,win:.4,lose:.4,combo:.055,step:.07,impact:.095,death:.11,wing:.05,bolt:.10,enemy:.12};
-  const intervals={drop:.09,turn:.2,servo:.18,hiss:.18,splash:.18,tail:.2,release:.16,trigger:.16,stone:.15,combo:.09,step:.13,wing:.28,impact:.06,enemy:.09,bolt:.06,death:.12,gate:.15,armor:.13,charge:.24};
+  const loud={tread:.075,scurry:.042,flap:.08,flyby:.052,shard:.08,land:.13,drop:.075,turn:.05,cloth:.08,servo:.06,trigger:.17,tail:.06,release:.075,click:.115,hiss:.075,splash:.14,milestone:.52,gate:.48,rift:.6,warning:.52,win:.4,lose:.4,combo:.055,step:.07,impact:.095,death:.11,wing:.05,bolt:.10,enemy:.12};
+  const intervals={tread:.2,scurry:.17,flap:.32,flyby:.2,shard:.17,land:.2,drop:.09,turn:.2,servo:.18,hiss:.18,splash:.18,tail:.2,release:.16,trigger:.16,stone:.15,combo:.09,step:.13,wing:.28,impact:.06,enemy:.09,bolt:.06,death:.12,gate:.15,armor:.13,charge:.24};
   for(const name in volume){
     const slider=document.getElementById('volume-'+name);
     try{
@@ -19,8 +19,59 @@ const soundscape=(()=>{
       if(context)level(name);
     };
   }
+  const selector=document.getElementById('speech-language');
+  try{selector.value=localStorage.getItem('newmagicdee.speech')==='en'?'en':'ja';}catch{}
+  const speech={},spoken=new Map();
+  let pending=0,active=null,serial=0,duck=false;
+  function loadSpeech(lang){
+    return speech[lang]??=fetch('assets/voices-'+lang+'.mp3?v=0.5b')
+      .then(r=>{if(!r.ok)throw Error('Voice HTTP '+r.status);return r.arrayBuffer();})
+      .then(b=>context.decodeAudioData(b))
+      .catch(error=>{delete speech[lang];console.warn('Missing speech',error);return null;});
+  }
+  function hush(reset=false){
+    serial++;pending=0;
+    if(active){active.source.stop();active=null;}
+    if(reset)spoken.clear();
+    duck=false;if(context)level('music');
+  }
+  async function say(actor,event,priority=1){
+    const lang=selector.value,key=actor+'.'+event,entry=lines[lang][key];
+    if(!entry || !context || muted || volume.voice===0)return;
+    const now=context.currentTime;
+    const mob=actor.startsWith('e');
+    const cooldown=priority>=4?0:mob?8:event==='skill'?4:7;
+    if(now-(spoken.get(key)??-100)<cooldown || (active && priority<=active.priority && priority<4))return;
+    if(priority<3 && now-(spoken.get('any')??-100)<(mob?3.8:2.4))return;
+    if(mob && priority<3 && now-(spoken.get('enemy')??-100)<6)return;
+    if(pending>priority)return;
+    pending=priority;
+    const id=++serial,clip=await loadSpeech(lang);
+    if(id===serial)pending=0;
+    if(!clip || id!==serial || muted || context.currentTime-now>1.5)return;
+    const source=context.createBufferSource(),amp=context.createGain();
+    source.buffer=clip;source.connect(amp).connect(buses.voice);
+    const at=context.currentTime;
+    amp.gain.value=mob?.69:.94;
+    if(active){
+      active.amp.gain.setTargetAtTime(0,at,.009);
+      active.source.stop(at+.035);
+    }
+    active={source,priority,amp};
+    duck=true;level('music');
+    spoken.set(key,at);spoken.set('any',at);if(mob)spoken.set('enemy',at);
+    source.onended=()=>{if(active?.source===source){active=null;duck=false;level('music');}};
+    source.start(at,entry[0],entry[1]);
+  }
+  function hero(event,priority=2){
+    if(game)say('h'+game.siege.role,event,priority);
+  }
+  selector.onchange=async()=>{
+    try{localStorage.setItem('newmagicdee.speech',selector.value);}catch{}
+    hush(true);await start();say('h'+(game?.siege?.role??0),'intro',4);
+  };
   function level(name){
-    const scale=name==='music' && soft?.32:1;
+    const scale=name==='music'?(soft?.32:duck?.44:1):1;
     buses[name].gain.setTargetAtTime(volume[name]*scale,context.currentTime,.08);
   }
   function sample(name,start,rate,gain,bus='effects'){
@@ -37,16 +88,21 @@ const soundscape=(()=>{
     nextBeat=Math.max(nextBeat,context.currentTime+.015);
     const boss=game?.enemies.some(e=>e.boss);
     const scene=mode==='win'?4:mode==='lose'?5:mode==='title'||mode==='roster'?0:boss || game?.gate<32 || game?.player.hp<28 ? 3 : game?.wave%10>=5?2:1;
+    if(sceneId!==scene){
+      sceneId=scene;beat=0;
+      nextBeat=Math.min(nextBeat,context.currentTime+.075);
+    }
     while(nextBeat<context.currentTime+.14){
       const pitch=movements[scene][beat%128],step=beat%8;
-      if(step%2===0 || scene>1)sample('harp',nextBeat,2**((pitch-69)/12),.18,'music');
-      if(step%4===0){
-        const root=[45,41,48,40][Math.floor(beat/8)%4];
-        for(const interval of [0,7,12])sample('choir',nextBeat,2**((root+interval-57)/12),.095,'music');
-      }
-      if(scene>0 && scene<4 && (step===0 || step===4 || (scene>=2 && step===6) || (scene===3 && step===3)))sample('drum',nextBeat,step===0?.82:1.1,.31,'music');
-      if((scene===0 || scene===4) && step===2)sample('chime',nextBeat,.5,.065,'music');
-      nextBeat+=30/[84,103,118,132,112,72][scene];
+      const root=[[45,43,41,40],[45,48,41,40],[45,45,41,40],[45,46,41,40],[45,43,48,45],[45,41,40,40]][scene][Math.floor(beat/8)%4];
+      const brisk=scene>0 && scene<4;
+      const eighth=30/[98,120,136,154,125,78][scene];
+      const lead=2**((pitch+(scene===3||scene===5?12:0)-69)/12);
+      sample('pulse',nextBeat,lead,step===0?.137:.105,'music');
+      if(step%2===0 || scene===3)sample('triangle',nextBeat,2**((root-45+(step===4?7:0))/12),.205,'music');
+      if(step%2===1 || scene===2)sample('square',nextBeat+eighth/2,2**((root+[24,31,36,31][beat%4]-69)/12),.067,'music');
+      if(brisk)sample('noise',nextBeat,step%4===2?1.35:.7,step%2===0?.106:.038,'music');
+      nextBeat+=eighth;
       beat++;
     }
   }
@@ -63,14 +119,15 @@ const soundscape=(()=>{
     }
     try{
       await context.resume();
-      if(!loading)loading=fetch('assets/score.mp3').then(r=>r.arrayBuffer()).then(data=>context.decodeAudioData(data)).then(decoded=>{
+      loadSpeech(selector.value);
+      if(!loading)loading=fetch('assets/score.mp3?v=0.5b').then(r=>r.arrayBuffer()).then(data=>context.decodeAudioData(data)).then(decoded=>{
         bank=decoded;setInterval(schedule,55);schedule();
       });
       await loading;
     }catch(error){loading=null;console.warn('Audio unavailable',error);}
   }
   function toggle(){
-    muted=!muted;
+    muted=!muted;if(muted)hush();
     if(output)output.gain.setTargetAtTime(muted?0:.84,context.currentTime,.014);
     return muted;
   }
@@ -78,6 +135,11 @@ const soundscape=(()=>{
   function play(name,element=0){
     if(!bank || muted || context.state!=='running' || !cues[name])return;
     const now=context.currentTime;
+    if(name.startsWith('element')){
+      if(now-(last.get('material')??-100)<.115)return;
+      last.set('material',now);
+      sample(name,now,1,.095);return;
+    }
     if(now-(last.get(name)??-100)<(intervals[name]??.045))return;
     last.set(name,now);
     const rate=[1,1.29,.76,1.54][element%4]||1;
@@ -98,10 +160,12 @@ const soundscape=(()=>{
     const group=(enemy.boss?'boss':'mob')+action;
     if(now-(last.get(group)??-1)<gap)return;
     last.set(group,now);
+    const major=action==='arrive'||action==='phase';
+    if(action!=='charge'||enemy.skin===8)say('e'+enemy.skin,action==='charge'?'attack':action,major?4:enemy.boss?2:1);
     const pitch={arrive:.82,phase:.7,charge:1.15,attack:1,siege:.92,hurt:1.34,death:.68}[action];
     sample('beast'+enemy.skin,now,pitch*(.96+Math.random()*.08),enemy.boss?.22:action==='hurt'?.038:.072);
   }
-  return {start,toggle,quiet,play,creature};
+  return {start,toggle,quiet,play,creature,hero,hush,say};
 })();
 window.addEventListener('pointerdown',soundscape.start,{once:true,capture:true});
 window.addEventListener('keydown',soundscape.start,{once:true,capture:true});

@@ -9,6 +9,7 @@ const elementalSets=[
 const elementEffects=['餘燼 0.45 秒後 6→10 傷害','緩速 1.4 秒 25→36%','破甲 1.8 秒增傷 14→22%','擊退 20→32'];
 const puppetEffects=['主擊向 72 內擴散 70% 傷害','單體減速 60% 持續 1.4 秒','向附近隨機分裂三枚土彈，每枚 40–70%','直線貫穿，首敵 100%，其後每敵 80%'];
 const strategyRewards=[
+  {name:'陷阱升級',purpleOnly:true,icon:17,available:()=>game.siege.role===2 && !game.siege.trident,describe:()=>'消耗 1 格，同時向左前、正前、右前投雷。倍化術式使三枚變六枚，每枚獨立向北續彈。',apply:()=>game.siege.trident=true},
   {name:'沙塵暴',purpleOnly:true,icon:23,available:()=>!game.siege.sand,describe:()=>'本局兩風三土或三風兩土的蛇，改為全場致盲及緩速 20%，持續 8 秒。',apply:()=>game.siege.sand=true},
   {name:'元素導流器',legendaryOnly:true,conduit:true,icon:17,available:()=>game.bias==null,describe:()=>'選一元素加權補牌。四屬均衡時約 35%，餘牌耗盡即回復一般抽法。',apply:()=>{}},
   {name:'元素力場發生裝置',icon:16,available:()=>game.siege.role===3 && !game.projector,describe:()=>'技 3 在前方放置力場，最多兩個。單元素手牌注入，交集觸發雙元素。',apply:()=>game.projector=true},
@@ -151,7 +152,9 @@ function drawFields(){
     const color=spellMaterials[z.mask]?.ink||'#b796ff';
     ellipse(z.x,z.y,z.radius,z.radius,color+'18');
     ctx.strokeStyle=color;ctx.lineWidth=1.3;ctx.beginPath();ctx.arc(z.x,z.y,z.radius,0,TAU);ctx.stroke();
-    stampEffect(11,z.x,z.y,40);
+    if(z.mask)magicVolume.mist(z.mask,z.x,z.y,65,game.time);
+    else stampEffect(11,z.x,z.y,40);
+    ctx.beginPath();ctx.arc(z.x,z.y,z.radius,0,TAU);
     ctx.fillStyle=color;ctx.font='bold 16px serif';ctx.fillText(spellMaterials[z.mask]?.name||'待注入',z.x-13,z.y+26);
     const a=game.zones[0];
     if(index && a.mask && z.mask && z.mask!==a.mask && distance(a,z)<208){
@@ -172,13 +175,13 @@ function releaseMine(){
   const point=mineCursor();summon(point);s.placing=false;
 }
 function bouncePoint(p){
-  if(!game.siege.units.some(u=>u!==p && !u.flight && distance(p,u)<32))return null;
+  if(p.y<=24 || !game.siege.units.some(u=>u!==p && !u.flight && distance(p,u)<32))return null;
   return {x:p.x,y:Math.max(24,p.y-112)};
 }
 function bounceMine(u){
-  const destination=!u.bounced && bouncePoint(u);
+  const destination=bouncePoint(u);
   if(!destination || destination.y>=u.y)return false;
-  u.bounced=true;
+  u.bounced=true;u.hops=(u.hops||0)+1;
   const origin={x:u.x,y:u.y};
   addSparks(u.x,u.y,'#ffd695',8,'star');soundscape.play('mine-land');
   u.flight={...origin,lift:0,release:game.time,duration:.32,height:52,spin:1};

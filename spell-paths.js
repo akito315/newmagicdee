@@ -44,47 +44,16 @@ function traceBands(c,g) {
     c.restore();
   }
 }
-function drawDirected(f,age,frame) {
-  const g=f.geometry, bands=pathBands(g), tile=spellMaterials[f.mask || 1<<f.element].tile;
-  const sheet=footprintSheet('single',f.mask || 1<<f.element);
-  const cell=sheet.naturalWidth/15;
-  ctx.save();
-  ctx.translate(g.origin.x,g.origin.y);ctx.rotate(pathAngle(g));
-  ctx.globalAlpha*=f.echo ? .62 : .95;
-  const drawStrip=(at,span,length,width,cel)=>{
-    if (cell) ctx.drawImage(sheet,(cel+at)*cell,0,span*cell,sheet.height,0,-width,length,2*width);
-    else drawCel(spellCels,tile,cel,0,-width,length,width*2);
-  };
-  if(g.spell===spells.four && age<.14){
-    drawStrip(0,1,300,13,celIndex(age/.14));
-  }
-  for(const [i,b] of bands.entries()){
-    ctx.save();ctx.translate(b.x,b.y);ctx.rotate(b.angle);
-    if(g.spell===spells.four){
-      const u=(age-.14-i*.14)/.31;
-      if(u>=0 && u<1){
-        ctx.translate(24,0);ctx.rotate(Math.PI/2);
-        for(let j=0;j<2;j++){
-          drawStrip(0,1,b.width,24,celIndex(u));
-          ctx.rotate(Math.PI);
-        }
-      }
-    }else if(g.spell===spells.straight){
-      drawStrip(i/bands.length,1/bands.length,b.length+1.2,b.width,frame);
-    }else drawStrip(0,1,b.length,b.width,frame);
-    ctx.restore();
-  }
-  ctx.restore();
-}
 function snakeBounce(cast,e,damage){
   if(cast.spell!==spells.straight || cast.bounced)return;
   const other=nearest(e,game.enemies.filter(t=>t!==e && t.hp>0),115);
   if(!other)return;
   cast.bounced=true;
-  game.siege.shots.push({from:{x:e.x,y:e.y},to:other,art:cast.element,start:game.time,flight:.12,scale:.6});
+  game.siege.shots.push({from:{x:e.x,y:e.y},to:other,mask:cast.elementMask,art:cast.element,start:game.time,flight:.12,scale:.6});
   strike(other,damage*.35,elements[cast.element].light,0,'蛇尾追擊');
 }
 function markImpact(e,mask){
+  if(e.contact?.start!==game.time)soundscape.play('element'+mask);
   e.contact={mask,start:game.time};
 }
 function baseEffect(e,element,strength=1) {
@@ -109,6 +78,6 @@ function impactArtAt(e,time){
   const light=ctx.createRadialGradient(e.x,e.y,0,e.x,e.y,r*3);
   light.addColorStop(0,material.ink+'8a');light.addColorStop(1,material.ink+'00');
   ctx.globalAlpha=1-age/.39;ellipse(e.x,e.y,r*3,r*2,light);
-  drawCel(spellCels,material.tile,celIndex(age/.39),e.x-r*2,e.y-r*3,r*4,r*4);
+  magicVolume.mist(e.contact.mask,e.x,e.y-r*.6,r*(2.8+age*4),age);
   ctx.restore();
 }

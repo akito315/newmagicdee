@@ -54,7 +54,7 @@ function refreshSkillHud(s, shared) {
   if (count) first.dataset.count=count; else delete first.dataset.count;
   const stock=charged ? (s.role===2 ? '充能 ' : '備用 ')+charges+'/'+capacity : '';
   if (charged) first.dataset.stock=stock; else delete first.dataset.stock;
-  const state = passive ? '自動巡守' : s.placing ? '選擇部署位置' : visibleCd>0 ? '冷卻 '+cooldownLabel(visibleCd)+' 秒' : '就緒';
+  const state = passive ? '自動巡守' : s.placing ? (s.role===2?'蓄力中':'選擇部署位置') : visibleCd>0 ? '冷卻 '+cooldownLabel(visibleCd)+' 秒' : '就緒';
   const label = [signatureNames[s.role],state,count,stock].filter(Boolean).join(' · ');
   first.setAttribute('aria-label',label);
   first.dataset.state=state;

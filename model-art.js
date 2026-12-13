@@ -35,6 +35,50 @@ function setGearArt(node,item) {
   node.style.backgroundPosition=id>=0 ? (id%4*100/3)+'% '+(Math.floor(id/4)*100/(relic ? 5 : 3))+'%' : '';
 }
 
+// Side appendages pivot at the shoulder. Normalised coordinates refer to invaders.webp.
+function invaderPose(enemy,size,time,cycle,windup,recoil,attackAge){
+  const id=enemy.skin-6;
+  const progress=enemy.aimAngle==null?0:clamp(1-enemy.shot/.55,0,1);
+  const thrust=attackAge>=0&&attackAge<.27?Math.sin(Math.PI*attackAge/.27):0;
+  const casting=progress>0 || !!enemy.prayer;
+  const phase=enemy.hp<enemy.maxHp*.5;
+  const flap=Math.sin(time*(phase?6.3:4.2)+enemy.phase);
+  const stride=Math.sin(cycle*TAU);
+  const joint=[.22,.21,.235,.285,.195,.21,.19,.24][id];
+  const y=[-.03,-.07,-.10,.1,-.03,-.08,-.12,.02][id];
+  const lead=casting?Math.max(progress,.56):windup;
+  const reach=lead*.33-(thrust+recoil)*.28;
+  const drift=id===6?.13*flap:id===5?.055*flap:.047*stride;
+  const tilt=id===1?.65:1;
+  ctx.save();ctx.translate(0,-size*.40);
+  const segment=(side)=>{
+    const x=side*joint*size;
+    ctx.save();
+    if(side){
+      ctx.translate(x,y*size);ctx.rotate(-side*(reach*tilt+drift));ctx.translate(-x,-y*size);
+    }
+    ctx.beginPath();
+    if(side)ctx.rect(x-side*size*.022,-size*.55,side*size*.53,size*1.1);
+    else ctx.rect(-joint*size,-size*.55,joint*size*2,size*1.1);
+    ctx.clip();
+    stampInvader(id,0,0,size);
+    ctx.restore();
+  };
+  if(id===6||id===5){segment(-1);segment(1);segment(0);}
+  else {segment(0);segment(-1);segment(1);}
+  if(casting||thrust){
+    const el=1<<enemy.element;
+    const glow=size*(.12+lead*.23+.08*thrust);
+    const sides=id===1||id===2?[1]:[-1,1];
+    for(const sign of sides){
+      const x=sign*size*(id===7?.25:.34);
+      const h=id===1||id===2?-.28:id===6?-.19:.21;
+      magicVolume.mist(el,x,size*(h-reach*.28),glow,time);
+    }
+  }
+  ctx.restore();
+}
+
 function drawEnemyBody(enemy,time) {
   const phase = enemy.phase || 0;
   const stride = enemy.stride ?? phase;
@@ -72,7 +116,13 @@ function drawEnemyBody(enemy,time) {
   const model=enemyModels[enemy.skin ?? 0];
   if(enemy.skin>=6){
     const stride=hovering?0:Math.sin(cycle*6);
-    stampInvader(enemy.skin-6,0,-size*.40+stride*1.8,size*.86,(windup*.15-recoil*.22)+stride*.055);
+    if(reduced)stampInvader(enemy.skin-6,0,-size*.40,size*.86);
+    else {
+      ctx.translate(0,stride*1.8);
+      if(preparing || windup || thrust || recoil || enemy.prayer || [10,11,12,13].includes(enemy.skin))
+        invaderPose(enemy,size*.90,time,cycle,windup,recoil,attackAge);
+      else stampInvader(enemy.skin-6,0,-size*.4,size*.90,stride*.04);
+    }
   }else if (model.naturalWidth) atlasStamp(model,frame,0,-size*.47,size);
   else atlasStamp(creatureArt,enemy.skin ?? 0,0,-radius, radius*3.5);
   ctx.restore();
@@ -152,7 +202,10 @@ function drawHostileShot(b,time) {
   ctx.rotate(Math.atan2(b.vy,b.vx));
   if(incantations.naturalWidth){
     const el=b.element??0;
-    stampEffect(12+el,-b.r*1.8,0,b.r*6.4);
+    magicVolume.mist(1<<el,-b.r*1.95,0,b.r*7.3,time);
+    if(el===2)magicVolume.crystal(4,-7,0,0,4,5,time*8,-7);
+    else if(el===3)for(const side of [-1,1])polygon([[0,0],[-14,side*8],[-8,side*2]],'#b3ffdd');
+    else if(el===1)ellipse(-9,0,8,2.8,'#83e1ff');
     ellipse(0,0,b.r+1,b.r+1,'#421625');ellipse(0,0,b.r,b.r,'#ff944e');
     ellipse(0,0,b.r*.65,b.r*.65,'#fff6cb');ctx.restore();return;
   }

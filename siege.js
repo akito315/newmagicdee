@@ -294,7 +294,7 @@ function beginClone() {
   if (s.role === 0) {
     if (castStillCooling()) return;
     startCastRecovery();
-    soundscape.play('field',0);
+    soundscape.play('field',0);soundscape.hero('skill',3);
     addClones(clonesPerCast(s));
     if(trained('mirror-mana'))game.player.mana=Math.min(game.player.maxMana,game.player.mana+1);
     game.player.castAt=game.time;
@@ -313,13 +313,24 @@ const characterWidth = 32;
 const twinSpacing = 6.5*characterWidth;
 
 function skillSites(s,point) {
+  if(s.role===2){
+    const half=s.summonFactor===2?twinSpacing/2:0;
+    const spread=s.trident?68:0,edge=half+spread;
+    const center=clamp(point.x,LEFT+16+edge,RIGHT-16-edge);
+    // All lanes stay separate at the map edges. The first throw has a radial cap.
+    return (half?[-half,half]:[0]).flatMap(offset=>(spread?[-spread,0,spread]:[0]).map(dx=>{
+      const x=center+offset+dx,p=game.player;
+      const y=Math.max(point.y,p.y-Math.sqrt(Math.max(0,400**2-(x-p.x)**2)));
+      return {x,y};
+    }));
+  }
   if (s.summonFactor===1) return [point];
   const half=twinSpacing/2;
   const margin=s.role===3 ? 24 : 16;
   const lo=LEFT+margin+half, hi=RIGHT-margin-half;
   const aim=clamp(point.x,lo,hi);
   const clearance=s.role===3 ? 44 : 36;
-  if(s.role===2)return [{x:aim-half,y:point.y},{x:aim+half,y:point.y}];
+
   // Ignore the oldest towers that these two new towers will replace.
   const kept=s.units.slice(Math.max(0,s.units.length+2-reserveLimit(s)));
   const blocked=[];
@@ -372,8 +383,9 @@ function summon(point) {
   startCastRecovery();
   game.player.castAt=game.time;
   faceDirection(game.player,0,-1);
+  soundscape.hero('skill',3);
   for(const site of sites) {
-    soundscape.play('field',s.role);
+    soundscape.play('field',s.role);if(s.role===3)soundscape.play('land');
     deployReserve(site);
     addSparks(site.x,site.y,'#a5f7ff',12,'star');
   }
@@ -433,7 +445,7 @@ function maskAffinity(mask,targetElement,weights) {
 }
 
 function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊', mask = 0, weights = null) {
-  const shot={from:{x:origin.x,y:origin.y},to:{x:enemy.x,y:enemy.y},start:game.time,art};
+  const shot={mask:mask||(element===null?0:1<<element),from:{x:origin.x,y:origin.y},to:{x:enemy.x,y:enemy.y},start:game.time,art};
   soundscape.play('bolt',element??0);
   game.siege.shots.push(shot);
   if(mask || element!==null)markImpact(enemy,mask || 1<<element);
@@ -517,6 +529,7 @@ function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source
 
 function pulseField(field) {
   const [,art,,power] = fieldStyles[field.kind];
+  soundscape.play('element'+({frost:2,sand:12,fire:1,tide:2,gale:8,quake:4})[field.kind]);
   if (field.kind === 'gale') game.bullets.length = 0;
   for (const enemy of game.enemies) {
     if (enemy.hp <= 0) continue;
@@ -574,7 +587,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   // Add each caster's damage while applying a weather status only once.
   for(const [weather,power] of weatherPower) {
     s.fields=s.fields.filter(f=>f.kind!==weather);
-    const field={kind:weather,weights:cast.weights,start:game.time,end:game.time+fieldStyles[weather][2],
+    const field={kind:weather,turn:Math.random(),weights:cast.weights,start:game.time,end:game.time+fieldStyles[weather][2],
       next:game.time+1,power,hit:cast.hitRate};
     s.fields.push(field);
     soundscape.play('field',cast.element);
@@ -624,6 +637,7 @@ function fireAutoAttacks(actor, stats, enemy) {
   const power=()=>echo ? actor.power*actor.hitMultiplier*cloneOutput : game.power*multiplier();
   const speed=stats.attackSpeed+(stats.weapon?.element===3 ? .2 : 0);
   if(game.time>=stats.nextAuto) {
+    if(!echo)soundscape.hero('attack',1);
     bolt(actor,enemy,4*power(),7,null,echo ? '分身' : '普通攻擊');
     stats.nextAuto=game.time+3.4/speed;
     faceDirection(actor,enemy.x-actor.x,enemy.y-actor.y);
@@ -970,7 +984,7 @@ function drawClonePhase(c,time,leaving){
 function drawSiege(time) {
   const s=game.siege;
   for(const f of s.fields){
-    drawWeatherFront(f,time);
+    magicVolume.weather(f,time);
 
   }
   if (s.role===1) for(const unit of s.units) drawPuppetWire(unit,time);
@@ -1028,7 +1042,9 @@ function drawSiege(time) {
     const u=clamp((time-shot.start)/(shot.flight ?? .22),0,1);
     const x=shot.from.x+(shot.to.x-shot.from.x)*u,y=shot.from.y+(shot.to.y-shot.from.y)*u;
     ctx.save();ctx.globalAlpha=Math.min(1,(.32-time+shot.start)*10);
-    atlasStamp(magicArt,shot.art,x,y,(u<1?22:35)*(shot.scale ?? 1));ctx.restore();
+    if(shot.mask)magicVolume.mist(shot.mask,x,y,(u<1?35:52)*(shot.scale??1),time-shot.start);
+    else atlasStamp(magicArt,shot.art,x,y,(u<1?22:35)*(shot.scale ?? 1));
+    ctx.restore();
   }
   if (towerHintActive(s)) {
     const edge=towerEdgePoint(game.player.x),sites=skillSites(s,edge);
@@ -1061,17 +1077,18 @@ function drawSiege(time) {
         ctx.globalAlpha=.58;
         drawTurret({...site,element:s.unitsPlaced%4},false,time);
       }else{
-        const next=bouncePoint(site);
-        if(next){
+        let last=site,next;
+        while((next=bouncePoint(last))){
           ctx.beginPath();ctx.arc(next.x,next.y,blastRadius({placed:time}),0,TAU);ctx.stroke();
-          ctx.setLineDash([4,6]);ctx.beginPath();ctx.moveTo(site.x,site.y);ctx.lineTo(next.x,next.y);ctx.stroke();ctx.setLineDash([]);
+          ctx.setLineDash([4,6]);ctx.beginPath();ctx.moveTo(last.x,last.y);ctx.lineTo(next.x,next.y);ctx.stroke();ctx.setLineDash([]);
+          last=next;
         }
         const f=mineFlight(site),radius=blastRadius({placed:time});
         ctx.strokeStyle='#d6b5ff';ctx.fillStyle='#bc8aff16';ctx.lineWidth=1.6;
-        ctx.beginPath();ctx.arc(site.x,site.y,radius,0,TAU);ctx.fill();ctx.stroke();
+        ctx.beginPath();ctx.arc(last.x,last.y,radius,0,TAU);ctx.fill();ctx.stroke();
         ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(f.x,f.y-f.lift);
         ctx.quadraticCurveTo((f.x+site.x)/2,(f.y-f.lift+site.y)/2-2*f.height,site.x,site.y);ctx.stroke();
-        atlasStamp(trapModel,4,site.x,site.y,35);
+        atlasStamp(trapModel,4,last.x,last.y,35);
       }
       ctx.restore();
     }
@@ -1129,7 +1146,9 @@ function mineCharged(trap){
 }
 function blastRadius(trap) {
   const base=(46+10*game.siege.tier)*1.8*(game.talents.includes('blast-ring')?1.12:1);
-  return base*clamp(.5+(game.time-(trap.landedAt??trap.placed))*.1,.5,1);
+  const cap=base+(trained('sensitive')?8:0)+(trained('pressure')?clamp((trap.size??46)-46,0,50):0);
+  const age=Math.max(0,game.time-(trap.landedAt??trap.placed));
+  return Math.min(cap,base*(.5+.1*age));
 }
 
 function trapTriggered(trap) {
@@ -1193,8 +1212,7 @@ function drawTrap(trap) {
   const frame=age<.44 ? Math.floor(age/.11) : 4+Math.floor(age*2)%2;
   if(trapModel.naturalWidth) atlasStamp(trapModel,frame,trap.x,trap.y,43);
   else atlasStamp(magicArt,5,trap.x,trap.y,45);
-  if (mask & (mask-1)) materialStamp(spellMaterials[mask].tile,trap.x,trap.y-5,28,26,0);
-  else if(mask) drawMagicStamp(trap.element,0,trap.x,trap.y,32+2*Math.sin(age*4),-.65);
+  if(mask)magicVolume.mist(mask,trap.x,trap.y,35,age);
   for(let i=0;i<4;i++) if(mask & (1<<i)){
     const angle=i*TAU/4-Math.PI/2;
     const x=trap.x+19*Math.cos(angle), y=trap.y+15*Math.sin(angle);
@@ -1419,7 +1437,7 @@ function musterPuppets(){
     settlePuppets();
     const unit=s.units.at(-1);
     unit.facing=0;
-    soundscape.play('summon',unit.element);
+    soundscape.play('summon',unit.element);if(game.introduced)soundscape.hero('skill',3);
     addSparks(unit.x,unit.y-12,elements[unit.element].light,6,'star');
   }
 }
@@ -1440,6 +1458,7 @@ function tryPuppetFusion(leader,target,power) {
     u.firedAt=game.time;
     faceDirection(u,target.x-u.x,target.y-u.y);
   }
+  soundscape.hero('skill',3);
   s.fusionReady=game.time+(trained('encore') ? 2.5 : 3);
   const effect=queueBattleSpell(center,target,'triple',leader.element,mask,false,52+8*team.length);
   effect.target=target;

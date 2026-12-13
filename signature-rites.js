@@ -25,6 +25,7 @@ function updateSignatureRites(){
       rite.hits++;
       for(const enemy of game.enemies){
         if(enemy.hp<=0 || distance(rite,enemy)>rite.radius+enemy.radius)continue;
+        markImpact(enemy,rite.mask);
         strike(enemy,power*spellAffinity(rite.weights,enemy.element),rite.color,.35,rite.node.name);
         if(enemy.hp<=0)continue;
         if(role===1)enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+.6);
@@ -39,20 +40,13 @@ function updateSignatureRites(){
 function drawSignatureRite(rite,time){
   const elapsed=time-rite.start;
   if(elapsed<0 || elapsed>=riteDuration)return;
-  const frame=matchReducedMotion.matches ? 7 : celIndex(elapsed/riteDuration);
-  const age=(frame+.5)*riteDuration/spellCelCount;
-  const {node,radius}=rite;
-  // Talent damage resolves in a disk even when the triggering hand is directional.
-  const type=spells[node.pattern].shape==='area' ? node.pattern : ['four','flush','pair','royal'][node.hero];
-  const f={x:rite.x,y:rite.y,mask:rite.mask,type,blastRadius:radius};
-  if(age<riteImpact){
-    const diameter=radius*(.12+.33*age/riteImpact);
-    drawCel(spellCels,spellMaterials[rite.mask].tile,frame,rite.x-diameter/2,rite.y-diameter/2,diameter,diameter);
+  const {x,y,mask,radius,node}=rite;
+  if(elapsed<riteImpact){
+    magicVolume.mist(mask,x,y,radius*(.19+.46*elapsed/riteImpact),elapsed);
     return;
   }
-  const release=(age-riteImpact)/(riteDuration-riteImpact);
-  paintHandSpell(f,release*handLifetimes[type],matchReducedMotion.matches);
-  if(node.hero===0 && age>=riteImpact+.18){
-    paintHandSpell({...f,type:'pair',echo:true},(age-riteImpact-.18)*1.2,matchReducedMotion.matches);
-  }
+  const age=magicVolume.tick(elapsed-riteImpact)/30;
+  magicVolume.eruption(mask,x,y,radius,age/(riteDuration-riteImpact),rite.angle,7+node.hero,true);
+  if(node.hero===0 && elapsed>=riteImpact+.18)
+    magicVolume.eruption(mask,x,y,radius,(age-.18)/.5,rite.angle+1,4);
 }

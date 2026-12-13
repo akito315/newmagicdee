@@ -41,10 +41,34 @@ for i,profile in enumerate([
  (580,341,.26,.42,.73,.004),(682,407,.73,.14,.04,.17),
  (870,180,.69,.41,.32,.071),(152,32,.96,.81,.57,.012)
 ]): patches['beast'+str(i)]=profile
+patches.update({'pulse':(440,440,.31,.01,.01,.002),
+                'square':(440,440,.23,.01,.01,.002),
+                'triangle':(110,110,.45,.01,.01,.002),
+                'noise':(160,45,.135,1,.01,.001)})
+# Condition each material separately. Fused materials have their own transients.
+for i,p in enumerate([
+ (290,51,.25,.87,.2,.002),(530,163,.31,.28,.02,.012),(96,41,.24,.62,.41,.002),
+ (148,73,.34,.66,.56,.003),(180,45,.31,.78,.09,.012),(365,125,.45,.29,.36,.042),
+ (126,52,.44,.90,.36,.007),(1200,311,.21,.84,.01,.018),(672,142,.33,.57,.31,.021),
+ (242,782,.34,.31,.17,.019),(995,167,.29,.56,.66,.005),(154,76,.31,.98,.43,.014),
+ (240,58,.4,.74,.78,.009),(146,319,.41,.57,.06,.016),(550,1100,.39,.14,.57,.003)
+],1): patches['element'+str(i)]=p
+patches.update({'tread':(82,42,.14,.7,.21,.004),'scurry':(410,109,.072,.85,.08,.005),
+ 'flyby':(895,440,.19,.6,.16,.045),'shard':(1560,470,.18,.3,.6,.002),
+ 'flap':(97,55,.24,.86,.07,.038),'land':(104,37,.27,.9,.29,.005)})
 def source(p):
  f,g,length,noise,metal,attack=p
  t=np.arange(round(rate*length))/rate
  u=t/length
+ if name in ('pulse','square','triangle','noise'):
+  phase=(f*t)%1
+  if name=='noise':
+   seq=rng.choice([-1.,1.],len(t))
+   y=.65*seq+.6*np.sign(np.sin(2*np.pi*t*(f-62*u)))
+   return y*np.exp(-u*6)
+  y=4*abs(phase-.5)-1 if name=='triangle' else np.where(phase<(.245 if name=='pulse' else .5),1.,-1.)
+  y-=y.mean()
+  return y*np.maximum(.20,1-np.floor(u*8)/8)*np.minimum(1,t/.003)*np.minimum(1,(1-u)*18)
  phase=np.cumsum((g+(f-g)*(1-u)**3)*np.pi*2/rate)
  y=sum(np.sin(phase*(n+(n-1)**1.3*metal*.21)+rng.uniform(-.2,.2))/n**1.36 for n in range(1,9))
  y+=noise*rng.standard_normal(len(y))*.46

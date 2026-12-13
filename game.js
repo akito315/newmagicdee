@@ -14,7 +14,7 @@ const conductorArt = new Image();
 conductorArt.src = 'assets/puppeteer-conduct.webp';
 const conductorHands = [[43,91,116,92],[44,86,122,89],[92,94,121,82],[62,92,122,86],[61,89,118,90],[37,86,97,92],[39,82,68,94],[38,89,116,86]];
 function conductorPose(player,time) {
-  const dir=player.moving ? player.walkFacing ?? player.facing : player.facing;
+  const dir=player.moving && time-(player.castAt??-1)>.36 ? player.walkFacing ?? player.facing : player.facing;
   const phase=Math.floor(time*9)%12;
   return {dir,phase};
 }
@@ -85,7 +85,7 @@ const waves = Array.from({ length: 40 }, (_, index) => {
   return {
     count: 16 + index * 3, rareAt: index === 0 ? 6 : 7,
     delay: index === 0 ? 1.7 : Math.max(.52, 1.47 - index * .055),
-    speed: [24 + Math.min(28, index * 3), 32 + Math.min(42, index * 4)],
+    speed: [18 + Math.min(16, index * 1.35), 24 + Math.min(22, index * 1.8)],
     kind: number % 10 === 0 ? 'boss' : number % 5 === 0 ? 'captain' : 'normal',
   };
 });
@@ -497,6 +497,16 @@ function pollGamepad(dt) {
       const index = controls.indexOf(document.activeElement);
       controls[(index + (pressed(13) ? 1 : -1) + controls.length) % controls.length].focus();
     }
+    else if(pressed(14)||pressed(15)){
+      const el=document.activeElement,step=pressed(14)?-1:1;
+      if(el===byId('speech-language')){
+        el.selectedIndex=(el.selectedIndex+step+el.length)%el.length;
+        el.dispatchEvent(new Event('change'));
+      }else if(el?.type==='range'){
+        el.value=clamp(+el.value+step*5,0,100);
+        el.dispatchEvent(new Event('input'));
+      }
+    }
     else if (pressed(1)) document.activeElement.click();
     return;
   }
@@ -897,7 +907,7 @@ function refreshSelection() {
     return;
   }
   const cards = chosenCards(), type = handType(cards), ready = spells[type];
-  if(ready)footprintSheet(['area','cone'].includes(ready.shape)?type:'single',cardElementMask(cards));
+
   const hintSpell = hint && spells[hint.type];
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
   label.hidden=false;
@@ -1226,6 +1236,7 @@ function castAt(point, cards = chosenCards()) {
   startCastRecovery(.23 / (1 + game.castSpeed + (siege.charm?.haste || 0)));
   game.player.castAt = game.time;
   game.handsPlayed++;
+  soundscape.hero(game.handsPlayed%3===2?'draw':'cast');
   scoreTier(type);
   if (game.spellCombo && Math.random() < .5) {
     game.followUps.push({cast:{...cast,point:{...point}}, type, cards:cards.slice(), echoes:echoes.filter(e=>e.clone.spellCombo), due:game.time+.35});
@@ -1317,7 +1328,7 @@ function advanceCasts() {
       addSparks(enemy.x, enemy.y, elements[cast.element].light, 5);
       if (enemy.hp <= 0) defeat(enemy);
     }
-    if (connected) soundscape.play('hit');
+    if (connected) soundscape.play('hit',cast.element);
     cast.pulse++;
     if(cast.pulse===pulses)soundscape.play('tail',cast.element);
     cast.next = game.time + .14;
@@ -1358,7 +1369,7 @@ function spawnEnemy(laneX) {
     x: laneX ?? (boss || captain ? W / 2 : entryX), y: 26,
     carriesEquipment: game.spawned === game.siege.gearCarriers[game.wave],
     breacher: !rangedWave && flank && flankSlot === 0,
-    speed: (boss ? 34 : random(...wave.speed)) * (1+siegeTier*.025), siegeTier,
+    speed: (boss ? 25 : random(...wave.speed)) * (1+siegeTier*.015), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
     skin, siegeTime:null, hp:defenderHp, maxHp:defenderHp, boss, captain, rare, shooter:skin>=6?[7,11,12,13].includes(skin):shooter, shot: random(.9, 1.7),
     element: enemySpecies[skin].element, phase: random(0, TAU), flash: 0,
@@ -1397,7 +1408,7 @@ function attack(enemy,lockedAngle,burst) {
   for (const offset of angles) {
     const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
     game.bullets.push({
-      skin:enemy.skin,element:enemy.element, x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
+      birth:game.time,skin:enemy.skin,element:enemy.element, x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
       r: enemy.boss ? 5 : 4, damage: (enemy.boss ? 16 : enemy.pack ? 5 : game.wave < 3 ? 6 : 10) + (enemy.siegeTier || 0),
     });
   }
@@ -1499,13 +1510,15 @@ function collect(drop) {
 }
 
 function hurtActor(actor,amount) {
-  if(actor.hp<=0 || actor.invulnerable>0) return false;
+  if(actor.hp<=0)return false;
+  if(actor.invulnerable>0){if(game.wardUntil>game.time)soundscape.play('block');return false;}
   const echo=actor!==game.player;
   const armor=echo ? actor.armor : game.siege.armor;
   const ward=echo ? actor.ward : game.ward;
   const taken=Math.max(1,amount-(armor?.guard || 0))*(echo ? cloneVulnerability : 1);
   actor.hp=Math.max(0,actor.hp-taken);
   actor.hitAt=game.time;
+  if(!echo && actor.hp>0 && actor.hp<=actor.maxHp*.3)soundscape.hero('warning',3);
   soundscape.play('hurt',echo?1:game.siege.role);
   actor.invulnerable=.65+ward+(armor?.grace || 0);
   if(armor?.thorns) for(const enemy of game.enemies) {
@@ -1525,6 +1538,7 @@ function damagePlayer(amount) {
     game.hit *= .9;
     game.hurtPenalty = 2;
   }
+
   game.impact = .29;
 }
 
@@ -1624,7 +1638,7 @@ function update(dt) {
       enemy.y=Math.min(barrier,enemy.y+enemy.speed*dt*moveScale);
       const stride=enemy.stride??enemy.phase;
       enemy.stride=stride+(enemy.y-previousY)/(enemy.radius*2);
-      if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play([2,12].includes(enemy.skin)?'wing':'stone',enemy.skin);
+      if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play(enemy.skin===12?'flap':enemy.skin===2?'wing':enemy.boss||enemy.captain?'tread':enemy.pack?'scurry':'stone',enemy.skin);
       enemy.siegeTime=null;
     }
     enemy.flash -= dt;
@@ -1692,7 +1706,7 @@ function update(dt) {
           game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
           enemy.gateImpactAt=game.time;
           soundscape.play('gate');
-          if(game.gate<=25 && !game.warnedGate){game.warnedGate=true;soundscape.play('warning');}
+          if(game.gate<=25 && !game.warnedGate){game.warnedGate=true;soundscape.play('warning');soundscape.hero('warning',3);}
         }
         enemy.siegeTime=game.time+(enemy.pack ? 4 : 2.7);
         addSparks(enemy.x,enemy.y+10,'#ffba6d',8);
@@ -1714,6 +1728,9 @@ function update(dt) {
     }
   }
   for (const bullet of game.bullets) {
+    if(!bullet.rushing && game.time-bullet.birth>.12){
+      bullet.rushing=true;soundscape.play('flyby',bullet.element);
+    }
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
     const fort = nearestFort(bullet,bullet.r+11);
@@ -1740,7 +1757,7 @@ function update(dt) {
   }
   game.particles = game.particles.filter(particle => particle.life > 0);
   if(game.gate>25)game.warnedGate=false;
-  else if(!game.warnedGate){game.warnedGate=true;soundscape.play('warning');}
+  else if(!game.warnedGate){game.warnedGate=true;soundscape.play('warning');soundscape.hero('warning',3);}
   if (!player.hp || !game.gate) return finish(false);
   if (game.siege.gearQueue.length) { equipLoot(); if(mode!=='playing') return; }
   if (game.rewards.length) return displayReward();
@@ -1780,7 +1797,7 @@ const rewards = [
     describe:()=>[
       '本局每次使用技 1，召喚雙倍分身。',
       '本局額外召喚等量進階傀儡，升技自動補員。普通傀儡可彼此合擊，進階傀儡獨立作戰。',
-      '充能上限六格，每格左右佈兩枚地雷，每枚引爆次數上限翻倍。',
+      '充能上限六格，每格雙投。配陷阱升級時每格六枚，每枚引爆次數上限翻倍。',
       '充能及場上上限增至六，每格部署雙塔，相隔約 6.5 個身位。'
     ][game.siege.role],
     available:()=>game.siege.summonFactor===1,
@@ -1864,6 +1881,11 @@ function rollRarity(source) {
 
 function setMode(next) {
   mode = next;
+  if(next==='title'||next==='roster')soundscape.hush(true);
+  else if(next==='paused'||next==='pause')soundscape.hush();
+  if(next==='playing' && !game.introduced && !game.rewards.includes('opening') && game.augments.length){
+    game.introduced=true;soundscape.hero('intro',4);
+  }
   byId('roster-home').hidden=next!=='roster';
   syncTitleFilm();
   syncPlayClock();
@@ -2070,7 +2092,7 @@ async function bankResult(run,cleared) {
 function finish(won) {
   if(mode==='win' || mode==='lose') return;
   setMode(won ? 'win' : 'lose');
-  soundscape.play(won ? 'win' : 'lose');
+  soundscape.play(won ? 'win' : 'lose');soundscape.hero(won?'win':'lose',5);
   const role=game.siege.role, cleared=won ? waves.length : game.wave;
   const detail=won ? '成功守住城門' : game.gate ? '守城法師已倒下' : '城門失守';
   const clock=Math.floor(game.time/60)+':'+String(Math.floor(game.time)%60).padStart(2,'0');
@@ -2267,6 +2289,25 @@ function castGesture(sprite, player, pose, moving, bob=0) {
 }
 
 const heroRelease=loadModel('cast-directions');
+// Eye lines are located on the idle drawings, in source pixels. No face scaling.
+const lids=[
+  [[102,31],[87,30,96],[76,32,87],[63,30,72],[58,31]],
+  [[60,17],[51,15,57],[45,15,51],[39,15,45],[36,17]],
+  [[100,28],[82,26,91],[78,28,88],[69,26,78],[60,28]],
+  [[103,32],[85,34,94],[74,35,86],[66,34,75],[57,32]]
+];
+function blink(player,time,breath){
+  const role=game.siege.role,eye=lids[role][player.facing-2];
+  if(!eye||matchReducedMotion.matches)return;
+  const phase=(time+(player.idlePhase??0)+role*.47)%(3.53+.28*role);
+  if(phase<2.7||phase>2.83)return;
+  const scale=70/(role===1?96:160);
+  for(const x of [eye[0],eye[2]]){
+    if(!x)continue;
+    const y=-56-breath+eye[1]*(70+breath)/(role===1?96:160);
+    ellipse(x*scale-35,y,1.62,1.06,'#e3ab8a');ellipse(x*scale-35,y+.38,1.56,.46,'#431e28');
+  }
+}
 function drawHeroAction(sprite, player, time) {
   const cell = sprite.naturalWidth / 8;
   const age = time - (player.castAt ?? -1);
@@ -2321,7 +2362,9 @@ function drawHeroAction(sprite, player, time) {
     const step=player.moving ? Math.floor(player.walkPhase*12)%12 : 0;
     const seam=Math.round(cell*.68);
     ctx.drawImage(conductorArt,dir*cell,phase*cell,cell,seam,-35,-56,70,70*seam/cell);
-    ctx.drawImage(conductorArt,dir*cell,step*cell+seam,cell,cell-seam,-35,-56+70*seam/cell,70,70*(1-seam/cell));
+    const legs=player.moving?player.walkFacing??dir:dir;
+    if(!player.moving&&!acting)blink(player,time,0);
+    ctx.drawImage(conductorArt,legs*cell,step*cell+seam,cell,cell-seam,-35,-56+70*seam/cell,70,70*(1-seam/cell));
     return;
   }
   const stride = strideArt(game.siege.role);
@@ -2345,6 +2388,7 @@ function drawHeroAction(sprite, player, time) {
   if (pose) { castGesture(sprite,player,pose,false); return; }
   ctx.drawImage(sprite, player.facing * cell, 0, cell, cell,
     -35, -56 - breath, 70, 70 + breath);
+  blink(player,time,breath);
 }
 
 function drawMage(player, time) {
@@ -2539,6 +2583,7 @@ function render(time) {
     ctx.restore();
   }
   drawAcademyTechnique(time);
+  for(const enemy of game.enemies)drawHazards(enemy,time);
   drawMortars(time);
   if(game.wardUntil>time){
     const age=game.wardDuration-(game.wardUntil-time);
