@@ -19,7 +19,7 @@ function skillDial(button, remaining, total, shared) {
 function refreshSkillHud(s, shared) {
   const first = fixedSkillButton, second = byId('extra-skill');
   const passive = s.role === 1, charged = s.role >= 2;
-  const capacity = charged ? chargeCapacity(s) : 0;
+  const capacity = charged ? (s.deployCharges>chargeCapacity(s)?6:chargeCapacity(s)) : 0;
   const charges = charged ? s.deployCharges : 0;
   const recharge = Math.max(0,s.cloneReady-game.time);
   const total = s.cloneReady-s.skillStartedAt;
@@ -45,6 +45,7 @@ function refreshSkillHud(s, shared) {
     const fraction=i<charges ? 1 : i===charges ? nextFraction : 0;
     pip.style.setProperty('--fill',(100*fraction).toFixed(1)+'%');
     pip.classList.toggle('filled',i<charges);
+    pip.classList.toggle('phase-pip',i>=chargeCapacity(s));
   }
   let count = '';
   if (passive) count = '傀儡 '+s.units.length+'/'+reserveLimit(s);

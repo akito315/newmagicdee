@@ -1159,3 +1159,28 @@ html.touch-device, #training:not(:empty) {
 
 #stage .treasury-art {background-image:url('assets/treasury.webp');background-size:600% 400%;background-repeat:no-repeat;border-radius:16%;background-color:#141324;}
 #stage .augment-sigil.treasury-art {box-shadow:0 0 0 1px #906439,0 0 0 3px #1d1525,0 0 0 4px #e7c483,0 3px 16px #140f24;}
+
+/* The two treasures share an illustrated diptych. */
+#stage .augment-sigil.duo-sigil {
+  background-image:url('assets/siege-legends.webp');background-size:200% 100%;
+  background-repeat:no-repeat;border-radius:9%;box-shadow:0 0 0 1px #29170b,0 1px 12px #f8a52b35;
+}
+#hud #void-shield:not([hidden]) {
+  position:absolute;bottom:calc(100% - 3px);left:calc(var(--dial-size) * .5);translate:-50%;
+  display:flex;align-items:center;justify-content:center;gap:.24em;min-width:3.25em;
+  padding:.14em .32em;color:#f6f0ff;border:1px solid #c69dff;border-radius:7px 7px 3px 3px;
+  font:700 clamp(11px,1.08cqw,15px)/1.18 Georgia,serif;
+  background:linear-gradient(90deg,#753dac,#582998 var(--guard-fill),#16192b var(--guard-fill));
+  box-shadow:0 1px 4px #06081a,0 0 7px #be62ff65;pointer-events:none;z-index:2;
+}
+#void-shield::before {
+  content:"";width:.88em;height:1em;clip-path:polygon(50% 0,97% 15%,92% 66%,50% 100%,8% 66%,3% 15%);
+  background:linear-gradient(90deg,#efdcff 50%,#ac85fd 50%);
+}
+#kit-state:not([hidden]) {
+  position:absolute;top:20%;left:0;right:0;text-align:center;z-index:3;
+  background:linear-gradient(90deg,#080c19ce,#241840f5,#080c19c9);
+  color:#ffefbb;font:700 clamp(10px,1.04cqw,15px)/1.4 system-ui,sans-serif;
+  border-block:1px solid #efd39b99;pointer-events:none;white-space:nowrap;
+}
+#hud .skill-pips .phase-pip.filled {background:#f0d6ff;box-shadow:0 0 4px #a444ff;}

@@ -834,6 +834,7 @@ function refreshHud() {
   } else delete handHint.dataset.recovery;
   const s = game.siege;
   refreshSkillHud(s, globalWait);
+  duoHud(s);
   stat('conduit-odds',biasText());
   refreshGuide();
   for (const [slot,label] of Object.entries(slotLabels)) {
@@ -1715,15 +1716,17 @@ function hurtActor(actor,amount,source=null) {
   if(actor===game.player && game.wardUntil>game.time && game.reflectWard && source?.hp>0){
     game.reflectWard=false; sharedHit(source,.45,4,"星紋護盾");
   }
-  if(actor.hp<=0)return false;
+  if(actor.hp<=0 || (actor===game.player&&phaseActive()))return false;
   if(actor.invulnerable>0){if(game.wardUntil>game.time)soundscape.play('block');return false;}
   const echo=actor!==game.player;
   const armor=echo ? actor.armor : game.siege.armor;
   const ward=echo ? actor.ward : game.ward;
-  const taken=Math.max(1,amount-(armor?.guard || 0))*(echo ? cloneVulnerability : 1);
+  const normal=Math.max(1,amount-(armor?.guard || 0));
+  const taken=echo ? normal*cloneVulnerability : useFeedback(normal);
+  if(taken<=0)return false;
   if(!echo)performanceLog().wounds+=Math.min(taken,actor.hp);
   actor.hp=Math.max(0,actor.hp-taken);
-  if(!echo)relicHurt(taken);
+  if(!echo){relicHurt(taken);checkPhase();}
   actor.hitAt=game.time;
   if(!echo && actor.hp>0 && actor.hp<=actor.maxHp*.3)soundscape.hero('warning',3);
   soundscape.play('hurt',echo?1:game.siege.role);
@@ -1757,7 +1760,7 @@ function movePlayer(dt) {
   const x = keyboardX + touchMove.x + padMove.x;
   const y = keyboardY + touchMove.y + padMove.y;
   const length = Math.max(Math.hypot(x, y), 1);
-  const speed = player.speed * (1 + (game.siege.armor?.stride || 0));
+  const speed = player.speed * (1 + (game.siege.armor?.stride || 0)) * (phaseActive()?1.5:1);
   const previousX = player.x;
   const previousY = player.y;
   player.x = clamp(player.x + x / length * speed * dt, walkableWall.left, walkableWall.right);
@@ -1809,6 +1812,7 @@ function update(dt) {
   if(game.transition){advanceChapter(dt);return;}
   const { player } = game;
   game.time += dt;
+  tickDuo(dt);
   updateStrategy();
   updateSignatureRites();
   game.impact = Math.max(0, game.impact - dt);
@@ -2043,7 +2047,7 @@ const rewards = [
     apply:()=>{
       const s=game.siege;
       s.summonFactor=2;
-      if(s.role>=2) s.deployCharges+=baseDeployCharges;
+      if(s.role>=2)s.deployCharges=Math.min(chargeCapacity(s),s.deployCharges+baseDeployCharges);
       musterPuppets();
     }
   },
@@ -2112,6 +2116,7 @@ const rewards = [
   {name:'聚能',icon:17,describe:n=>'魔法傷害 +'+n*7+'%',apply:n=>game.power+=n*.07},
   ...deviceRewards,
   ...treasuryRewards,
+  ...duoRewards,
 ];
 
 function rollRarity(source) {
@@ -2234,6 +2239,11 @@ function augmentIcon(index,skillRole) {
   if (skillRole !== undefined) {
     icon.classList.add('signature-art');
     icon.dataset.role = skillRole;
+    return icon;
+  }
+  if(index===44||index===45){
+    icon.classList.add('duo-sigil');
+    icon.style.backgroundPosition=index===44?'left center':'right center';
     return icon;
   }
   if(index>=32&&index<44){vaultImage(icon,index-32);return icon;}
@@ -2680,7 +2690,8 @@ function conductorGrip(p,time,side,m=bodyMotion(p,time)){
 }
 
 function drawMage(player, time) {
-  if (player.invulnerable > 0 && Math.floor(player.invulnerable * 19) % 2) ctx.globalAlpha = .55;
+  if(player===game.player&&phaseActive())ctx.globalAlpha*=.62;
+  else if (player.invulnerable > 0 && Math.floor(player.invulnerable * 19) % 2) ctx.globalAlpha = .55;
   ctx.save();
   ctx.translate(player.x, player.y+12);
   ctx.scale(modelScale,modelScale);
@@ -2886,6 +2897,7 @@ function render(time) {
     }
     ctx.restore();
   }
+  paintDuoFx(time);
   drawAcademyTechnique(time);
   drawFrontierWarnings(time);
   for(const contact of game.siege.contacts||[])impactArtAt(contact,time);
@@ -2904,6 +2916,7 @@ function render(time) {
     ctx.restore();
   }
   drawMage(game.player, time);
+  paintRival(time);
   if (game.siege.role===2) {
     for (const trap of game.siege.units) if (trap.flight) drawFlyingMine(trap,time);
   }

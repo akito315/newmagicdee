@@ -46,11 +46,11 @@ function guideDetails(button) {
     if(s.role===3)return towerReadout(s);
     const descriptions=[
       '分身複製召喚時嘅 HP、能力、裝備同增幅，跟你同步出牌。各自有血量，造成 90% 傷害，承受 110% 傷害。',
-      '你同傀儡可以一齊邊行邊射，傀儡喺你 18 個身位內沿牆頂巡守。每具射程 450。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。普通傀儡可合擊。',
-      '每格拋 '+((s.trident?3:1)*s.summonFactor)+' 枚。按住加距至 400，撞雷向北續彈 112。元素牌可附魔，每枚最多爆 '+trapBlastLimit(s)+' 次。',
+      '沿牆巡守 18 身位，可邊走邊射。五張牌令相應傀儡射程 450→550、攻速 +50%，持續 3 秒。城前 150 內有 5 敵自動護城。普通傀儡相距 '+fusionRange()+' 內有 '+Math.round(100*fusionChance())+'% 合擊，冷卻 '+fusionCooldown()+' 秒。主擊 150%，半徑 300 再爆 100%。',
+      '每格拋 '+((s.trident?3:1)*s.summonFactor)+' 枚。按住加距至 400，撞雷向北續彈 112。元素牌可附魔，每枚最多爆 '+trapBlastLimit(s)+' 次。連爆 150／135／120／105%。蓄滿元素雷擋兩發普通彈。命中回盾，低於 25% HP 虛化 5 秒並補至 6 格。',
     ];
     return ['固有技能 · Lv '+(s.tier+1),signatureNames[s.role],descriptions[s.role],
-      [button.dataset.state,button.dataset.count,button.dataset.stock,s.role===0 && s.clones.length ? '分身 HP '+s.clones.map(c=>Math.ceil(c.hp)+'/'+c.maxHp).join('、') : ''].filter(Boolean).join('　·　')];
+      [button.dataset.state,button.dataset.count,button.dataset.stock,s.role===2?(s.phaseReady>game.time?'相位冷卻 '+Math.ceil(s.phaseReady-game.time)+' 秒':'相位就緒'):s.role===1?(s.protectReady>game.time?'護城冷卻 '+Math.ceil(s.protectReady-game.time)+' 秒':'護城就緒'):'',s.role===0 && s.clones.length ? '分身 HP '+s.clones.map(c=>Math.ceil(c.hp)+'/'+c.maxHp).join('、') : ''].filter(Boolean).join('　·　')];
   }
   if(button.id==='extra-skill'){
     const skill=game.extraSkill;

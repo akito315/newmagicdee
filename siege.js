@@ -958,10 +958,14 @@ function drawPuppetWire(u,time){
   ctx.beginPath();ctx.moveTo(x,y);
   ctx.bezierCurveTo(x+dx*.28,y+slack+dy*.3,x+dx*.7,y+slack+dy*.72,u.x,u.y-19);
   ctx.strokeStyle='#242238c9';ctx.lineWidth=2.3;ctx.stroke();
-  ctx.strokeStyle=spellMaterials[u.aspect].ink;ctx.globalAlpha=.55;
-  ctx.lineWidth=1;ctx.stroke();
+  const lit=protecting()||overdriven(u);
+  ctx.strokeStyle=lit?threadInk(u):spellMaterials[u.aspect].ink;ctx.globalAlpha=lit?.96:.55;
+  if(lit){
+    ctx.save();ctx.lineWidth=5;ctx.globalAlpha=.24;ctx.stroke();ctx.restore();
+  }
+  ctx.lineWidth=lit?1.85:1;ctx.stroke();
   if (!matchReducedMotion.matches) {
-    ctx.setLineDash([7,51]);ctx.lineDashOffset=-time*70;ctx.strokeStyle='#fff6db';ctx.stroke();
+    ctx.setLineDash(lit?[10,29]:[7,51]);ctx.lineDashOffset=-time*(lit?132:70);ctx.strokeStyle=lit?'#f7ffff':'#fff6db';ctx.stroke();
   }
   ctx.restore();
 }
@@ -995,10 +999,18 @@ function drawPuppet(u,time) {
   ctx.translate(-dx*kick*4,2-lift-dy*kick*3);
   ctx.rotate(dx*kick*.035);
   ctx.scale(facing>4?-1:1,1);
+  const lit=protecting()||overdriven(u);
+  if(lit){
+    ctx.shadowBlur=7;ctx.shadowColor=threadInk(u);
+  }
   if(u.moving && puppetGait.naturalWidth){
     const frame=Math.floor((u.stride || 0)*2)%8, tile=puppetGait.naturalWidth/20;
     ctx.drawImage(cleanSheet(puppetGait,20,32),column*tile,(pose*8+frame)*tile,tile,tile,-size/2,-size,size,size);
   } else ctx.drawImage(cleanSheet(puppetAtlas,20,4),column*cell,pose*cell,cell,cell,-size/2,-size,size,size);
+  if(lit){
+    ctx.shadowBlur=0;
+    paintPuppetCore(u,time,Math.abs(dx),dy,size);
+  }
   ctx.restore();
   if(age>=0 && age<.32) {
     ctx.globalAlpha*=1-age/.32;
@@ -1149,7 +1161,7 @@ function drawSiege(time) {
       }else {drawTurret(unit,false,time);drawTowerWard(unit,time);illuminateTower(unit,time);}
     }
     else if (s.role === 1) drawPuppet(unit,time);
-    else if (!unit.flight) drawTrap(unit);
+    else if (!unit.flight) drawTrap(unit,time);
   }
   for (const impact of s.landings) drawMineLanding(impact,time);
   for (const tower of s.towers) {
@@ -1308,7 +1320,7 @@ function blastRadius(trap) {
 }
 
 function trapTriggered(trap) {
-  if (trap.flight || game.time < trap.rearmAt) return null;
+  if (trap.flight || trap.link || game.time < trap.rearmAt) return null;
   return nearest(trap,game.enemies,blastRadius(trap));
 }
 
@@ -1348,7 +1360,7 @@ function drawMineLanding(impact,time) {
   ctx.restore();
 }
 
-function drawTrap(trap) {
+function drawTrap(trap,time=game.time) {
   const mask=trap.spellMask || 0;
   ctx.save();
   ctx.strokeStyle=mask ? elements[trap.element].light : '#d0c1e5';
@@ -1376,6 +1388,7 @@ function drawTrap(trap) {
     drawMagicStamp(i,0,x,y,14,0);
   }
   ctx.restore();
+  paintMineSignal(trap,time);
 }
 
 function trapBlastLimit(s,tier=s.tier) {
@@ -1383,6 +1396,12 @@ function trapBlastLimit(s,tier=s.tier) {
 }
 
 function triggerTrap(unit) {
+  const s=game.siege;
+  if(!s.units.includes(unit)||unit.flight||game.time<unit.rearmAt||unit.link?.at>game.time)return;
+  const index=unit.link?.index||0;
+  delete unit.link;
+  if(!index)linkMines(unit);
+  let hitEnemy=false;
   soundscape.play('trigger',unit.element);
   const charged=mineCharged(unit);
   const radius = blastRadius(unit);
@@ -1390,7 +1409,8 @@ function triggerTrap(unit) {
   if (charged || unit.spellMask) game.bullets = game.bullets.filter(b => distance(unit,b) > radius+b.r+(trained('null-shell') ? 20 : 0));
   for(const e of game.enemies) {
     if(e.hp<=0 || distance(unit,e)>radius+e.radius) continue;
-    const power=((trained('mine-core') ? 29 : 26)+6*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier();
+    if(!e.part)hitEnemy=true;
+    const power=trapRates[index]*((trained('mine-core') ? 29 : 26)+6*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier();
     strike(e,(1+maskAffinity(unit.spellMask,e,unit.elementCounts))*power*(charged ? (trained('full-charge') ? 1.65 : 1.5) : 1)*((e.boss || e.captain) && trained('siege-mine') ? 1.12 : 1),elements[unit.element].light,1,'陷阱');
     if(e.hp<=0) continue;
     const mask=unit.spellMask || 0;
@@ -1411,13 +1431,13 @@ function triggerTrap(unit) {
     e.shot=Math.max(e.shot,(charged ? 3.5 : 1.8)*controlScale(e));
     e.aimAngle=null;
   }
+  if(hitEnemy)feedback();
   unit.blastsUsed++;
   if (unit.blastsUsed < trapBlastLimit(game.siege)) {
     unit.placed = game.time;
     unit.rearmAt = game.time+(trained('reset-spring') ? 1.2 : 1.5);
   } else {
-    rememberFall('trap',unit);
-    game.siege.units=game.siege.units.filter(u=>u!==unit);
+    finishMine(unit);
   }
 }
 function reserveCast(cast,type,cards,field) {
@@ -1428,6 +1448,10 @@ function reserveCast(cast,type,cards,field) {
       const matches = cards.filter(c=>u.aspect & (1<<c.element)).length;
       u.boost += matches*.18*(trained('inlay') ? 1.15 : 1)/u.boost;
       if (matches) {
+        if(cards.length===5){
+          u.overdriveUntil=game.time+3;
+          adjustTempo(u);
+        }
         u.nextFusion=cast.elementMask;
         u.nextWeights=cast.weights;
         u.chargedPattern=type;
@@ -1603,8 +1627,8 @@ function musterPuppets(){
 function tryPuppetFusion(leader,target,power) {
   const s=game.siege;
   if (!isOrdinaryPuppet(leader) || game.time<(s.fusionReady || 0)) return;
-  const partners=s.units.filter(u=>isOrdinaryPuppet(u) && u.aspect!==leader.aspect && distance(u,target)<=puppetAttackRange && distance(leader,u)<=(trained('link-span') ? 145 : 120));
-  if (!partners.length || runRandom()>=(trained('duet') ? .25 : .20)) return;
+  const partners=s.units.filter(u=>isOrdinaryPuppet(u) && u.aspect!==leader.aspect && distance(u,target)<=puppetReach(u) && distance(leader,u)<=fusionRange());
+  if (!partners.length || runRandom()>=fusionChance()) return;
   shuffle(partners);
   const team=[leader,partners.pop()];
   while (partners.length && team.length<4 && runRandom()<(trained('ensemble') ? .60 : .45)) team.push(partners.pop());
@@ -1617,22 +1641,15 @@ function tryPuppetFusion(leader,target,power) {
     faceDirection(u,target.x-u.x,target.y-u.y);
   }
   soundscape.hero('skill',3);
-  s.fusionReady=game.time+(trained('encore') ? 2.5 : 3);
-  const effect=queueBattleSpell(center,target,'triple',leader.element,mask,false,52+8*team.length);
-  effect.target=target;
-  effect.contributors=team.map(u=>({x:u.x,y:u.y-10,element:u.element,aspect:u.aspect}));
-  const source='傀儡合擊・'+spellMaterials[mask].name;
-  const affinity=maskAffinity(mask,target);
-  registerContact(target,mask);
-  strike(target,power*(.4+.12*team.length)*(trained('chord') ? 1.15 : 1)*(1+affinity),spellMaterials[mask].ink,.35,source);
-  applyFusion(mask,target,{x:center.x,y:target.y-32});
+  s.fusionReady=game.time+fusionCooldown();
+  startDuet(team,center,target,power,mask);
 }
 
 function tickReserve(dt) {
   const s=game.siege;
   if(s.role===3 && s.chains.length) advanceTowerChains(s);
   if(s.role===1) settlePuppets();
-  const attackRange = s.role === 1 ? puppetAttackRange : towerRange();
+  const assigned=s.role===1?new Set():null;
   for(const u of [...s.units]) {
     if(s.role===2) {
       if (u.flight && game.time >= u.placed) {
@@ -1642,13 +1659,14 @@ function tickReserve(dt) {
         s.landings.push({x:u.x,y:u.y,start:u.placed});
         soundscape.play('mine-land');
       }
-      if(trapTriggered(u)) triggerTrap(u);
+      if(u.link?game.time>=u.link.at:trapTriggered(u))triggerTrap(u);
       continue;
     }
     if(s.role===1) {
       patrolPuppet(u,s.units.indexOf(u),dt);
       u.charging=u.next>game.time && u.next-game.time<.20 && game.enemies.length>0;
     }
+    const attackRange=s.role===1?puppetReach(u):towerRange();
     if(s.role===3 && u.beam){
       const target=u.beam.links[0]?.target;
       if(game.time>=u.commandUntil || game.time>=u.next)delete u.beam;
@@ -1656,10 +1674,9 @@ function tickReserve(dt) {
     }
     if(game.time<u.next || s.role===3 && game.time>=u.commandUntil) continue;
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
-    const besieger = s.role === 1 && nearest(u,game.enemies.filter(enemy =>
-      enemy.breachStart != null || enemy.siegeTime != null && enemy.y >= WALL_TOP - 100),attackRange);
+    const puppetAim=s.role===1?puppetTarget(u,attackRange,assigned):null;
     const intruder=u.guardLane && game.time<s.focusUntil && nearest(u,game.enemies.filter(a=>Math.abs(a.x-s.focusPoint.x)<=52),attackRange);
-    const e = intruder || besieger || (focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange));
+    const e = intruder || puppetAim || (focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange));
     if(!e) continue;
     const chargedShot = s.role === 3 ? u.castPower || 0 : 0;
     const basePower = s.role === 1 ? (8+2*s.tier)*(1+(game.level-1)*.015) : towerSpecs(s).power+chargedShot;
@@ -1683,6 +1700,7 @@ function tickReserve(dt) {
       baseEffect(e,Math.log2(mask));e.lastBasicSummon=game.time;
     }
     if (s.role===1) {
+      guardSplash(e,basicPower,mask,weights);
       improvedPuppet(u,e,basicPower);
       const impact=queueBattleSpell(origin,e,u.chargedPattern || 'single',u.element,mask,true,u.chargedPattern ? 38 : 24);
       impact.target=e;
@@ -1704,7 +1722,7 @@ function tickReserve(dt) {
     if(s.role===1){
       if(u.rapidShots>0)u.rapidShots--;
       const interval=u.rapidShots>0 ? (trained('accelerator') ? .26 : .32) : (trained('rhythm') ? 1.85 : 2);
-      u.next=game.time+interval/puppetAttackRate(game.level);
+      u.next=game.time+interval/(puppetAttackRate(game.level)*puppetTempo(u));
     }else{
       u.next=game.time+towerInterval(s);
     }

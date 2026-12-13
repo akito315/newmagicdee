@@ -124,6 +124,9 @@ function moveHostileShot(b,dt){
   if(s.role===3)for(const unit of s.units)circle(unit,'fort',11);
   for(const clone of s.clones)circle(clone,'echo',12);
   if(!b.source?.boss){
+    if(s.role===2)for(const trap of s.units){
+      if(mineBlocks(trap))consider(trap,'parry',segmentEntry(b.x,b.y,dx,dy,trap,blastRadius(trap)+b.r));
+    }
     const v=game.devices;
     if(v.thread?.end>game.time&&v.thread.charges>0)
       consider(v.thread,'thread',lineEntry(b,dx,dy,v.thread.a,v.thread.b));
@@ -140,11 +143,12 @@ function moveHostileShot(b,dt){
   b.spent=true;
   shotEnd(b,b.element,b.vx,b.vy);
   if(kind==='fort'){registerContact(hit,1<<b.element);damageFort(hit,b.damage);}
+  else if(kind==='parry')interceptAt(b,hit);
   else if(kind==='thread'||kind==='bridge'){hit.charges--;soundscape.play('block');}
   else if(kind==='shade'){hit.hp--;soundscape.play('block');}
   else if(kind==='echo'){if(hurtActor(hit,b.damage,b.source))registerContact(hit,1<<b.element);}
   else if(!absorbShot(b)){
-    if(p.invulnerable<=0)registerContact(p,1<<b.element);
+    if(!phaseActive()&&p.invulnerable<=0)registerContact(p,1<<b.element);
     damagePlayer(b.damage,b.source);
   }
 }
