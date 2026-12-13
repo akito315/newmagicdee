@@ -151,6 +151,12 @@ const checkpoint=(()=>{
       fixedSkillButton.disabled=role===1;
       fixedSkillButton.setAttribute('aria-label',roster[role][0]+' · '+kitNames[role]);
       ghosts.replaceChildren();byId('hud').hidden=false;
+      // Old saves can contain units over the former full-width spawn line.
+      measureIngress();
+      for(const e of game.enemies)if(!e.part){
+        e.entrant=true;
+        constrainEntry(e);
+      }
       void soundscape.start();
       renderHand();refreshHud();
       if(game.offer)displayReward(game.offer);

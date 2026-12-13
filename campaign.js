@@ -7,7 +7,7 @@ const invasion=[
   ['岩甲先鋒',2,'第 3 波起 · 前衛','正面減傷 55%。用土牌破甲，或從側面命中。'],
   ['潮汐投手',1,'第 6 波起 · 投擲','橙圈鎖定舊位置，水球錯時落地。見圈先橫移。'],
   ['裂縫祭司',3,'第 9 波起 · 支援','綠環蓄滿會為附近同伴加盾。蓄力時定身或打掉 12% 生命即可中斷。'],
-  ['焚城甲蟲',0,'第 21 波起 · 自爆','接近城牆後蓄力 1.8 秒。擊倒、擊退或定身阻止爆破。'],
+  ['焚城甲蟲',0,'第 21 波起 · 自爆','接近正中城門或防禦工事後蓄力 1.8 秒。擊倒、擊退或定身阻止爆破。'],
   ['灰燼刀螳',0,'第 21 波起 · 突襲','沿兩翼交叉突進。見赤色預警可提前用控制牌攔截。'],
   ['深海歌妖',1,'第 21 波起 · 遠攻','向舊位置錯時三連射。等第一發鎖定後向同一側移動。'],
   ['風暴鴉后',3,'第 30 波首領','兩輪扇形風刃交錯。半血後第二輪加闊，留意翼尖蓄光。'],
@@ -85,14 +85,16 @@ function siegeBehavior(e,blind,barrier,dt) {
     }
   }
   if(e.skin!==9)return false;
-  if(blind || e.rootUntil>t || e.y<barrier-12){e.fuse=null;return true;}
+  if(blind || e.rootUntil>t || (!contactFort(e) && (e.y<barrier-12 || !inGateMouth(e.x)))){
+    e.fuse=null;return true;
+  }
   if(e.fuse==null){e.fuse=t+1.8;soundscape.play('warning');soundscape.creature(e,'charge');}
   if(t>=e.fuse){
     const fort=nearestFort(e,85);
     if(fort)damageFort(fort,12);
-    else gateHit(9);
+    else gateHit(9,e);
     queueBattleSpell(e,e,'pair',0,1,false,83);
-    soundscape.creature(e,'death');soundscape.play('gate');e.hp=0;rememberFall('enemy',e);
+    soundscape.creature(e,'death');e.hp=0;rememberFall('enemy',e);
   }
   return true;
 }

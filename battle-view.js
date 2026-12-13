@@ -98,6 +98,25 @@ function drawTerrain() {
   strip(leftSeam,rightSeam-leftSeam,leftSeam);
   extension(rightSeam,rightSeam,1,127);
   strip(rightSeam,W-rightSeam,rightSeam+extra);
+  if(extra>0){
+    // Draw the landscape once, sharing the landmark transform with the
+    // navigation profiles. Blend into the existing wall below the open field.
+    const scene=document.createElement('canvas');
+    scene.width=pxWidth;scene.height=pixelY(452);
+    const g=scene.getContext('2d');
+    for(let i=1;i<vistaSlices.length;i++){
+      const x=vistaSlices[i-1],end=vistaSlices[i];
+      const left=pixelX(terrainX(x)),right=pixelX(terrainX(end));
+      for(const [sy,ey,dy,by] of bands.slice(0,3)){
+        g.drawImage(scenery,x*sourceScale,sy*sourceScale,(end-x)*sourceScale,(ey-sy)*sourceScale,
+          left,pixelY(dy),right-left,pixelY(by)-pixelY(dy));
+      }
+    }
+    const fade=g.createLinearGradient(0,pixelY(412),0,scene.height);
+    fade.addColorStop(0,'#fff');fade.addColorStop(1,'#fff0');
+    g.globalCompositeOperation='destination-in';g.fillStyle=fade;g.fillRect(0,0,pxWidth,scene.height);
+    ink.drawImage(scene,0,0);
+  }
   reflectedLight.rebuild();
 }
 

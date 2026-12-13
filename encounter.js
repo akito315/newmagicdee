@@ -23,7 +23,10 @@ function entryBounds(e){
   if(!ingress)measureIngress();
   const r=e.radius*modelScale*enemyZoom(e);
   const pad=Math.max(r*(isWinged(e.skin)?2.12:2.08),e.radius+14,e.breacher?e.radius+9:0);
-  const min=LEFT+e.radius,max=RIGHT-e.radius;
+  const sky=airborne(e);
+  const lane=sky?null:terrainLane(mapChapter(),e.y,footRadius(e));
+  const min=Math.max(LEFT+e.radius,lane?.lo??-Infinity);
+  const max=Math.min(RIGHT-e.radius,lane?.hi??Infinity);
   if(!ingress)return {lo:min,hi:max};
   // Let left-flank troops fan back out only after their crest and HP clear HIT.
   const spread=clamp((e.y-ingress.bottom-3.5*r-12)/100,0,1);
@@ -34,8 +37,11 @@ function entryBounds(e){
 }
 function constrainEntry(e){
   if(!e.entrant||e.part)return;
+  const flying=airborne(e);
+  e.y=clamp(e.y,flying?24:groundStart(e),enemyFront(e));
   const {lo,hi}=entryBounds(e);
   e.x=clamp(e.x,lo,hi);
+  if(!flying)e.x=avoidRidge(e,e.x,lo,hi);
 }
 
 // A completed wave sets exactly one modifier. Never observe reward screens,
@@ -47,10 +53,14 @@ function performanceLog(){
   };
   return game.pressure;
 }
-function gateHit(amount){
+function gateHit(amount,point){
+  if(!point || !inGateMouth(point.x) || !(point.y>=WALL_TOP-84 && point.y<=WALL_TOP+8))return false;
   const loss=Math.min(game.gate,Math.max(1,amount-game.siege.wallArmor));
   performanceLog().gate+=loss;
   game.gate-=loss;
+  game.gateHitAt=game.time;
+  soundscape.play('gate');
+  return true;
 }
 function prepareArrival(first){
   const log=performanceLog();
@@ -58,10 +68,18 @@ function prepareArrival(first){
   for(let j=first;j<game.enemies.length;j++){
     const e=game.enemies[j];
     e.entrant=true;
+    if(!airborne(e)){
+      // Keep the original pack stagger. The outer landing points sit farther
+      // down the curved rim than the centre of the platform.
+      const flank=Math.abs(e.x-W/2)/((RIGHT-LEFT)*.5);
+      const base=groundStart(e);
+      e.y=base+Math.max(0,e.y-26)+(mapChapter()>=3 ? 62*flank*flank : 0);
+    }
     const {lo,hi}=entryBounds(e);
     // Map the whole flank instead of stacking every outlying spawn at a clamp.
     const mid=W/2;
     e.x=clamp(mid+(e.x-mid)*(e.x<mid?(mid-lo)/(mid-LEFT):(hi-mid)/(RIGHT-mid)),lo,hi);
+    constrainEntry(e);
     if(log.delta)e.maxHp=e.hp=Math.max(1,Math.round(e.maxHp*(100+log.delta)/100));
   }
 }

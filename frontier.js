@@ -1,13 +1,13 @@
 'use strict';
 // IDs append to the original fourteen and persist in saves.
-const frontierSpecies=[["鋸鐘螺", 2, "厚螺殼排成縱列，貼牆伸出齒盤逐拍磨城。趁未散開以一對貫穿。"],
+const frontierSpecies=[["鋸鐘螺", 2, "厚螺殼排成縱列，沿牆聚到正門才伸出齒盤磨門。趁未散開以一對貫穿。"],
   ["裂音蛾", 3, "雙翼如缺口音叉。兩翼夾入同一列，交會時用骷髏掃掉。"],
   ["鏡囊水母", 1, "透明鏡囊掛在細鬚上。借一支晶柱折射短束，亮囊時沿白線反找本體。"],
   ["窯背蜈蚣", 0, "背甲逐節亮紅，轉身向側方吐出成列熔珠。橫移到暗節對應的空位。"],
   ["銀漿鰩", 1, "扁翼貼地，在礦脈分岔處橫滑一次。看尾尖指向，在出口截擊。"],
   ["耙晶鼴", 2, "推動一枚晶球靠城，抬爪才會推出。先殺鼴或打碎已滾動的球。"],
   ["管風鷺", 3, "長頸有兩排管孔，先後射出兩道平行音刃。站在兩線間或整體避開。"],
-  ["爐心蠹", 0, "腹部像熔爐，貼城收足倒數。擊退或定身可中止，單次只派一隻。"],
+  ["爐心蠹", 0, "接近正中城門或防禦工事才收足倒數。擊退或定身可中止，單次只派一隻。"],
   ["雙喉洞螈", 1, "左右喉囊各借一柱，輪流點亮。擊破本體可一併取消未發的回聲。"],
   ["赤瓷窯靈", 0, "窯門開合，將鄰近一具空螺殼燒成投射物。趁開門集火，或避開落點。"],
   ["懸鐘蛛后", 3, "屈足吊鐘，絲線繃直前選定擺向。看鐘影移到短擺端。"],
@@ -23,7 +23,7 @@ const frontierSpecies=[["鋸鐘螺", 2, "厚螺殼排成縱列，貼牆伸出齒
   ["年輪龜", 2, "背負一截空心樹。果兵在其後排成一列，到岔口同時分道。提早貫穿可拆隊。"],
   ["織風天蠶", 3, "巨大纖維帆拖着長索，指揮下一支滑翔隊改道。落影鎖定前擊倒本體，隊伍回原路。"],
   ["燈籠蜂侯", 0, "腰掛雙燈巢，振翅時要將一座蜂巢送到牆前。辨認正在運送的實巢。"],
-  ["倒生花母", 1, "倒懸花冠連接三條盤根。花蜜回流前，沿根光選擇救哪段城牆。"]];
+  ["倒生花母", 1, "倒懸花冠連接三條盤根。優先斬斷正門前的根，再保護兩側工事。"]];
 const frontierPlan=[["第一聲", [14, 15, 16], "鋸鐘螺列隊入場，蛾群斜切。第一隻水母單獨借左柱折射，右側留空。可沿脈追殺或先清前排。"],
   ["冷窯", [14, 15, 16, 17], "蜈蚣橫身封一段走道，熔珠過後才有第二束折射。趁轉身以三條打開兩邊。"],
   ["雙喉", [14, 15, 16, 17, 22], "首隻稀有洞螈取代一組水母。左柱先響、右柱後響，拉出一條斜向退路。"],
@@ -37,7 +37,7 @@ const frontierPlan=[["第一聲", [14, 15, 16], "鋸鐘螺列隊入場，蛾群�
   ["葉落向東", [26, 27, 28], "果兵走中根，翼籽鼯由左滑向右。首隊的葉影先亮，右側暫無遠攻。"],
   ["火種", [26, 27, 28, 29], "雀群點名玩家舊位置，翼籽鼯從反方向掠過。把第一圈引離下個守點。"],
   ["樹洞行軍", [26, 27, 28, 29, 34], "年輪龜帶長列果兵靠近分岔。先用一對沿隊列貫穿，若分散則轉用三條。"],
-  ["雙根絞索", [26, 27, 28, 29, 30], "兩隻纏根獸錯時盯住不同工事。跟班可架交叉火線，無工事時則預告城門受力位置。"],
+  ["雙根絞索", [26, 27, 28, 29, 30], "兩隻纏根獸錯時盯住不同工事。跟班可架交叉火線。無工事時看清落點，只有正門範圍會扣城門耐久。"],
   ["懸燈入城", [26, 27, 28, 29, 36], "初段滑翔隊逼玩家換線。蜂侯在風停後運巢，照亮真正的載重索。"],
   ["剪葉", [26, 28, 29, 30, 31], "翻葉螳剪向下風側，纏根獸從原側進場。可先截落點，再回身截根。"],
   ["枝上雨", [26, 27, 29, 32], "蘭花和雀群交替射擊。水滴由遠到近，火種最後才鎖定，玩家可追着已落完的水滴換位。"],
@@ -77,6 +77,13 @@ function downEnemy(e,duration,electric=true){
     return;
   }
   const f=e.fallState={start:t,contact:t+Math.min(.30,duration*.34),end:t+duration,electric};
+  // A flyer over a chasm must fall towards solid ground, without snapping
+  // across the rim on the frame its airborne flag changes.
+  if(e.entrant){
+    const point={...e,skin:0};
+    constrainEntry(point);
+    if(point.x!==e.x||point.y!==e.y)f.landing={x:e.x,y:e.y,dx:point.x-e.x,dy:point.y-e.y};
+  }
   f.side=Math.sin(e.phase)>0?1:-1;
   e.siegeTime=null;e.aimAngle=null;e.lockedFan=null;e.telegraph=null;
   e.siegingGate=false;e.breachStart=null;
@@ -164,8 +171,8 @@ function component(owner,part,x,y,ratio,to,life){
 }
 function damageLine(p,amount){
   const fort=nearestFort(p,76);
-  if(fort)damageFort(fort,amount);
-  else {gateHit(amount);soundscape.play('gate');}
+  if(fort){damageFort(fort,amount);return true;}
+  return gateHit(amount,p);
 }
 // Use one return curve for the painted pod trail and the moving contact.
 function podPoint(e,u){
@@ -192,8 +199,8 @@ function partStep(e){
   }
   if(e.part!=='pod')shotEnd(e,e.element,e.x-o.x,e.y-o.y,70);
   if(e.part!=='pod' && !(e.part==='coal' && e.owner.coalHit===e.batch)){
-    damageLine(e,e.part==='hive'?13:e.part==='root'?10:6);
-    if(e.part==='coal')e.owner.coalHit=e.batch;
+    const hit=damageLine(e,e.part==='hive'?13:e.part==='root'?10:6);
+    if(hit && e.part==='coal')e.owner.coalHit=e.batch;
   }
   e.hp=0;
 }
@@ -208,6 +215,11 @@ function updateFrontier(dt){
   for(const e of game.enemies){
     const f=e.fallState;
     if(!f)continue;
+    if(!f.landed && f.landing){
+      const u=clamp((t-f.start)/(f.contact-f.start),0,1);
+      const {x,y,dx,dy}=f.landing;
+      e.x=x+dx*u;e.y=y+dy*u*u;
+    }
     if(!f.landed && t>=f.contact){
       f.landed=true;soundscape.play('land',e.element);
       addSparks(e.x,e.y,game.wave>=50?'#d79542':'#bbdcdf',e.boss?12:5,'shard');
@@ -243,7 +255,7 @@ function prepareArt(e){
     case 17:a.columns=[-2,-1,0,1,2].filter(k=>k!==1).map(k=>x+k*62);break;
     case 19:case 33:a.y=WALL_TOP-8;a.x=e.x;break;
     case 20:a.columns=[x-52,x+52];break;
-    case 21:if(e.y<WALL_TOP-64)return;break;
+    case 21:if(e.y<WALL_TOP-64 && !contactFort(e))return;break;
     case 23:{
       const shell=f.shells.shift();
       if(!shell){e.y=Math.max(26,e.y-32);e.nextArt=t+2.5;return;}
@@ -365,7 +377,7 @@ function resolveArt(e,a){
     }
     case 30:
       if(a.target?.hp>0)damageFort(a.target,9);
-      else if(!a.target)damageLine(e,6);
+      else if(!a.target)damageLine(a,6);
       break;
     case 33:
       for(let i=-1;i<=1;i++)component(e,'coal',e.x,e.y,.24,{x:clamp(e.x+i*94,LEFT,RIGHT),y:WALL_TOP},2.3).batch=t;
@@ -387,13 +399,13 @@ function frontierStep(e,dt,blind,blocked){
   if(e.part){partStep(e);return 'hold';}
   const rooted=e.rootUntil>t;
   if(id===21){
-    if(rooted||blind||blocked||e.y<(game.siege.fence?WALL_TOP-52:WALL_TOP-15)){
+    if(rooted||blind||blocked||(!contactFort(e) && (e.y<enemyFront(e)-6 || !inGateMouth(e.x)))){
       e.telegraph=null;return blocked?'hold':false;
     }
   }
   if(blind || rooted && id===30)e.telegraph=null;
   if(!rooted && !blocked){
-    if(e.lane!=null){
+    if(e.lane!=null && e.y<enemyFront(e)){
       const dx=clamp(e.lane,LEFT+20,RIGHT-20)-e.x;
       e.x+=clamp(dx,-dt*105,dt*105);
       if(e.y>228 && id!==15 && (!e.switchAt||Math.abs(dx)<2)){

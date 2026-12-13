@@ -1911,7 +1911,7 @@ function update(dt) {
       enemy.flash-=dt;continue;
     }
     const moveScale = airborne(enemy)?1:Math.min(fieldMoveScale,enemy.chillUntil>game.time?enemy.chill:1, enemy.mineSlowUntil > game.time ? .55 : 1);
-    const barrier = s.fence>0 && !airborne(enemy) ? WALL_TOP-47 : WALL_TOP-9;
+    const barrier = enemyFront(enemy);
     const beforeX=enemy.x,beforeY=enemy.y;
     const wall=blockingWall(enemy);
     if(wall && !blind && (enemy.nextWall??0)<=game.time){
@@ -1925,7 +1925,7 @@ function update(dt) {
       if(enemy.skin===36 && Math.abs(beforeX-enemy.x)>.02)enemy.direction=2*Math.sign(enemy.x-beforeX);
       continue;
     }
-    if (!wall && !special && enemy.y < barrier && !(enemy.rootUntil > game.time) && !nearestFort(enemy,enemy.radius+30)) {
+    if (!wall && !special && enemy.y < barrier && !(enemy.rootUntil > game.time) && !contactFort(enemy)) {
       const inward = enemy.skin>=14?0:clamp((W/2-enemy.x)*.037,-15,15);
       enemy.x=clamp(enemy.x+(inward+(enemy.skin>=14?0:12)*Math.sin(game.time*2+enemy.phase))*dt*moveScale,LEFT+enemy.radius,RIGHT-enemy.radius);
       const previousY=enemy.y;
@@ -1935,6 +1935,7 @@ function update(dt) {
       if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play(enemy.skin===12?'flap':airborne(enemy)?'wing':enemy.boss||enemy.captain?'tread':enemy.pack?'scurry':'stone',enemy.skin);
       enemy.siegeTime=null;
     }
+    marchToGate(enemy,dt*moveScale,barrier,wall);
     constrainEntry(enemy);
     if(isWinged(enemy.skin)){
       const dx=enemy.x-beforeX,dy=enemy.y-beforeY;
@@ -1962,7 +1963,7 @@ function update(dt) {
       }
     }
     if(wall || siegeBehavior(enemy,blind,barrier,dt))continue;
-    const fort = nearestFort(enemy,enemy.radius+30);
+    const fort = contactFort(enemy);
     const decoy = !fort && nearest(enemy,s.clones,enemy.radius+30);
     if (decoy && !blind && (enemy.nextMelee ?? 0)<=game.time) {
       enemy.attackedAt=game.time;
@@ -1970,7 +1971,7 @@ function update(dt) {
       enemy.nextMelee=game.time+1.8;
       addSparks(decoy.x,decoy.y,'#b3e8fd',6);
     }
-    const atDefense = fort || enemy.y>=barrier;
+    const atDefense = fort || (enemy.y>=barrier && inGateMouth(enemy.x));
     if (enemy.breachStart != null && (!atDefense || blind || decoy || enemy.rootUntil>game.time ||
         enemy.breachHp-enemy.hp>=enemy.maxHp*.15)) interruptBreach(enemy);
     enemy.siegingGate = atDefense && !fort && !blind && !decoy;
@@ -2005,10 +2006,8 @@ function update(dt) {
         enemy.attackedAt=game.time;
         soundscape.creature(enemy,'siege');
         if(fort) damageFort(fort,damage);
-        else {
-          gateHit(damage);
+        else if(gateHit(damage,enemy)){
           enemy.gateImpactAt=game.time;
-          soundscape.play('gate');
           if(game.gate<=25 && !game.warnedGate){game.warnedGate=true;soundscape.play('warning');soundscape.hero('warning',3);}
         }
         enemy.siegeTime=game.time+(enemy.pack ? 4 : 2.7);
@@ -2019,6 +2018,8 @@ function update(dt) {
   game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
   advanceCasts();
   game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
+  // Casts, recoil and post-move dashes can displace units after path following.
+  for(const enemy of game.enemies)constrainEntry(enemy);
   if(!game.enemies.length && game.spawned>=waves[game.wave].count)
     performanceLog().cleared??=game.time;
   if (game.enemies.length && player.mana >= 1) {
@@ -2967,6 +2968,7 @@ function render(time) {
   drawRift(time);
   if (!game) return;
   drawGroundLight(time);
+  drawGateImpact(time);
   reflectedLight.draw(time);
   drawFields();
   drawFrontierGround(time);
