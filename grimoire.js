@@ -15,9 +15,9 @@ const fieldRecipes={
 };
 const bookRoles=[
   '直接打出圖示的形狀。分身會各自朝目標跟牌施法。',
-  '傀儡在你 18 個身位內沿牆巡守，同時普攻。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。元素牌替相應傀儡充能。命中範圍與穿透取決於武器。',
+  '傀儡在你 18 個身位內沿牆巡守，同時普攻。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。元素牌替相應傀儡充能。射程 450。命中範圍與穿透取決於武器。四款專屬增幅只強化指定基礎傀儡。'+puppetEffects.join('。')+'。',
   '用牌型範圍掃過已有地雷可以注入元素，手牌本身亦按牌型攻擊，技 1 向正北蓄力拋雷。敵人觸發後受到圓形爆風。',
-  '對敵可按圖示直擊，威力為標準的 65%。對塔出牌則指揮該塔；朝敵人出牌亦可指揮射程內的箭塔。'
+  '對敵可按圖示直擊，威力為標準的 65%。對塔出牌則指揮該塔；朝敵人出牌亦可指揮射程內的箭塔。朝空地出牌可指揮射程內的塔封鎖路線。取得元素力場裝置後，可用技 3 放置兩座力場，注入不同單元素可在交集觸發融合。'
 ];
 function bookNode(tag,copy,cls=''){
   const n=document.createElement(tag);n.textContent=copy;if(cls)n.className=cls;return n;
@@ -135,15 +135,16 @@ function showChapter(chapter){
   }
   const intro=bookNode('div','','book-intro');
   intro.append(bookNode('p',note,'book-legend'));
-  if(chapter==='hands'){
-    const play=bookNode('button','觀看施法示範','book-preview');play.dataset.ui='play';
+  if(chapter==='hands' || chapter==='fusion'){
+    const label=chapter==='fusion'?'觀看十一元素示範':'觀看施法示範';
+    const play=bookNode('button',label,'book-preview');play.dataset.ui='play';
     play.type='button';
     play.onclick=()=>{
       const running=bookContents.querySelector('video');
-      if(running){running.pause();running.remove();play.textContent='觀看施法示範';return;}
+      if(running){running.pause();running.remove();play.textContent=label;return;}
       const film=document.createElement('video');
-      film.src='design/0.5a-spells.mp4';film.controls=true;film.playsInline=true;
-      film.setAttribute('aria-label','新版牌型施法實機畫面');
+      film.src=chapter==='fusion'?'design/0.5a-elements.mp4':'design/0.5a-spells.mp4';film.controls=true;film.playsInline=true;
+      film.setAttribute('aria-label',label);
       intro.after(film);play.textContent='收起示範';film.play().catch(()=>{});
     };
     intro.append(play);

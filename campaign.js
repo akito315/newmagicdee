@@ -41,8 +41,8 @@ function campaignSkin(base,elite,ranged) {
 function spawnBatch(){
   const opening=game.wave>=20 && game.spawned===0;
   if(opening){
-    const gap=random(.27,.73);
-    const lanes=[random(.05,gap-.13),random(gap+.13,.95),random(.05,.20),random(.8,.95)];
+    const gap=random(.39,.61);
+    const lanes=[random(.055,.11),random(.23,gap-.15),random(gap+.15,.77),random(.89,.945)];
     shuffle(lanes);
     for(const lane of lanes)spawnEnemy(LEFT+(RIGHT-LEFT)*lane);
   }else if(game.wave>=10 && game.wave<20 && game.spawned%6===0 && !isRangedWave()){
@@ -62,9 +62,10 @@ function siegeBehavior(e,blind,barrier,dt) {
       e.prayer=null;e.nextPrayer=t+4;
     }
     if(!blind && !(e.rootUntil>t) && !e.prayer && (e.nextPrayer??0)<=t){
-      e.prayer={end:t+1.6,hp:e.hp};
+      soundscape.creature(e,'charge');e.prayer={end:t+1.6,hp:e.hp};
     }
     if(e.prayer && t>=e.prayer.end){
+      soundscape.play('block');
       for(const ally of game.enemies)if(ally!==e && ally.hp>0 && distance(ally,e)<145){
         ally.shield=Math.max(ally.shield||0,Math.round(ally.maxHp*.16));
       }
@@ -80,17 +81,21 @@ function siegeBehavior(e,blind,barrier,dt) {
   }
   if(e.skin!==9)return false;
   if(blind || e.rootUntil>t || e.y<barrier-12){e.fuse=null;return true;}
-  e.fuse??=t+1.8;
+  if(e.fuse==null){e.fuse=t+1.8;soundscape.play('warning');soundscape.creature(e,'charge');}
   if(t>=e.fuse){
     const fort=nearestFort(e,85);
     if(fort)damageFort(fort,12);
     else game.gate=Math.max(0,game.gate-Math.max(1,9-game.siege.wallArmor));
     queueBattleSpell(e,e,'pair',0,1,false,83);
-    soundscape.play('gate');e.hp=0;rememberFall('enemy',e);
+    soundscape.creature(e,'death');soundscape.play('gate');e.hp=0;rememberFall('enemy',e);
   }
   return true;
 }
 function drawEnemyIntent(e,t){
+  if(e.phaseShift!=null && t-e.phaseShift<.65){
+    const a=(t-e.phaseShift)/.65;
+    drawCel(spellCels,spellMaterials[1<<e.element].tile,celIndex(a),e.x-74,e.y-100,148,148);
+  }
   if(e.shield>0)ellipse(e.x,e.y-e.radius,e.radius*1.6,e.radius*1.85,'#8ffff338');
   if(e.skin===6 && !e.broken)ellipse(e.x,e.y+5,14,3,'#ebcd94');
   if(e.prayer)warningRing(e,145,1-(e.prayer.end-t)/1.6,'#8bf7dd');
@@ -113,6 +118,7 @@ function warningRing(p,r,u,color='#ff9941'){
   ctx.beginPath();ctx.arc(p.x,p.y,r,-Math.PI/2,-Math.PI/2+TAU*clamp(u,0,1));ctx.stroke();
   ctx.restore();
 }
+const bossFan=[-.36,-.24,-.12,0,.12,.24,.36],archerFan=[-.17,0,.17];
 function planVolley(e,angle){
   if(e.skin===7 || e.skin===13){
     const n=e.skin===7?2:e.hp<e.maxHp*.5?4:3;
@@ -127,8 +133,8 @@ function planVolley(e,angle){
     const count=e.skin===11?2:1;
     for(let i=1;i<=count;i++)game.volley.push({e,angle,due:game.time+i*.29});
   }
-  if(e.boss)return [-.36,-.24,-.12,0,.12,.24,.36];
-  if(e.captain || e.rare || (game.wave>=4 && !e.pack && e.skin===1))return [-.17,0,.17];
+  if(e.boss)return bossFan;
+  if(e.captain || e.rare || (game.wave>=4 && !e.pack && e.skin===1))return archerFan;
   return [0];
 }
 function updateVolleys(){
@@ -139,6 +145,7 @@ function updateVolleys(){
   game.volley=game.volley.filter(v=>v.due>game.time && v.e.hp>0);
   game.mortars=game.mortars.filter(b=>{
     if(game.time<b.start+b.delay+1.08)return true;
+    soundscape.play(b.element===1?'splash':'collapse');
     queueBattleSpell(b,b,'pair',b.element,1<<b.element,false,b.r);
     const fort=nearestFort(b,b.r);
     if(fort)damageFort(fort,b.damage);
@@ -171,7 +178,7 @@ function advanceChapter(dt){
     soundscape.play('rift');
   }
   if(cut.elapsed>=4.8 || cut.skip){
-    swapScene(cut.chapter);
+    if(!cut.revealed)swapScene(cut.chapter);
     byId('skip-chapter').hidden=true;
     game.transition=null;
     byId('action-rail').inert=byId('cards').inert=false;

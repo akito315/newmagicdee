@@ -243,7 +243,7 @@ function paintHandSpell(f,age,reduced){
 
 function queueBattleSpell(origin,point,type,element,mask,echo=false,blastRadius=0) {
   const events=game.siege.spellShows;
-  const event={turn:Math.random()*TAU,scatter:Array.from({length:5},()=>[Math.random()*TAU,.25+Math.random()*.55]),ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time};
+  const event={turn:Math.random()*TAU,scatter:Array.from({length:4+Math.floor(Math.random()*4)},()=>[Math.random()*TAU,.25+Math.random()*.55]),ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time};
   if(events.length>=16){
     const accent=events.findIndex(event=>event.echo);
     if (echo && accent<0) return event;

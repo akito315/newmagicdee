@@ -10,9 +10,9 @@ const enemySpecies = [
   {art:'raider', name:'哥布林突襲兵', element:2, rank:'步兵', tactics:'第 4 波起，金色箭嘴標記側翼破城兵。到牆前橙圈蓄滿會重擊。蓄力時打掉 15% 最大生命、定身、致盲或推離防線可打斷。'},
   {art:'archer', name:'骷髏弓手', element:0, rank:'射手', tactics:'瞄準後射出一箭。見到金色瞄準線先橫移，可以引佢射向舊位置。'},
   {art:'void-bat', name:'裂縫翼獸', element:3, rank:'飛行近戰', tactics:'沿戰場飛近防線，貼身攻擊工事。趁佢同前排聚埋，用範圍牌型一齊打。'},
-  {art:'void-wolf', name:'霜脊魔狼', element:1, rank:'稀有敵人', tactics:'向目標散射三發，第 3、8、13、18 波擊倒可揀增幅。拉開距離，從兩發之間穿過。'},
-  {art:'siege-ogre', name:'裂縫守衛', element:2, rank:'第 5、15 波小王', tactics:'以三發扇形彈幕掩護攻城。佢耐打，可以先清走兩翼敵人，留空位避彈。'},
-  {art:'overlord', name:'裂縫領主', element:3, rank:'第 10、20 波首領', tactics:'連成五線嘅彈幕覆蓋城牆。橫移避開正前方，再用弱點元素集中攻擊。'},
+  {art:'void-wolf', name:'霜脊魔狼', element:1, rank:'稀有敵人', tactics:'向目標散射三發，第 3 波起每隔 5 波擊倒可揀增幅。拉開距離，從兩發之間穿過。'},
+  {art:'siege-ogre', name:'裂縫守衛', element:2, rank:'第 5、15、25、35 波小王', tactics:'以三發扇形彈幕掩護攻城。佢耐打，可以先清走兩翼敵人，留空位避彈。'},
+  {art:'overlord', name:'裂縫領主', element:3, rank:'第 10、20 波首領', tactics:'連成七線嘅彈幕覆蓋城牆。橫移避開正前方，再用弱點元素集中攻擊。'},
 ];
 const enemyModels = enemySpecies.map(species => loadModel(species.art));
 const towerModel = loadModel('watchtower');
@@ -45,7 +45,7 @@ function drawEnemyBody(enemy,time) {
   const windup = gateLead > 0 && gateLead < .48 ? 1-gateLead/.48 : 0;
   const contactAge = time-(enemy.gateImpactAt ?? -10);
   const recoil = contactAge >= 0 && contactAge < .32 ? (1-contactAge/.32)**2 : 0;
-  const hovering = enemy.skin===2 && !(enemy.rootUntil>time);
+  const hovering = (enemy.skin===2 || enemy.skin===12) && !(enemy.rootUntil>time);
   const cycle = hovering ? time*2+phase : stride;
   let frame = Math.floor(cycle*4)%4;
   if (preparing || windup>0) frame=4;

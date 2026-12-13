@@ -528,8 +528,8 @@ function pollGamepad(dt) {
   if(game.transition){if(pressed(0)||pressed(2))game.transition.skip=true;return;}
   if (pointer || thumbAim) return;
   if (pressed(0)) useExtraSkill();
-  if(pressed(10))holdSelection();
-  if(pressed(13) && buttons[4])deployField();
+  if(pressed(10) && !padAim && byId('hold-mode').checked)return holdSelection();
+  if(pressed(13) && buttons[4]){padMove.y=left.y;return deployField();}
   if (pressed(2)) beginClone();
   if (game.siege.placing) {
     if (pressed(1))game.siege.placing=false;
@@ -1211,7 +1211,8 @@ function castAt(point, cards = chosenCards()) {
   if (game.player.mana < spell.cost) return reject('Mana 不足');
   if (castStillCooling(true)) return;
   const siege = game.siege;
-  faceDirection(game.player, point.x - game.player.x, point.y - game.player.y);
+  if(type==='four')faceDirection(game.player,0,-1);
+  else faceDirection(game.player, point.x - game.player.x, point.y - game.player.y);
   const weights = elements.map((_, element) => cards.filter(card => card.element === element).length / cards.length);
   const element = weights.indexOf(Math.max(...weights));
   const elementMask = cardElementMask(cards);
@@ -1243,6 +1244,7 @@ function castAt(point, cards = chosenCards()) {
   }
   game.fatigue = nextFatigue(game.fatigue,weights);
   soundscape.play('cast', element);
+  soundscape.play(['release','hiss','cloth','release','splash','trigger','phase','summon'][Object.keys(spells).indexOf(type)],element);
   animateHandRelease(type, cards);
   replaceHand(cards);
   drawHand(85);
@@ -1317,6 +1319,7 @@ function advanceCasts() {
     }
     if (connected) soundscape.play('hit');
     cast.pulse++;
+    if(cast.pulse===pulses)soundscape.play('tail',cast.element);
     cast.next = game.time + .14;
     if (!cast.echo && cast.pulse === pulses && !cast.totalHits) game.hit *= .95;
   }
@@ -1374,6 +1377,7 @@ function spawnEnemy(laneX) {
         hp:bodyHp,maxHp:bodyHp,phase:random(0,TAU),shot:random(.9, 2.4),shooter:rangedWave,breacher:false,pack:true,radius:12});
     }
   }
+  if (boss || captain) soundscape.creature(game.enemies.at(-1),'arrive');
   if (boss) showNotice(enemySpecies[skin].name+' · Boss', 3);
   else if (captain) showNotice('裂縫守衛 · 小王', 2);
   game.spawned++;
@@ -1388,6 +1392,7 @@ function attack(enemy,lockedAngle,burst) {
   enemy.attackedAt=game.time;
   const angle = lockedAngle ?? enemy.aimAngle ?? enemyAim(enemy);
   const angles=burst || planVolley(enemy,angle);
+  soundscape.creature(enemy,'attack');
   soundscape.play('enemy',enemy.element);
   for (const offset of angles) {
     const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
@@ -1412,6 +1417,7 @@ function enemyGold(enemy) {
 }
 
 function defeat(enemy) {
+  soundscape.creature(enemy,'death');
   soundscape.play('death',enemy.skin);
   rememberFall('enemy',enemy);
   game.defeated++;
@@ -1500,6 +1506,7 @@ function hurtActor(actor,amount) {
   const taken=Math.max(1,amount-(armor?.guard || 0))*(echo ? cloneVulnerability : 1);
   actor.hp=Math.max(0,actor.hp-taken);
   actor.hitAt=game.time;
+  soundscape.play('hurt',echo?1:game.siege.role);
   actor.invulnerable=.65+ward+(armor?.grace || 0);
   if(armor?.thorns) for(const enemy of game.enemies) {
     if(enemy.hp>0 && distance(enemy,actor)<=160) strike(enemy,armor.thorns*(echo ? cloneOutput : 1),'#a0d8aa',0,echo ? '分身' : '荊棘反擊');
@@ -1519,7 +1526,6 @@ function damagePlayer(amount) {
     game.hurtPenalty = 2;
   }
   game.impact = .29;
-  soundscape.play('hurt');
 }
 
 function movePlayer(dt) {
@@ -1539,7 +1545,8 @@ function movePlayer(dt) {
   player.moving = travelled > 0;
   if (player.moving) advanceStride(player, player.x-previousX, player.y-previousY);
   const aim = thumbAim?.point || padAim || (pointer?.tray ? null : pointer?.point);
-  if (aim) faceDirection(player, aim.x - player.x, aim.y - player.y);
+  if(game.siege.placing || (aim && handType(chosenCards())==='four'))faceDirection(player,0,-1);
+  else if (aim) faceDirection(player, aim.x - player.x, aim.y - player.y);
   else if (game.time-(player.castAt ?? -1)>=.36) faceDirection(player, x, y);
 }
 
@@ -1547,8 +1554,10 @@ function advanceStride(actor, dx, dy) {
   const distance = Math.hypot(dx, dy);
   const step=Math.floor(actor.walkPhase*2);
   actor.walkPhase = (actor.walkPhase + distance / 86) % 1;
-  if(step!==Math.floor(actor.walkPhase*2))soundscape.play('step',game.siege.role);
+  if(step!==Math.floor(actor.walkPhase*2))soundscape.play(game.siege.role===3?'servo':'step',game.siege.role);
+  const previousFacing=actor.walkFacing;
   actor.walkFacing = (Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) + 8) % 8;
+  if(previousFacing!=null && Math.cos((actor.walkFacing-previousFacing)*Math.PI/4)<.01)soundscape.play('turn');
 }
 
 function faceDirection(player, dx, dy) {
@@ -1615,7 +1624,7 @@ function update(dt) {
       enemy.y=Math.min(barrier,enemy.y+enemy.speed*dt*moveScale);
       const stride=enemy.stride??enemy.phase;
       enemy.stride=stride+(enemy.y-previousY)/(enemy.radius*2);
-      if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play(enemy.skin===2?'wing':'stone',enemy.skin);
+      if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play([2,12].includes(enemy.skin)?'wing':'stone',enemy.skin);
       enemy.siegeTime=null;
     }
     enemy.flash -= dt;
@@ -1626,6 +1635,7 @@ function update(dt) {
     if (!blind && enemy.shooter) {
       enemy.shot-=dt;
       if (enemy.shot <= .55 && enemy.aimAngle == null){
+        soundscape.creature(enemy,'charge');
         enemy.aimAngle=enemyAim(enemy);soundscape.play('charge',enemy.element);
       }
       if(enemy.shot<=0) {
@@ -1676,6 +1686,7 @@ function update(dt) {
         const damage=enemy.pack ? 1+Math.floor(enemy.siegeTier/3) :
           (enemy.boss?7:enemy.captain?4:game.wave===0?1:2)+Math.floor((enemy.siegeTier || 0)/2)+breachBonus;
         enemy.attackedAt=game.time;
+        soundscape.creature(enemy,'siege');
         if(fort) damageFort(fort,damage);
         else {
           game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
@@ -1729,6 +1740,7 @@ function update(dt) {
   }
   game.particles = game.particles.filter(particle => particle.life > 0);
   if(game.gate>25)game.warnedGate=false;
+  else if(!game.warnedGate){game.warnedGate=true;soundscape.play('warning');}
   if (!player.hp || !game.gate) return finish(false);
   if (game.siege.gearQueue.length) { equipLoot(); if(mode!=='playing') return; }
   if (game.rewards.length) return displayReward();
@@ -2127,11 +2139,11 @@ window.addEventListener('keydown', event => {
     else if (padAim) padAim = null;
     else pause();
   }
+  if(mode==='playing' && game.transition){if(['Space','Enter'].includes(code))game.transition.skip=true;return;}
   if(mode==='playing' && code==='KeyX' && !event.repeat){clearSelection();return;}
   if(mode==='playing' && !event.repeat && !pointer && !thumbAim && !padAim) {
     if(code==='KeyC') findHand();
     if(code==='KeyF') useHandShortcut(false);
-    if(game.transition){game.transition.skip=true;return;}
     if(code==='KeyV')holdSelection();
     if(code==='KeyR')deployField();
     if(code==='KeyQ') beginClone();
@@ -2260,12 +2272,22 @@ function drawHeroAction(sprite, player, time) {
   const age = time - (player.castAt ?? -1);
   const acting = age < .36;
   const pose = acting ? castPoses[clamp(Math.floor(age/.36*10),0,9)] : null;
-  const offset=player.bornAt??0;
+  const offset=(player.bornAt??0)+(player.idlePhase??0);
   const breath = player.moving ? 0 : 1.35 * Math.sin(time * 3+offset);
   if(!player.moving && !acting && !matchReducedMotion.matches){
     const shift=Math.sin(time*1.65+offset+game.siege.role);
-    ctx.translate(1.4*shift,-Math.abs(shift));
-    ctx.rotate(.035*shift);
+    const cycle=(time+offset)%(6.75+game.siege.role*.64);
+    const gesture=cycle>4 && cycle<5.1 ? Math.sin((cycle-4)*Math.PI/1.1):0;
+    ctx.translate(1.45*shift,-Math.abs(shift));
+    if(gesture && game.siege.role!==1){
+      // Upper body comes from the character's own preparation pose.
+      const reach=game.siege.role===2?-1:1;
+      ctx.translate(reach*gesture*1.2,0);
+      ctx.drawImage(sprite,player.facing*cell,0,cell,cell,-35,-56,70,70);
+      ctx.globalAlpha*=gesture;
+      ctx.drawImage(sprite,player.facing*cell,cell,cell,cell,-35,-56,70,70);
+      return;
+    }
   }
   if (acting && game.siege.role!==1) {
     const role = game.siege.role;
@@ -2400,8 +2422,11 @@ function drawEnemy(enemy, time) {
     ctx.globalAlpha = .55+.4*(1-clamp(enemy.shot/.55,0,1));
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(radius,0);
-    ctx.lineTo(radius+42,0);
+    const offsets=enemy.boss?bossFan:enemy.captain||enemy.rare||game.wave>=4 && !enemy.pack && enemy.skin===1?archerFan:[0];
+    for(const heading of offsets){
+      ctx.moveTo(radius*Math.cos(heading),radius*Math.sin(heading));
+      ctx.lineTo((radius+42)*Math.cos(heading),(radius+42)*Math.sin(heading));
+    }
     ctx.stroke();
     ellipse(radius,0,3,3,'#fff1c8');
     ctx.restore();

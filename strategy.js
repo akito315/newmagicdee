@@ -100,7 +100,7 @@ function improvedPuppet(u,e,power){
   const others=game.enemies.filter(a=>a!==e && a.hp>0 && distance(a,u)<=puppetAttackRange);
   const hit=(a,k)=>{
     bolt(e,a,power*k,element,element,elementalSets[element][3],1<<element);
-    if((a.lastPuppetEffect??-5)+1<=game.time){baseEffect(a,element);a.lastPuppetEffect=game.time;}
+    if((a.lastBasicSummon??-5)+1<=game.time){baseEffect(a,element);a.lastBasicSummon=game.time;}
   };
   if(element===0)others.filter(a=>distance(a,e)<=72).forEach(a=>hit(a,.7));
   if(element===1){e.chillUntil=game.time+(e.boss?.49:1.4);e.chill=e.boss?.79:.4;}
