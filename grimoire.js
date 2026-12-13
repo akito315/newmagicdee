@@ -103,7 +103,7 @@ function fusionPlate(mask, material, suits){
       const face=bookNode('span',elements[element].name+rank,'recipe-card');
       face.dataset.element=element;
       face.style.setProperty('--card-ink',elements[element].ink);
-      face.style.backgroundPosition=((rank-3)*100/12)+'% '+(element*100/3)+'%';
+      applyCardArt(face,rank,element);
       faces.append(face);
     }
     line.append(faces);

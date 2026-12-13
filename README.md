@@ -1,8 +1,10 @@
-# 鋤DEE魔法守城 · Prototype 0.5f
+# 鋤DEE魔法守城 · Prototype 0.5f1
 
 [開始守城](https://akito315.github.io/newmagicdee/) · [本版畫面與測試](design/0.5f.md) · [語音來源及檢查](design/0.5b-audio.md) · [原始規格](design/0.5a-author.md)
 
 單人網頁原型，支援鍵鼠、橫向觸控及相容手柄。用元素牌組成法術，沿城牆走位，守住四章共 40 波。開始前在「設定」可選日本語或 English，配樂、音效和語音分開調整。瀏覽器需要先點擊才能開聲。
+
+0.5f1 風「2」改用[白虎踏風](assets/wind-white-tiger.webp)，其餘 51 張不變。
 
 0.5f 更新[羊皮紙牌面](design/0.5f/cards.png)、[提示背板](design/0.5f/guide-9.png)、元素命中、四角色姿勢及城牆光影。
 

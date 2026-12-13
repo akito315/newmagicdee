@@ -1118,7 +1118,13 @@ html.touch-device, #training:not(:empty) {
   background-image:
     linear-gradient(113deg,rgba(var(--wash),.24),rgba(var(--wash),.06) 43%,rgba(var(--wash),.02) 69%,rgba(var(--wash),.19)),
     radial-gradient(ellipse at 42% 50%,rgba(var(--wash),.08),rgba(var(--wash),.36) 66%,rgba(var(--wash),.56)),
-    url("assets/grimoire-deck.webp");
-  background-size: 100% 100%,100% 100%,1300% 400%;
+    var(--paper-art,url("assets/grimoire-deck.webp"));
+  background-size: 100% 100%,100% 100%,var(--paper-size,1300% 400%);
   background-blend-mode: multiply,color,normal;
+}
+
+/* Keep the remaining 51 engraved faces on the original sheet. */
+.wind-tiger {
+  --paper-art:url("assets/wind-white-tiger.webp");
+  --paper-size:100% 100%;
 }

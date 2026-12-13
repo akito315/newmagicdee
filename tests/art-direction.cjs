@@ -19,7 +19,14 @@ const fs=require('node:fs');
     for(const card of deck){
       const el=cardNode(card);sample.append(el);
       const face=el.firstChild,style=getComputedStyle(face);
-      check(style.backgroundImage.includes('grimoire-deck.webp')&&style.backgroundImage.includes('gradient'),'missing paper');
+      const tiger=card.element===3&&card.rank===15;
+      const src=tiger?'wind-white-tiger.webp':'grimoire-deck.webp';
+      check(style.backgroundImage.includes(src)&&style.backgroundImage.includes('gradient'),'missing paper '+src);
+      if(tiger){
+        const im=new Image();im.src='assets/'+src;await im.decode();
+        check(style.backgroundSize.endsWith('100% 100%')&&im.width>=184,'tiger size');
+        check(face.cloneNode(true).classList.contains('wind-tiger'),'ghost missing tiger');
+      }
       const [x,y]=face.style.backgroundPosition.split(' ').map(parseFloat);
       check(Math.abs(x-(card.rank-3)*100/12)<.001&&Math.abs(y-card.element*100/3)<.001,'rank or suit mismatch');
       check(style.backgroundBlendMode==='multiply, color, normal','wash');
@@ -27,6 +34,7 @@ const fs=require('node:fs');
       if(schemes.has(card.element))check(schemes.get(card.element)===ink,'wash inconsistency');
       schemes.set(card.element,ink);
     }
+    check(sample.querySelectorAll(".wind-tiger").length===1,"only wind 2");
     check(deck.length===52&&new Set(schemes.values()).size===4,'four washes');
     for(let m=1;m<16;m++){
       if(!(m&(m-1)))continue;
@@ -42,7 +50,7 @@ const fs=require('node:fs');
     for(let i=0;i<8;i++)spawnEnemy();
     game.enemies.forEach((e,i)=>Object.assign(e,{x:350+i*110,y:235+i%3*65,hp:1000,maxHp:1000,speed:0,shot:999}));
     window.probeHand=n=>{
-      game.hand=Array.from({length:n},(_,i)=>deck.find(c=>c.rank===i+3&&c.element===i%4));
+      game.hand=Array.from({length:n},(_,i)=>deck.find(c=>c.rank===i+3&&c.element===(i===12?3:i%4)));
       game.handLimit=n;game.deck=deck.filter(c=>!game.hand.includes(c));game.discard=[];renderHand();
     };
     probeHand(13);refreshHud();

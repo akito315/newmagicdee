@@ -802,6 +802,10 @@ function refreshHud() {
 const rankName = rank => ({ 11: 'J', 12: 'Q', 13: 'K', 14: 'A', 15: '2' })[rank] || String(rank);
 const chosenCards = () => game.hand.filter(card => selected.has(card.id));
 
+function applyCardArt(face,rank,element){
+  face.classList.toggle('wind-tiger',element===3 && rank===15);
+  face.style.backgroundPosition=((rank-3)*100/12)+'% '+(element*100/3)+'%';
+}
 function cardNode(card, interactive = false) {
   const element = elements[card.element];
   const node = document.createElement(interactive ? 'button' : 'span');
@@ -812,7 +816,7 @@ function cardNode(card, interactive = false) {
   node.innerHTML = '<span class="card-face" aria-hidden="true"><span class="card-index"><strong>' +
     rank + '</strong><i class="card-pip"></i></span></span>';
   const face=node.querySelector('.card-face');
-  face.style.backgroundPosition=((card.rank-3)*100/12)+'% '+(card.element*100/3)+'%';
+  applyCardArt(face,card.rank,card.element);
   if (interactive) {
     node.type = 'button';
     node.dataset.card = card.id;
