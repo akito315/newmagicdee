@@ -21,7 +21,7 @@ function stampInvader(id,x,y,size,lean=0){
   if(!invaders.naturalWidth)return;
   const w=invaders.width/4,h=invaders.height/2;
   ctx.save();ctx.translate(x,y);ctx.rotate(lean);
-  ctx.drawImage(invaders,(id%4)*w+5,Math.floor(id/4)*h+5,w-10,h-10,-size/2,-size/2,size,size);
+  ctx.drawImage(cleanSheet(invaders,4,2),(id%4)*w+5,Math.floor(id/4)*h+5,w-10,h-10,-size/2,-size/2,size,size);
   ctx.restore();
 }
 function campaignSkin(base,elite,ranged) {
@@ -151,8 +151,8 @@ function updateVolleys(){
     soundscape.play(b.element===1?'splash':'collapse');
     queueBattleSpell(b,b,'pair',b.element,1<<b.element,false,b.r);
     const fort=nearestFort(b,b.r);
-    if(fort)damageFort(fort,b.damage);
-    else for(const actor of [game.player,...game.siege.clones])if(distance(b,actor)<b.r+12)hurtActor(actor,b.damage);
+    if(fort){registerContact(fort,1<<b.element);damageFort(fort,b.damage);}
+    else for(const actor of [game.player,...game.siege.clones])if(distance(b,actor)<b.r+12 && hurtActor(actor,b.damage))registerContact(actor,1<<b.element);
     return false;
   });
 }
@@ -240,7 +240,7 @@ function stampEffect(tile,x,y,size,rotation=0){
   if(!incantations.naturalWidth)return;
   const w=incantations.width/4,h=incantations.height/4;
   ctx.save();ctx.translate(x,y);ctx.rotate(rotation);
-  ctx.drawImage(incantations,(tile%4)*w+6,Math.floor(tile/4)*h+6,w-12,h-12,-size/2,-size/2,size,size);
+  ctx.drawImage(cleanSheet(incantations,4,4,true),(tile%4)*w+6,Math.floor(tile/4)*h+6,w-12,h-12,-size/2,-size/2,size,size);
   ctx.restore();
 }
 

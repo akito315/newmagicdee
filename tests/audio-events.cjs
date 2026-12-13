@@ -32,6 +32,8 @@ const {chromium}=require('playwright');
   soundscape.creature=(e,action)=>{species.add(e.skin);creature(e,action)};
   const start=AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start=function(...args){played.add(this.buffer.duration<85?'dialogue':Object.keys(cues).find(k=>cues[k].some(x=>x[0]===args[1])));return start.apply(this,args)};
+  const warnings=[],alert=soundscape.alert;
+  soundscape.alert=key=>{warnings.push([key,game.wave+1]);alert(key)};
   trialActive=true;
   function fresh(i=0){checkpoint.close();startGame(i);delete game.offer;setMode('playing');game.rewards=[];game.nextSpawn=999;game.siege.nextAuto=999}
   for(let w=0;w<40;w++){
@@ -48,12 +50,22 @@ const {chromium}=require('playwright');
    if(game.transition){game.transition.skip=true;advanceChapter(.02)}
    if(w%10===9)await wait(180);
   }
+  const bossWaves=warnings.filter(([key])=>key==='boss').map(([,w])=>w);
+  assert(bossWaves.join(',')==='10,20,30,40','boss waves '+bossWaves);
+  await wait(720);
   fresh();
   game.gate=25;spawnEnemy();const enemy=game.enemies[0];enemy.y=WALL_TOP-9;enemy.siegeTime=0;update(.01);
   assert(game.gate<25 && enemy.gateImpactAt===game.time,'gate');
   collect({xp:1,gold:1});damagePlayer(3);beginClone();game.hit=190;comboHud(game,multiplier(),false);game.hit=420;comboHud(game,multiplier(),false);
   await wait(300);
   game.hit=0;comboHud(game,multiplier(),false);game.gate=0;update(.02);
+  assert(warnings.some(([key])=>key==='decline'),'missing decline');
+  const previous=soundscape.play, sequence=[];
+  soundscape.play=name=>sequence.push(name);
+  soundscape.alert=name=>sequence.push(name);
+  for(const factor of [1.9,2,2,2.1,4.1,3.8,3.8,1.9,1.7])comboHud(game,factor,false);
+  assert(sequence.join(',')==='mult,milestone,mult,milestone,decline,decline','rate '+sequence);
+  soundscape.play=previous;soundscape.alert=alert;
   const simulated=[];
   for(const hp of [450,700]){
    fresh();
@@ -71,7 +83,7 @@ const {chromium}=require('playwright');
    simulated.push([type,game.handsPlayed,game.time,!!priest.prayer,priest.hp]);
   }
   assert(!bad.length && species.size===14,'missing cue or species');
-  return {simulated,events:[...eventNames],species:[...species],unknown:bad,heard:[...played]};
+  return {sequence,bossWaves,simulated,events:[...eventNames],species:[...species],unknown:bad,heard:[...played]};
  }));
  if(errors.length)throw Error(errors.join(' '));
  }finally{await b.close()}

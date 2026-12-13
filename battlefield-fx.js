@@ -47,7 +47,7 @@ function applyFusion(mask,enemy,center,burnDamage,weights) {
   }
   if (m.scorch) {
     const old=enemy.fusionBurn;
-    enemy.fusionBurn={next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name,damage:burnDamage,affinity:1+maskAffinity(mask,enemy.element,weights)};
+    enemy.fusionBurn={mask,next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name,damage:burnDamage,affinity:1+maskAffinity(mask,enemy.element,weights)};
   }
 }
 
@@ -63,7 +63,7 @@ function materialStamp(tile,x,y,w,h,turn=0,shear=0,phase=0,frame=null) {
   ctx.imageSmoothingEnabled=true;
   ctx.translate(x,y);ctx.rotate(turn);
   ctx.transform(1,0,Math.sin(phase)*shear/Math.max(1,h),1,0,0);
-  ctx.drawImage(sheet,col*cell,row*cell,cell,cell,-w*.5,-h*.5,w,h);
+  ctx.drawImage(cleanSheet(sheet,animated?10:4,animated?16:4,true),col*cell,row*cell,cell,cell,-w*.5,-h*.5,w,h);
   ctx.restore();
 }
 
@@ -91,6 +91,11 @@ function drawBattleSpell(f,time) {
     const t=clamp(age/.18,0,1);
     if (t<1) {
       ctx.save();ctx.globalCompositeOperation='screen';
+      // Fusion damage is applied at cast time. Show the link to the target
+      // immediately, then follow it with each contributor's material.
+      ctx.save();ctx.globalAlpha*=1-t;
+      ctx.strokeStyle=spellMaterials[f.mask].ink;ctx.lineWidth=2;
+      ctx.beginPath();ctx.moveTo(f.ox,f.oy);ctx.lineTo(f.x,f.y);ctx.stroke();ctx.restore();
       for(const u of f.contributors) {
         const x=u.x+(f.ox-u.x)*t, y=u.y+(f.oy-u.y)*t-10*Math.sin(t*Math.PI);
         ctx.strokeStyle=spellMaterials[u.aspect].ink; ctx.lineWidth=2;

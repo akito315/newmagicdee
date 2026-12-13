@@ -22,7 +22,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright');
    game.siege.nextAuto=999;spawnEnemy();
    const e=game.enemies[0];Object.assign(e,{x:game.player.x,y:game.player.y-185,hp:999,maxHp:999});
    castAt(e,[game.hand[0]]);
-   game.casts[0].baseTargets.add(e);game.siege.focusEnemy=e;
+   registerContact(e,1);game.casts[0].baseTargets.add(e);game.siege.focusEnemy=e;
    game.damageTotals.set('試',149);game.inscribed.add(2);selected.add(game.hand[0].id);refreshSelection();pause();
  });
  const state=await snap();
@@ -34,6 +34,7 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright');
  assert.equal(await run(()=>mode),'paused');
  assert.deepEqual(await snap(),state);
  assert(await run(()=>game.damageTotals.get('試')===149 && game.inscribed.has(2) && game.siege.focusEnemy===game.enemies[0] &&
+   game.siege.contacts[0].target===game.enemies[0] && game.enemies[0].contact===game.siege.contacts[0] &&
    game.casts[0].spell===spells.single && game.casts[0].baseTargets.has(game.enemies[0]) && scenery===chapterScenes[1]));
  await p.tap('#start');await run(()=>{game.gold=700;window.dispatchEvent(new Event('pagehide'))});
  assert.equal(await run(()=>mode),'paused');await p.reload();await p.tap('#resume-run');

@@ -51,8 +51,13 @@ const comboHud = (() => {
       } else {
         fading = count < hit;
         if(count>hit)strikeAt=time;
-        if(count===0 && hit>0)soundscape.play('break');
-        if(Math.floor(factor)>Math.floor(mult) && factor>=2){
+        // Compare the displayed bands. Crossing several in one update is one cue.
+        const band=value=>Math.floor(Math.round(value*100)/100);
+        if(band(factor)<band(mult)){
+          milestoneAt=-10;
+          soundscape.alert('decline');
+        }else if(count===0 && hit>0)soundscape.play('break');
+        else if(band(factor)>band(mult)){
           milestoneAt=time;
           soundscape.play('milestone');
         }else if(factor>mult)soundscape.play('mult');

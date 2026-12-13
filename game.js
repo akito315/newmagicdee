@@ -1333,6 +1333,7 @@ function advanceCasts() {
     if (cast.pulse >= pulses || game.time < cast.next) continue;
     if(sweep){
       cast.stage=cast.pulse;
+      if(cast.sweepTimes)cast.sweepTimes[cast.stage]=game.time-cast.start;
       if(!cast.echo && game.siege.role===2)reserveCast(cast,'four',cast.cards,null);
     }
     let connected=false;
@@ -1657,11 +1658,13 @@ function update(dt) {
     if (enemy.hp<=0) continue;
     const s = game.siege;
     if(enemy.ember && game.time>=enemy.ember.at){
+      registerContact(enemy,1);
       strike(enemy,enemy.ember.damage,'#ff9360',0,'餘燼');enemy.ember=null;
       if(enemy.hp<=0)continue;
     }
     const burn=enemy.fusionBurn;
     if (burn && game.time>=burn.next) {
+      registerContact(enemy,burn.mask||1);
       strike(enemy,(burn.damage ?? 3*game.power)*(burn.affinity ?? 1),'#ff9565',0,burn.source);
       burn.next+=1;
       if (burn.next>burn.end) enemy.fusionBurn=null;
@@ -1773,11 +1776,12 @@ function update(dt) {
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
     const fort = nearestFort(bullet,bullet.r+11);
-    if (fort) { damageFort(fort,bullet.damage); bullet.spent=true; continue; }
+    if (fort) { registerContact(fort,1<<bullet.element);damageFort(fort,bullet.damage); bullet.spent=true; continue; }
     const clone = nearest(bullet,game.siege.clones,bullet.r+12);
-    if (clone) { bullet.spent=true; hurtActor(clone,bullet.damage); }
+    if (clone) { bullet.spent=true; if(hurtActor(clone,bullet.damage))registerContact(clone,1<<bullet.element); }
     else if (distance(bullet, player) < bullet.r + 12) {
       bullet.spent = true;
+      if(player.invulnerable<=0)registerContact(player,1<<bullet.element);
       damagePlayer(bullet.damage);
     }
   }
@@ -1817,7 +1821,8 @@ function update(dt) {
       game.gate = Math.min(100,game.gate+game.gateRepair+(game.gate<50 ? game.devices.levels.supply || 0 : 0));
       game.wave++;
       if(game.wave%10===0)enterChapter();
-      soundscape.play("wave");
+      if(waves[game.wave].kind==='boss')soundscape.alert('boss');
+      else soundscape.play("wave");
       if (isRangedWave()) showNotice('遠攻軍團 · 全員發射飛行道具',4);
       if (game.wave===4 || game.wave===14) showNotice('超大量繁殖 · 敵群湧入', 4);
       if (game.wave===3) showNotice('側翼破城兵 · 橙圈蓄力時集中攻擊或定身',4);
@@ -2330,7 +2335,7 @@ function castGesture(sprite, player, pose, moving, bob=0) {
   ctx.translate(0,base);
   ctx.transform(1,0,-lean/(56+base),stretch,0,0);
   ctx.translate(0,-base);
-  ctx.drawImage(sprite,player.facing*cell,row*cell,cell,cell*height,
+  ctx.drawImage(cleanSheet(sprite,8,4),player.facing*cell,row*cell,cell,cell*height,
     -35,-56-bob,70,70*height+bob);
   ctx.restore();
 }
@@ -2371,9 +2376,9 @@ function drawHeroAction(sprite, player, time) {
       // Upper body comes from the character's own preparation pose.
       const reach=game.siege.role===2?-1:1;
       ctx.translate(reach*gesture*1.2,0);
-      ctx.drawImage(sprite,player.facing*cell,0,cell,cell,-35,-56,70,70);
-      ctx.globalAlpha*=gesture;
-      ctx.drawImage(sprite,player.facing*cell,cell,cell,cell,-35,-56,70,70);
+      // One silhouette at a time. Cross-fading two poses left ghost limbs.
+      ctx.rotate(reach*.04*gesture);
+      ctx.drawImage(cleanSheet(sprite,8,4),player.facing*cell,gesture>.58?cell:0,cell,cell,-35,-56-breath,70,70+breath);
       return;
     }
   }
@@ -2400,7 +2405,7 @@ function drawHeroAction(sprite, player, time) {
     const w=heroRelease.width/8,h=heroRelease.height/4;
     const col=(player.facing+4)%8;
     const lunge=Math.sin(Math.PI*(age-.06)/.21);
-    ctx.drawImage(heroRelease,col*w+4,game.siege.role*h+5,w-8,h-10,-32,-53-2*lunge,64,64);
+    ctx.drawImage(cleanSheet(heroRelease,8,4),col*w+4,game.siege.role*h+5,w-8,h-10,-32,-53-2*lunge,64,64);
     return;
   }
   if (game.siege.role===1 && conductorArt.naturalWidth) {
@@ -2408,10 +2413,10 @@ function drawHeroAction(sprite, player, time) {
     const cell=conductorArt.naturalWidth/8;
     const step=player.moving ? Math.floor(player.walkPhase*12)%12 : 0;
     const seam=Math.round(cell*.68);
-    ctx.drawImage(conductorArt,dir*cell,phase*cell,cell,seam,-35,-56,70,70*seam/cell);
+    ctx.drawImage(cleanSheet(conductorArt,8,12),dir*cell,phase*cell,cell,seam,-35,-56,70,70*seam/cell);
     const legs=player.moving?player.walkFacing??dir:dir;
     if(!player.moving&&!acting)blink(player,time,0);
-    ctx.drawImage(conductorArt,legs*cell,step*cell+seam,cell,cell-seam,-35,-56+70*seam/cell,70,70*(1-seam/cell));
+    ctx.drawImage(cleanSheet(conductorArt,8,12),legs*cell,step*cell+seam,cell,cell-seam,-35,-56+70*seam/cell,70,70*(1-seam/cell));
     return;
   }
   const stride = strideArt(game.siege.role);
@@ -2421,19 +2426,19 @@ function drawHeroAction(sprite, player, time) {
     const size = stride.naturalWidth / 8;
     const twisting = acting || direction !== player.facing;
     const seam = twisting ? .62 : 0;
-    ctx.drawImage(stride, direction*size, (step+seam)*size, size, size*(1-seam),
+    ctx.drawImage(cleanSheet(stride,8,10), direction*size, (step+seam)*size, size, size*(1-seam),
       -35, -56+70*seam, 70, 70*(1-seam));
     if (twisting) {
       // Hips stay over the planted leg while the shoulders turn towards the target.
       const bob = 1 - Math.cos(player.walkPhase * TAU * 2);
       if (pose) { castGesture(sprite,player,pose,true,bob); return; }
-      ctx.drawImage(sprite, player.facing*cell, 0, cell, cell*.66,
+      ctx.drawImage(cleanSheet(sprite,8,4), player.facing*cell, 0, cell, cell*.66,
         -35, -56-bob, 70, 70*.66+bob);
     }
     return;
   }
   if (pose) { castGesture(sprite,player,pose,false); return; }
-  ctx.drawImage(sprite, player.facing * cell, 0, cell, cell,
+  ctx.drawImage(cleanSheet(sprite,8,4), player.facing * cell, 0, cell, cell,
     -35, -56 - breath, 70, 70 + breath);
   blink(player,time,breath);
 }
@@ -2472,7 +2477,7 @@ function drawMage(player, time) {
     const cell = apprentice.naturalWidth / 4;
     const sx = (player.facing % 4) * cell;
     const sy = Math.floor(player.facing / 4) * cell;
-    ctx.drawImage(apprentice, sx, sy, cell, cell, -36, -56 + sway, 72, 72);
+    ctx.drawImage(cleanSheet(apprentice,4,2), sx, sy, cell, cell, -36, -56 + sway, 72, 72);
   } else {
     polygon([[-8, -9], [8, -9], [13, 12], [0, 16], [-13, 12]], '#2a5c68', '#b0dfdb');
     ellipse(0, -9, 7, 7, '#e6b296');
@@ -2487,7 +2492,7 @@ function drawEnemy(enemy, time) {
   const { x, y, radius, shooter, boss, rare, captain } = enemy;
   const color = elements[enemy.element].light;
   drawEnemyBody(enemy,time);
-  impactArtAt(enemy,time);
+
   drawEnemyIntent(enemy,time);
   const headHeight=radius*3.5*modelScale;
   if (enemy.breacher && !enemy.breachSpent) {
@@ -2630,6 +2635,7 @@ function render(time) {
     ctx.restore();
   }
   drawAcademyTechnique(time);
+  for(const contact of game.siege.contacts||[])impactArtAt(contact,time);
   for(const enemy of game.enemies)drawHazards(enemy,time);
   drawMortars(time);
   if(game.wardUntil>time){

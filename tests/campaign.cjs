@@ -118,6 +118,8 @@ console.log(await page.evaluate(async()=>{
  advanceCasts();assert(targets.every(t=>t.hp===999),'early sweep');
  for(let n=1;n<5;n++){
    game.time+=.15;advanceCasts();
+   const moments=game.siege.spellShows.find(f=>f.type==='four').geometry.sweepTimes;
+   assert(moments.length===n && Math.abs(moments[n-1]-n*.15)<1e-6,'strike animation clock');
    assert(targets.every((t,i)=>(t.hp<999)===(i>0&&i<=n)),'sweep order '+n);
  }
  assert(game.tier.points===8,'four points');

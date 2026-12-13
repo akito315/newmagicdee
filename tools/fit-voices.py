@@ -9,8 +9,11 @@ from sklearn.cluster import KMeans
 
 root=Path(os.environ['VOICE_CORPUS'])
 sr=16000
+extra=Path(os.environ['HERO_CORPUS'])
+male=pyopenjtalk.HTSEngine(os.fsencode(extra/'nitech_jp_atr503_m001.htsvoice'))
+male.set_speed(1.18)
 actors=[
- ('h0', 'joe',168,1.055,'rms','Here we go!|Take that!|Cards ready!|Blaze forth!|Echoes with me!|Hold the gate!|We did it!|I can still fight!', '行くぞ！|そこだ！|俺の番だ！|弾けろ！|分身、一緒に行くぞ！|門を守れ！|やったぞ！|まだ、戦えるのに。'),
+ ('h0', 'rally_en',133,1.015,'rms','Here we go!|Take that!|Cards ready!|Blaze forth!|Echoes with me!|Hold the gate!|We did it!|I can still fight!', '行くぞ！|そこだ！|俺の番だ！|弾けろ！|分身、一緒に行くぞ！|門を守れ！|やったぞ！|まだ、戦えるのに。'),
  ('h1','kathleen',236,1.03,'slt','Dance with me.|Go!|Weave the threads.|Let magic bloom!|Dance my puppets!|Stay with me!|A splendid finale.|My strings are cut.', 'さあ、踊りましょう。|行って！|糸を紡いで。|花開け！|踊れ、人形たち！|耐えて！|見事な幕切れね。|糸が、切れた。'),
  ('h2','kathleen',186,.94,'slt','Watch closely.|Now!|My move.|Shatter!|Trap set!|Stay sharp!|As planned.|Impossible.', 'よく見て。|今だ！|私の手だ。|砕けろ！|罠を仕掛ける。|油断するな！|計画通り。|まさか。'),
  ('h3','mike',136,.99,'rms','Easy work!|Catch!|Nice draw!|Light it up!|Tower online!|Hey watch it!|Told you so!|Just a scratch.', '余裕だね！|ほらよ！|いい札だ！|派手に行こう！|砲台、起動！|おい、危ないって！|楽勝だろ？|かすり傷さ。')]
@@ -51,11 +54,16 @@ def basis(z,c):
     d=((z[:,None,:]-c)**2).mean(2)
     return np.exp(-d/4.5)
 def train(name):
-    if name=='hadou':
+    if name=='rally_ja':
+        samples=[(p.name,p.read_bytes()) for p in sorted(extra.glob('EMOTION_*.wav'))]
+        assert len(samples)==12
+    elif name=='hadou':
         samples=[(p.name,p.read_bytes()) for p in sorted(root.glob('h*.wav'))]
     else:
-        with zipfile.ZipFile(root/(name+'.zip')) as z:
-            samples=[(p,z.read(p)) for p in sorted(z.namelist()) if p.endswith(('.wav','.flac','.webm'))][:20]
+        speaker='joe' if name=='rally_en' else name
+        with zipfile.ZipFile(root/(speaker+'.zip')) as z:
+            files=sorted(p for p in z.namelist() if p.endswith(('.wav','.flac','.webm')))
+            samples=[(p,z.read(p)) for p in (files[20:52] if name=='rally_en' else files[:20])]
     assert len(samples)>=8
     x=np.concatenate([read(b) for _,b in samples])
     f,log,_,energy=analyze(x)
@@ -72,11 +80,14 @@ def train(name):
     manifest[name]={p:hashlib.sha256(b).hexdigest() for p,b in samples}
     return models
 manifest={}
-models={n:train(n) for n in ['mike','joe','kathleen','hadou']}
+models={n:train(n) for n in ['rally_ja','rally_en','mike','joe','kathleen','hadou']}
 Path('design/voice-source-hashes.json').write_text(json.dumps(manifest,indent=1))
 
-def guide(text,lang,voice):
-    if lang=='ja':
+def guide(text,lang,voice,hero):
+    if lang=='ja' and hero:
+        x=male.synthesize(pyopenjtalk.extract_fullcontext(text))
+        x=resample_poly(x,sr,male.get_sampling_frequency())
+    elif lang=='ja':
         x,r=pyopenjtalk.tts(text,speed=1.23)
         x=resample_poly(x,sr,r)
     else:
@@ -101,20 +112,20 @@ def electronics(x,i,k):
         y[delay:]+=wet/(1+j)*x[:-delay]*(1+.32*np.sin(2*np.pi*(9+i)*t[delay:]))*(-1 if i%4==2 else 1)
     return normalize(y)
 def line(text,lang,v,pitch,warp,voice,event,i):
-    x=guide(text,lang,voice)
+    x=guide(text,lang,voice,i==0)
     f,log,ap,energy=analyze(x)
     voiced=f>0
     assert voiced.any(),text
-    target=models['hadou' if lang=='ja' and i==3 else v]
+    target=models['rally_ja' if i==0 and lang=='ja' else 'hadou' if lang=='ja' and i==3 else v]
     for flag,(mu,c,w) in enumerate(target):
         take=(voiced==flag)
         if not take.any():continue
         z=log[take]
         prediction=mu+basis(features(z),c)@w
         # Preserve the consonant edges of the timing guide.
-        blend=.42 if flag else .21
+        blend=(.57 if i==0 else .42) if flag else .21
         log[take]=z+blend*np.clip(prediction-z,-4,4)
-    if lang=='ja' and voice=='rms':warp*=.86
+    if i and lang=='ja' and voice=='rms':warp*=.86
     bins=np.arange(log.shape[1])
     spec=np.exp(np.array([np.interp(bins/warp,bins,row) for row in log]))
     spec*=energy/spec.sum(axis=1,keepdims=True)
@@ -122,6 +133,17 @@ def line(text,lang,v,pitch,warp,voice,event,i):
     low=event in ['lose','death']
     contour=1.12-.32*t if low else 1+.14*np.sin(t*np.pi)+(.09 if event in ['warning','skill','phase'] else 0)
     f[voiced]=pitch*contour[voiced]*np.clip(f[voiced]/np.median(f[voiced]),.68,1.44)
+    if i==0:
+        # A firm onset and a stress peak followed by a decisive falling cadence.
+        accent=dict(intro=.29,attack=.34,draw=.45,cast=.34,skill=.54,warning=.33,win=.41,lose=.18)[event]
+        stress=np.exp(-((t-accent)/.16)**2)
+        curve=.99+.19*stress+.065*np.sin(t*3.14)-.17*np.maximum(0,(t-.66)/.34)
+        if low:curve=1.03-.23*t
+        if event in ['cast','attack','warning','win']:curve+=.04
+        source=f[voiced]/(pitch*contour[voiced])
+        f[voiced]=pitch*curve[voiced]*np.clip(source**.52,.83,1.19)
+        spec*=(.85+.51*stress[:,None])
+        print(lang,event,'median Hz',round(np.median(f[voiced])),flush=True)
     y=world.synthesize(f,spec,ap,sr,frame_period=5.15 if low else 4.62)
     y=normalize(np.pad(y,(0,1600)))
     candidates=[electronics(y,i,k) for k in range(12)]

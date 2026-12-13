@@ -24,7 +24,7 @@ const soundscape=(()=>{
   const speech={},spoken=new Map();
   let pending=0,active=null,serial=0,duck=false;
   function loadSpeech(lang){
-    return speech[lang]??=fetch('assets/voices-'+lang+'.mp3?v=0.5b')
+    return speech[lang]??=fetch('assets/voices-'+lang+'.mp3?v=0.5e')
       .then(r=>{if(!r.ok)throw Error('Voice HTTP '+r.status);return r.arrayBuffer();})
       .then(b=>context.decodeAudioData(b))
       .catch(error=>{delete speech[lang];console.warn('Missing speech',error);return null;});
@@ -120,7 +120,7 @@ const soundscape=(()=>{
     try{
       await context.resume();
       loadSpeech(selector.value);
-      if(!loading)loading=fetch('assets/score.mp3?v=0.5b').then(r=>r.arrayBuffer()).then(data=>context.decodeAudioData(data)).then(decoded=>{
+      if(!loading)loading=fetch('assets/score.mp3?v=0.5e').then(r=>r.arrayBuffer()).then(data=>context.decodeAudioData(data)).then(decoded=>{
         bank=decoded;setInterval(schedule,55);schedule();
       });
       await loading;
@@ -163,6 +163,24 @@ const soundscape=(()=>{
     if(name==='cast')sample('charge',now,.65*rate,.11);
     if(name==='gate')sample('stone',now+.035,.72,.28);
   }
+  // Short, separate contours on the effects bus. A wave warning replaces
+  // the ordinary wave jingle and takes precedence over a falling multiplier.
+  function alert(kind){
+    if(!bank||muted||context.state!=='running')return;
+    const now=context.currentTime;
+    if(kind==='boss'){
+      last.set('bossAlert',now);
+      sample('drum',now,.68,.38);
+      sample('warning',now,.88,.44);
+      sample('warning',now+.245,1.18,.45);
+      sample('gate',now+.49,.74,.22);
+    }else if(kind==='decline' && now-(last.get('bossAlert')??-10)>.68){
+      sample('break',now,.81,.21);
+      sample('chime',now,1.02,.19);
+      sample('chime',now+.073,.75,.21);
+      sample('chime',now+.15,.51,.17);
+    }
+  }
   function creature(enemy,action){
     if(!bank || muted || context.state!=='running')return;
     const now=context.currentTime;
@@ -175,7 +193,7 @@ const soundscape=(()=>{
     const pitch={arrive:.82,phase:.7,charge:1.15,attack:1,siege:.92,hurt:1.34,death:.68}[action];
     sample('beast'+enemy.skin,now,pitch*(.96+Math.random()*.08),enemy.boss?.22:action==='hurt'?.038:.072);
   }
-  return {start,toggle,quiet,play,creature,hero,hush,say};
+  return {start,toggle,quiet,alert,play,creature,hero,hush,say};
 })();
 window.addEventListener('pointerdown',soundscape.start,{once:true,capture:true});
 window.addEventListener('keydown',soundscape.start,{once:true,capture:true});

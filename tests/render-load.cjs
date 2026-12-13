@@ -5,7 +5,7 @@ for(const [width,height] of [[844,390],[1280,720]]){
  await p.goto(process.env.GAME_URL||'http://127.0.0.1:8160/');p.on('pageerror',e=>console.log('err',e.message));
  await p.click('#start');await p.click('.hero-0');await p.click('.hero-0');await p.click('.choices button');
  const result=await p.evaluate(async()=>{
- await Promise.all([...magicVolume.images,...magicVolume.flows,...Object.values(magicVolume.tempests)].filter(Boolean).map(im=>im.decode()));
+ await Promise.all([...magicVolume.blooms,...magicVolume.images,...magicVolume.flows,...Object.values(magicVolume.tempests)].filter(Boolean).map(im=>im.decode()));
  game.wave=26;game.nextSpawn=999;game.enemies=[];
  for(let j=0;j<11;j++)spawnEnemy();
  game.enemies=game.enemies.slice(0,32);

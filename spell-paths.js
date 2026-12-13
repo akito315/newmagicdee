@@ -50,11 +50,12 @@ function snakeBounce(cast,e,damage){
   if(!other)return;
   cast.bounced=true;
   game.siege.shots.push({from:{x:e.x,y:e.y},to:other,mask:cast.elementMask,art:cast.element,start:game.time,flight:.12,scale:.6});
+  registerContact(other,cast.elementMask,true);
   strike(other,damage*.35,elements[cast.element].light,0,'蛇尾追擊');
 }
 function markImpact(e,mask){
   if(e.contact?.start!==game.time)soundscape.play('element'+mask);
-  e.contact={mask,start:game.time};
+  registerContact(e,mask);
 }
 function baseEffect(e,element,strength=1) {
   if(e.hp<=0)return;
@@ -69,15 +70,48 @@ function baseEffect(e,element,strength=1) {
   if(element===2){e.crackUntil=t+1.8;e.fracture=boosted?1.22:1.14;}
   if(element===3)e.y=Math.max(24,e.y-(boosted?32:20)*control);
 }
-function impactArtAt(e,time){
-  if(!e.contact)return;
-  const age=time-e.contact.start;
-  if(age>=.39)return;
-  const material=spellMaterials[e.contact.mask],r=e.radius*modelScale;
-  ctx.save();ctx.globalCompositeOperation='screen';
-  const light=ctx.createRadialGradient(e.x,e.y,0,e.x,e.y,r*3);
-  light.addColorStop(0,material.ink+'8a');light.addColorStop(1,material.ink+'00');
-  ctx.globalAlpha=1-age/.39;ellipse(e.x,e.y,r*3,r*2,light);
-  magicVolume.mist(e.contact.mask,e.x,e.y-r*.6,r*(2.8+age*4),age);
+// Contact art outlives a defeated sprite. Successive damage pulses refresh the
+// light, not the age of the material. A simultaneous fusion is its own strand.
+function registerContact(target,mask,weak=false,weather=null){
+  if(!spellMaterials[mask])return;
+  const list=game.siege.contacts??=[];
+  const time=game.time;
+  const old=target.contact;
+  if(old && old.mask===mask && old.weather===weather && time-old.start<.49){
+    old.pulse=time;
+    if(!weak)old.weak=false;
+    return;
+  }
+  const contact={mask,target,weak,weather,start:time,pulse:time};
+  target.contact=contact;
+  list.push(contact);
+}
+function impactArtAt(contact,time){
+  const {target:e,mask,weak,weather}=contact;
+  const elapsed=time-contact.start,flash=time-contact.pulse;
+  if(elapsed<0||elapsed>=.8)return;
+  const r=Math.min(32,(e.radius||13)*modelScale)*(weak?.59:1);
+  const x=e.x,y=e.y-r*.60;
+  const quiet=matchReducedMotion.matches;
+  const f=clamp(1-flash/.26,0,1);
+  const t=clamp(elapsed/.8,0,1);
+  ctx.save();
+  if(f>0){
+    ctx.globalCompositeOperation='screen';
+    magicVolume.light(mask,x,y,r*3,f*(quiet?.31:.7));
+    ctx.globalAlpha*=f;
+    magicVolume.mist(mask,x,y,r*(2.8+elapsed*2),elapsed);
+    ctx.globalAlpha=1;
+    ctx.globalCompositeOperation='source-over';
+  }
+  magicVolume.bloom(mask,x,y+r*.27,r*4.5,elapsed,.94,e.phase%2>1?-1:1);
+  // Rime grows from the impact, not a complete ice crown on the first frame.
+  if(weather==='frost'&&!quiet){
+    for(let i=-1;i<=1;i++){
+      const u=clamp((t-.08*Math.abs(i))*1.25,0,1);
+      const k=Math.sin(u*Math.PI);
+      if(k>0)magicVolume.crystal(2,x+i*r*.61,y+r*.49,0,r*.24*k,r*(1.37-.5*Math.abs(i))*k,i*.9,i*r*k*.31);
+    }
+  }
   ctx.restore();
 }

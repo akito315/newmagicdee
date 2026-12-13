@@ -489,6 +489,7 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange, source,
   if (weapon?.splash) {
     for (const other of game.enemies) {
       if (other === target || other.hp <= 0 || distance(target,other) >= weapon.splash) continue;
+      if(mask||element!=null)registerContact(other,mask||1<<element);
       strike(other,damage*(1+(mask ? maskAffinity(mask,other.element,weights) : affinityFor(element,other.element))),elements[element]?.light || "#c9deef",1,source);
     }
   }
@@ -538,7 +539,8 @@ function pulseField(field) {
     if (enemy.hp <= 0) continue;
     if (field.kind === 'tide') enemy.y = Math.max(24,enemy.y-95);
     if (field.kind === 'quake') { enemy.shot = Math.max(enemy.shot,1.5); enemy.siegeTime = game.time+2; }
-    markImpact(enemy,field.weights.reduce((m,w,i)=>w?m|(1<<i):m,0));
+    const contactMask={frost:2,sand:12,fire:1,tide:2,gale:8,quake:4}[field.kind];
+    registerContact(enemy,contactMask,false,field.kind);
     const ramp = field.kind === 'fire' ? 1 + .2*(game.time-field.start) : 1;
     strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy.element), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0]);
   }
@@ -554,7 +556,7 @@ function prepareEchoes(type,cards,weights) {
 function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.weights)) {
   const kind = fieldType(type,cards);
   const s = game.siege;
-  if(type==='four')cast.next=game.time+.14;
+  if(type==='four'){cast.next=game.time+.14;cast.sweepTimes=[];}
   chargeFields(cast,kind);
   const directTool = s.role===3 && !nearest(cast.point,s.units,30);
   if (!kind && (s.role!==3 || directTool)) {
@@ -583,7 +585,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
     const point=target ? {x:target.x,y:target.y} : {x:clone.x+span*Math.cos(aim.angle),y:clone.y+span*Math.sin(aim.angle)};
     if(type==='four')faceDirection(clone,0,-1);
     else faceDirection(clone,point.x-clone.x,point.y-clone.y);
-    queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true).geometry={...aim,angle:Math.atan2(point.y-clone.y,point.x-clone.x)};
+    queueBattleSpell(clone,point,type,cast.element,cast.elementMask,true).geometry={...aim,sweepTimes:cast.sweepTimes,angle:Math.atan2(point.y-clone.y,point.x-clone.x)};
     game.casts.push({...cast,...aim,...rates,origin:{x:clone.x,y:clone.y},point,angle:Math.atan2(point.y-clone.y,point.x-clone.x),
       echo:true,echoPower:clone.power,echoMultiplier:clone.hitMultiplier});
   }
@@ -711,6 +713,11 @@ function tickSiege(dt) {
   for (const f of s.fields) {
     if (time>=f.next) { pulseField(f); f.next+=1; }
   }
+  if(s.contacts)s.contacts=s.contacts.filter(c=>{
+    if(time-c.start<.8)return true;
+    if(c.target.contact===c)delete c.target.contact;
+    return false;
+  });
   s.falls=s.falls.filter(f=>time-f.start<.6);
   s.spellShows = s.spellShows.filter(effect=>time-effect.start<(effect.contributors?1.14:.96));
   s.shots = s.shots.filter(shot=>time-shot.start<.32);
@@ -809,7 +816,7 @@ function drawPalisade(s, time) {
       if(fall<.4) ctx.scale(1,1-fall);
     }
     const state=fall>=.4 ? 2 : s.chippedFence.has(i) || fall>0 ? 1 : 0;
-    ctx.drawImage(palisade,0,state*cellHeight,palisade.naturalWidth,cellHeight,-width/2,-height,width+1,height);
+    ctx.drawImage(cleanSheet(palisade,1,3),0,state*cellHeight,palisade.naturalWidth,cellHeight,-width/2,-height,width+1,height);
     ctx.restore();
   }
 }
@@ -848,7 +855,7 @@ function drawTurret(unit, cannon, time) {
   const age = time - (unit.firedAt ?? -10);
   const recoil = age < .23 ? Math.sin(Math.PI * age / .23) * 4 : 0;
   const cell = turretHeads.naturalHeight;
-  if (cell) ctx.drawImage(turretHeads,cannon ? cell : 0,0,cell,cell,-28,-muzzleLength+recoil,56,56);
+  if (cell) ctx.drawImage(cleanSheet(turretHeads,2,1),cannon ? cell : 0,0,cell,cell,-28,-muzzleLength+recoil,56,56);
   if (!cannon) {
     const active=time<unit.commandUntil;
     ctx.globalAlpha=active ? 1 : .48;
@@ -870,7 +877,7 @@ function atlasStamp(image, id, x,y,size, rotation=0) {
   ctx.save();
   ctx.translate(x,y);
   if(rotation) ctx.rotate(rotation);
-  ctx.drawImage(image,id%4*cell,Math.floor(id/4)*cell,cell,cell,-size/2,-size/2,size,size);
+  ctx.drawImage(cleanSheet(image,4,Math.round(image.naturalHeight/cell),image===magicArt||image===burstAtlas),id%4*cell,Math.floor(id/4)*cell,cell,cell,-size/2,-size/2,size,size);
   ctx.restore();
 }
 
@@ -939,8 +946,8 @@ function drawPuppet(u,time) {
   ctx.scale(facing>4?-1:1,1);
   if(u.moving && puppetGait.naturalWidth){
     const frame=Math.floor((u.stride || 0)*2)%8, tile=puppetGait.naturalWidth/20;
-    ctx.drawImage(puppetGait,column*tile,(pose*8+frame)*tile,tile,tile,-size/2,-size,size,size);
-  } else ctx.drawImage(puppetAtlas,column*cell,pose*cell,cell,cell,-size/2,-size,size,size);
+    ctx.drawImage(cleanSheet(puppetGait,20,32),column*tile,(pose*8+frame)*tile,tile,tile,-size/2,-size,size,size);
+  } else ctx.drawImage(cleanSheet(puppetAtlas,20,4),column*cell,pose*cell,cell,cell,-size/2,-size,size,size);
   ctx.restore();
   if(age>=0 && age<.32) {
     ctx.globalAlpha*=1-age/.32;
@@ -1046,8 +1053,16 @@ function drawSiege(time) {
     const u=clamp((time-shot.start)/(shot.flight ?? .22),0,1);
     const x=shot.from.x+(shot.to.x-shot.from.x)*u,y=shot.from.y+(shot.to.y-shot.from.y)*u;
     ctx.save();ctx.globalAlpha=Math.min(1,(.32-time+shot.start)*10);
-    if(shot.mask)magicVolume.mist(shot.mask,x,y,(u<1?35:52)*(shot.scale??1),time-shot.start);
-    else atlasStamp(magicArt,shot.art,x,y,(u<1?22:35)*(shot.scale ?? 1));
+    // Bolts resolve instantly. Anchor the trailing head to its impact with a thin initial beam.
+    if(shot.mask&&u<1){
+      ctx.save();ctx.globalAlpha*=.68*(1-u);
+      ctx.strokeStyle=spellMaterials[shot.mask].ink;ctx.lineWidth=1.65;
+      ctx.beginPath();ctx.moveTo(shot.from.x,shot.from.y);ctx.lineTo(shot.to.x,shot.to.y);ctx.stroke();
+      ctx.restore();
+    }
+    const swell=clamp((u-.7)/.3,0,1);
+    if(shot.mask)magicVolume.mist(shot.mask,x,y,(35+17*swell)*(shot.scale??1),time-shot.start);
+    else atlasStamp(magicArt,shot.art,x,y,(22+13*swell)*(shot.scale ?? 1));
     ctx.restore();
   }
   if (towerHintActive(s)) {
@@ -1470,6 +1485,7 @@ function tryPuppetFusion(leader,target,power) {
   effect.contributors=team.map(u=>({x:u.x,y:u.y-10,element:u.element,aspect:u.aspect}));
   const source='傀儡合擊・'+spellMaterials[mask].name;
   const affinity=maskAffinity(mask,target.element);
+  registerContact(target,mask);
   strike(target,power*(.4+.12*team.length)*(trained('chord') ? 1.15 : 1)*(1+affinity),spellMaterials[mask].ink,.35,source);
   applyFusion(mask,target,{x:center.x,y:target.y-32});
 }

@@ -13,6 +13,37 @@ const magicVolume=(()=>{
   const tick=t=>Math.floor((t+1e-6)*30);
   const ink=m=>spellMaterials[m].ink;
   const axes=[1,2,4,8];
+  const blooms=images.map((_,m)=>{
+    if(!m)return null;
+    const im=new Image();im.decoding='async';im.src='assets/bloom-'+m+'.webp';return im;
+  });
+  function ease(x){x=clamp(x,0,1);return x*x*(3-2*x);}
+  const tempests={};
+  for(const kind of ['fire','sand','gale','frost','quake','tide']){
+    const im=tempests[kind]=new Image();
+    im.decoding='async';im.fetchPriority='low';im.src='assets/tempest-'+kind+'.webp';
+  }
+
+  function painter(ctx){
+  function ellipse(x,y,rx,ry,color){
+    ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,TAU);ctx.fillStyle=color;ctx.fill();
+  }
+  function polygon(points,fill){
+    ctx.beginPath();ctx.moveTo(...points[0]);
+    for(let i=1;i<points.length;i++)ctx.lineTo(...points[i]);
+    ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+  }
+  // A non-looping volume with an anchored foot and a moving combustion front.
+  function bloom(m,x,y,d,age,opacity=1,side=1){
+    if(age<0||age>=.8||d<=0||opacity<=0||!m)return;
+    const im=blooms[m],calm=matchReducedMotion.matches;
+    if(!im?.naturalWidth){mist(m,x,y,d*Math.sin(Math.PI*age/.8),age);return;}
+    const frame=calm?10:Math.min(23,tick(age)),s=im.naturalWidth/6;
+    ctx.save();ctx.translate(x,y);ctx.scale(side,1);
+    ctx.globalAlpha*=opacity*(calm?.5*Math.sin(Math.PI*age/.8):1);
+    ctx.drawImage(im,(frame%6)*s,Math.floor(frame/6)*s,s,s,-d*.5,-d*.64,d,d);
+    ctx.restore();
+  }
   function mist(m,x,y,d,t,z=0){
     const im=images[m];if(!im?.naturalWidth || d<=0)return;
     const i=matchReducedMotion.matches?8:((tick(t)%30)+30)%30;
@@ -60,7 +91,7 @@ const magicVolume=(()=>{
     const rotation=calm?0:t*TAU;
     const R=r*(calm?.87:swell);
     ctx.save();ctx.globalAlpha*=opacity;
-    light(m,x,y,r*1.24,.72);
+    light(m,x,y,r*1.24,.72*(1-.6*t));
     if(r>32){
       mist(m,x,y,R*1.95,t*.71);
     }
@@ -88,7 +119,7 @@ const magicVolume=(()=>{
       }
       const dx=Math.cos(b)*rad*r,dy=Math.sin(b)*rad*r,z=calm?0:r*.54*alt;
       const mask=m===15?axes[i%4]:m;
-      const size=r*scale*(.9+.19*Math.cos(a*3));
+      const size=r*scale*(.9+.19*Math.cos(a*3))*ease((t-u*.092)/.28);
       layers.push({depth:dy+z*.8,paint:()=>{
         if(shape){
           const h=size*(m===4?1.8:.96)*Math.min(1,swell*3);
@@ -96,7 +127,10 @@ const magicVolume=(()=>{
         }else mist(mask,x+dx,y+dy,size*1.88,t+u,z);
       }});
     }
-    layers.push({depth:0,paint:()=>mist(m,x,y,R*2.28,t)});
+    layers.push({depth:0,paint:()=>{
+      mist(m,x,y,R*1.86,t);
+      bloom(m,x,y,r*2.22,t*.8,.94);
+    }});
     layers.sort((a,b)=>a.depth-b.depth);
     for(const layer of layers)layer.paint();
     ctx.restore();
@@ -127,7 +161,7 @@ const magicVolume=(()=>{
     ctx.save();ctx.translate(x,y);ctx.rotate(rotation);
     ctx.globalAlpha*=clamp(opacity,0,1);
     const size=r*(1.05+.37*Math.sin(Math.PI*clamp(phase,0,1)));
-    ctx.drawImage(materialArt,(tile%4)*cell,Math.floor(tile/4)*cell,cell,cell,-size/2,-size/2,size,size);
+    ctx.drawImage(cleanSheet(materialArt,4,4,true),(tile%4)*cell,Math.floor(tile/4)*cell,cell,cell,-size/2,-size/2,size,size);
     ctx.restore();
   }
   function aerial(m,x,y,r,t,a,seed){
@@ -196,8 +230,15 @@ const magicVolume=(()=>{
     };
     const [x,y]=path(end),[u,v]=path(end-.005),angle=Math.atan2(y-v,x-u);
     const surge=1+.17*Math.sin(t*Math.PI*6);
-    const size=w*(kind==='triple'?2.27:kind==='single'?1.72:1.19)*surge;
+    const size=w*(.38+.62*ease(age/.16))*(kind==='triple'?2.27:kind==='single'?1.72:1.19)*surge;
     const profile=kind==='pair'?1:kind==='straight'?.84:.71;
+    // The full path hits immediately. Let a bright narrow core connect the
+    // caster and every contact on frame one, with the heavy crest following.
+    if(end<1){
+      ctx.save();ctx.globalAlpha*=1-ease(end);
+      beam(m,path,w*profile*.56,1,age,dir,curved?32:1);
+      ctx.restore();
+    }
     beam(m,path,w*profile,(end-.085)/5,age,dir,curved?32:1);
     filament(m,path,w,end,age,seed,curved,echo||calm?1:kind==='pair'?4:2);
     // The broad wall rolls along the leading edge. The serpent leaves
@@ -269,25 +310,33 @@ const magicVolume=(()=>{
         ctx.globalAlpha*=.61;
         for(let i=0;i<=count+3;i++){
           const k=f.scatter[i%count][1],b=a+w*(2*i/(count+3)-1);
-          const R=d*(.58+.46*k),r=d*w*(.18+.31*k);
+          const R=d*(.58+.46*k),r=d*w*(.18+.31*k)*(.28+.72*ease((age-.04*k)/.24));
           const x=o.x+R*Math.cos(b),y=o.y+R*Math.sin(b);
-          mist(m,x,y,r*1.93,age+i*.147);
+          mist(m,x,y,r*1.65,age+i*.147);
+          bloom(m,x,y,d*w*.75,age-k*.063,.82);
           detail(m,x,y,r*1.32,t,b+Math.PI*.5,.88);
           if(i%2===1)aerial(m,x,y,r*.48,age,b,seed+i);
         }
         for(let j=0;j<2;j++)for(let i=0;i<11;i++){
           const angle=a+w*(i/5-1),r=d*(.21+.51*((t*1.6+j*.53)%1));
-          mist(m,o.x+r*Math.cos(angle),o.y+r*Math.sin(angle),r*.31,age+i*.03);
+          mist(m,o.x+r*Math.cos(angle),o.y+r*Math.sin(angle),r*.31*Math.sin(Math.PI*((t*1.6+j*.53)%1)),age+i*.03);
         }
-        detail(m,o.x+Math.cos(a)*d*.39,o.y+Math.sin(a)*d*.39,d*.52,t,a+1.57);
+        detail(m,o.x+Math.cos(a)*d*.39,o.y+Math.sin(a)*d*.39,d*.52*ease(t*4),t,a+1.57);
         ctx.restore();
       }else if(g.spell===spells.four){
-        if(elapsed<.14)mist(m,o.x,o.y-300*elapsed/.14,53,age);
+        if(g.sweepTimes?g.sweepTimes[0]==null:elapsed<.14)mist(m,o.x,o.y-300*Math.min(1,elapsed/.14),53,age);
         pathBands(g).forEach((b,i)=>{
-          const u=(elapsed-.14*(i+1))/.31;
+          const onset=g.sweepTimes?g.sweepTimes[i]:.14*(i+1);
+          if(onset==null)return;
+          const u=(elapsed-onset)/.31;
           if(u<0||u>=1)return;
           ctx.save();ctx.globalAlpha*=Math.min(1,(1-u)*2);
           const y=o.y-b.x-24,end=calm?1:1-(1-u)**5;
+          if(u<.4){
+            ctx.save();ctx.globalAlpha*=.65*(1-u/.4);
+            beam(m,k=>[o.x+b.width*(k*2-1),y],16,1,age,0,1);
+            ctx.restore();
+          }
           for(const sign of [-1,1]){
             const x=o.x+sign*b.width*end;
             beam(m,k=>[o.x+sign*b.width*k,y],24,(end-.085)/5,age,0,1);
@@ -298,9 +347,9 @@ const magicVolume=(()=>{
             const k=j*.125+.055;
             if(Math.abs(2*k-1)>end)continue;
             const x=o.x+b.width*(k*2-1);
-            mist(axes[j%4],x,y,58,u+j*.08,8*Math.sin(u*Math.PI));
+            mist(m,x,y,58*ease(u*5),u+j*.08,8*Math.sin(u*Math.PI));
           }
-          detail(m,o.x,y,90,u,0,.88);
+          detail(m,o.x,y,90*ease(u*4),u,0,.88);
           ctx.restore();
         });
       }else for(const b of (g.spell===spells.straight?[{angle:0}]:pathBands(g))){
@@ -311,11 +360,6 @@ const magicVolume=(()=>{
   }
   // Each atlas is a 30-frame cycle sampled in game time. Alpha falls away
   // from the silhouette so troops and orange tells remain legible.
-  const tempests={};
-  for(const kind of ['fire','sand','gale','frost','quake','tide']){
-    const im=tempests[kind]=new Image();
-    im.decoding='async';im.fetchPriority='low';im.src='assets/tempest-'+kind+'.webp';
-  }
   function stamp(kind,x,y,w,h,age,alpha=1,turn=0){
     const im=tempests[kind];
     if(!im.naturalWidth||alpha<=0)return;
@@ -352,20 +396,20 @@ const magicVolume=(()=>{
     const fade=clamp((f.end-time)*4,0,1);
     const fraction=n=>n-Math.floor(n);
     const rnd=(i,n=0)=>fraction(Math.sin(21.73*i+33.31*seed+74.71*n)*25732.214);
+    const grow=calm?1:ease(a/(f.kind==='tide'||f.kind==='quake'?.23:.43));
     const count=calm?9:game?.siege.fields.length>2?22:42;
     const cx=LEFT+w*.5,cy=24+h*.5;
-    ctx.save();ctx.beginPath();ctx.rect(LEFT,24,w,h);ctx.clip();
+    // Let weather spill past the side edges without cutting hard vertical seams.
+    ctx.save();
     ctx.globalAlpha*=fade*(calm?.48:Math.max(.5,1-.15*((game?.siege.fields.length||1)-1)));
-    const tint=ctx.createLinearGradient(0,24,0,WALL_TOP);
-    tint.addColorStop(0,ink(m)+'48');tint.addColorStop(.53,ink(m)+Math.round(16+60*enter+22*pulse).toString(16));tint.addColorStop(1,ink(m)+'33');
-    ctx.fillStyle=tint;ctx.fillRect(LEFT,24,w,h);
-    if(enter>.15)light(m,cx,cy,w*.48,.24*enter);
+    light(m,cx,cy,w*.61,.19*grow+.28*enter);
+    ctx.globalAlpha*=.16+.84*grow;
     switch(f.kind){
       case 'tide':{
         // A field-wide undertow on the first frame accompanies the instant push.
         const crest=WALL_TOP-h*(a*1.28-.045);
-        stamp('tide',cx,crest,w*1.24,h*.85,a,.98);
-        stamp('tide',cx+36,crest+108,w*1.33,h*.57,a+.43,.58);
+        stamp('tide',cx,crest,w*1.24,h*(.23+.62*grow),a,.98);
+        stamp('tide',cx+36,crest+108,w*1.33,h*.57*grow,a+.43,.58);
         for(let i=0;i<count;i++){
           const x=LEFT+rnd(i)*w,y=24+rnd(i,1)*h;
           const trail=52+118*rnd(i,3),q=Math.sin(i*31);
@@ -407,6 +451,7 @@ const magicVolume=(()=>{
           else{
             const k=(t-.74)/.26;
             stamp('quake',x,y,r*2.3,r*1.38,k,1-k);
+            bloom(1,x,y,r*2.16,k*.8,.95);
             mist(1,x,y,r*(1.46+1.14*k),k);
           }
         }
@@ -446,7 +491,7 @@ const magicVolume=(()=>{
           ctx.quadraticCurveTo(size*.6,4,0,0);ctx.fill();ctx.restore();
         }
         for(const p of f.shards||[]){
-          const k=(age-p.start)/.27;
+          const k=(time-p.start)/.27;
           if(k>=0&&k<1)for(let i=-1;i<=1;i++)ellipse(p.x+i*k*23,p.y-k*(31+18*i),2*(1-k),5*(1-k),'#b7fff3');
         }
         break;
@@ -460,8 +505,9 @@ const magicVolume=(()=>{
         for(let i=0;i<count;i++){
           const x=LEFT+w*rnd(i),y=24+h*rnd(i,2);
           const u=clamp((a-.18*rnd(i,6))*1.5,0,1);
+          if(!u)continue;
           const r=8+rnd(i,4)*26;
-          basalt(x,y,r*.88*Math.sin(u*Math.PI),r,i,'#ffdb88');
+          basalt(x,y,r*.88*Math.sin(u*Math.PI),r*ease(u*3),i,'#ffdb88');
           if(i%4===0)mist(4,x,y,r*3.6,u);
         }
         break;
@@ -469,5 +515,40 @@ const magicVolume=(()=>{
     }
     ctx.restore();
   }
-  return {spell,weather,mist,light,crystal,eruption,images,flows,tick,tempests};
+  return {bloom,spell,weather,mist,light,crystal,eruption};
+  }
+
+  // Draw atmospheric layers only at their native motion cadence. The
+  // foreground, collisions and telegraphs stay at full canvas resolution.
+  const scene=document.getElementById('world').getContext('2d');
+  const layer=document.createElement('canvas'),air=layer.getContext('2d');
+  const sky=painter(air);
+  let previous=null,frame=-1,calm=false,overlap=0;
+  function weather(f,time){
+    const w=RIGHT-LEFT+210,h=WALL_TOP+22,at=LEFT-105;
+    const rate=Math.min(game.siege.spellShows.length>=3?.54:.84,canvas.width/viewSpan);
+    const width=Math.round(w*rate),height=Math.round(h*rate);
+    const index=tick(time-f.start);
+    if(width!==layer.width||height!==layer.height){
+      layer.width=width;layer.height=height;previous=null;
+    }
+    if(previous!==f||frame!==index||calm!==matchReducedMotion.matches||overlap!==game.siege.fields.length){
+      previous=f;frame=index;calm=matchReducedMotion.matches;overlap=game.siege.fields.length;
+      air.setTransform(width/w,0,0,height/h,-at*width/w,0);
+      air.clearRect(at,0,w,h);
+      sky.weather(f,time);
+      // A feathered edge replaces the rectangular clip at the battlements.
+      air.save();air.globalCompositeOperation='destination-in';
+      const edge=air.createLinearGradient(0,0,0,h);
+      edge.addColorStop(0,'#0000');edge.addColorStop(.09,'#000');
+      edge.addColorStop(.83,'#000');edge.addColorStop(1,'#0000');
+      air.fillStyle=edge;air.fillRect(at,0,w,h);
+      const sides=air.createLinearGradient(at,0,at+w,0);
+      sides.addColorStop(0,'#0000');sides.addColorStop(.11,'#000');
+      sides.addColorStop(.89,'#000');sides.addColorStop(1,'#0000');
+      air.fillStyle=sides;air.fillRect(at,0,w,h);air.restore();
+    }
+    scene.drawImage(layer,at,0,w,h);
+  }
+  return {...painter(scene),weather,blooms,images,flows,tick,tempests};
 })();
