@@ -378,10 +378,27 @@ try {
   assistSetting.checked = localStorage.getItem('newmagicdee.assistMode') === 'on';
 } catch {}
 
+let assistPointer = null;
+function syncAssistMode() {
+  const enabled=assistSetting.checked;
+  assistButton.hidden=assistButton.parentElement.hidden=!enabled;
+  assistButton.disabled=!enabled;
+  byId('assist-description').hidden=!enabled;
+  byId('trigger-action').textContent=enabled?'一鍵出牌':'暫停';
+  if(!enabled){
+    if(assistPointer!==null && assistButton.hasPointerCapture(assistPointer))assistButton.releasePointerCapture(assistPointer);
+    assistPointer=null;
+    if(byId('training').hasAttribute('data-lesson')){
+      byId('training').replaceChildren();delete byId('training').dataset.lesson;
+    }
+  }
+}
+syncAssistMode();
 assistSetting.onchange = () => {
+  resetHudGuide();
+  syncAssistMode();
   try { localStorage.setItem('newmagicdee.assistMode', assistSetting.checked ? 'on' : 'off'); } catch {}
 };
-let assistPointer = null;
 assistButton.onpointerdown = event => {
   if (event.button !== 0 || assistPointer !== null) return;
   assistPointer = event.pointerId;
@@ -390,12 +407,12 @@ assistButton.onpointerdown = event => {
 assistButton.onpointerup = event => {
   if (event.pointerId !== assistPointer) return;
   assistPointer = null;
-  if (overElement(event, assistButton)) useHandShortcut(event.pointerType==='touch');
+  if (overElement(event, assistButton)) useHandShortcut();
 };
 assistButton.onlostpointercapture = assistButton.onpointercancel = event => {
   if (event.pointerId === assistPointer) assistPointer = null;
 };
-assistButton.onclick = event => { if (event.detail === 0) useHandShortcut(false); };
+assistButton.onclick = event => { if (event.detail === 0) useHandShortcut(); };
 function bindActionTap(button,act,acceptPress = () => true){
   let activeId=null;
   button.onpointerdown=event=>{
@@ -478,7 +495,7 @@ function pollGamepad(dt) {
   if(mode==='playing' && pollGuidePad(pressed,right,left)) return;
   if(mode==='playing' && pressed(6)){
     padMove=left;
-    if(assistSetting.checked)useHandShortcut(false);
+    if(assistSetting.checked)useHandShortcut();
     else pause();
     return;
   }
@@ -554,6 +571,7 @@ function pollGamepad(dt) {
   };
   if(game.transition){if(pressed(0)||pressed(2))game.transition.skip=true;return;}
   if (pointer || thumbAim) return;
+  if(pressed(12) && buttons[4]){padMove.y=left.y;return toggleBattleSpeed();}
   if (pressed(0)) useExtraSkill();
   if(pressed(13) && buttons[4]){padMove.y=left.y;return deployField();}
   if (pressed(2)) game.siege.role===3 ? holdTower('pad-skill') : beginClone();
@@ -686,7 +704,7 @@ function startGame(role = 0) {
     player: { x: W / 2, y: WALL_TOP+(WALL_BOTTOM-WALL_TOP)*60/baseWalkway, hp: 100, maxHp: 100, mana: 6, maxMana: 6, speed: 218, invulnerable: 0, facing: 0, walkPhase: 0, moving: false },
     siege: freshSiege(role), gate: 100, gateFront: [], hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0,
-    playElapsedMs:0, playStartedMs:null, castReadyMs:0, handReadyMs:0, castFeedbackUntilMs:0,
+    speedFactor:1, playElapsedMs:0, playStartedMs:null, castReadyMs:0, handReadyMs:0, castFeedbackUntilMs:0,
     manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
     devices:{levels:{},evolved:new Set(),travel:0,bountyKills:0},
     enemies: [], bullets: [], particles: [], casts: [], spellCombo: false, followUps: [], drops: [],
@@ -763,7 +781,7 @@ function refreshLesson(controls,notice) {
   const panel=byId('training'),wave=game.wave;
   const quiet=!notice && !selected.size && !pointer && !padAim && !thumbAim &&
     !game.siege.placing && !game.mortars.length && !game.transition && !game.intermission;
-  const show=quiet && wave<openingLessons.length && !controls && game.spawned>0 && mode==='playing' && (wave!==0 || game.time>=6);
+  const show=assistSetting.checked && quiet && wave<openingLessons.length && !controls && game.spawned>0 && mode==='playing' && (wave!==0 || game.time>=6);
   if(show && (game.lessonWave??-1)<wave){
     game.lessonWave=wave;
     game.lessonStart=game.time;
@@ -785,6 +803,7 @@ function refreshLesson(controls,notice) {
 function refreshHud() {
   if (!game) return;
   const { player } = game;
+  showBattleSpeed();
   if (player.mana !== selectionMana) refreshSelection();
   const globalWait = castWait();
   const wait = globalWait || castWait(true);
@@ -817,7 +836,7 @@ function refreshHud() {
   if (playClockMs() < game.castFeedbackUntilMs) notice = '施法冷卻中';
   stat('notice', notice);
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice &&
-    (game.time<12 || game.lessonWave===0 && game.time>=game.lessonStart+5);
+    (!assistSetting.checked || game.time<12 || game.lessonWave===0 && game.time>=game.lessonStart+5);
   const tip = touchDevice && !padActive ? '砌牌後喺手牌上滑動瞄準，放手施法；快推向上自動揀敵' : padActive ? '右搖桿左右移、上揀下取消，按住 R2 瞄準' : '拖一張牌向敵人，準星變青色就放手';
   const suggestTower=towerHintActive(s) && !s.unitsPlaced && game.wave===0 && playClockMs()<12000;
   fixedSkillButton.classList.toggle('tower-hint',suggestTower);
@@ -1247,6 +1266,27 @@ function insideCastArea(point) {
 // Player input recovery uses elapsed play time. Combat effects and skill-specific
 // cooldowns still use the simulation clock when aiming slows the battlefield.
 const globalCastMs = 700;
+const speedButton=byId('battle-speed');
+function battleSpeed(){return game?.speedFactor===2?2:1;}
+function showBattleSpeed(){
+  const label=battleSpeed()+'×';
+  if(speedButton.querySelector('text').textContent===label)return;
+  speedButton.setAttribute('aria-pressed',String(battleSpeed()===2));
+  speedButton.querySelector('text').textContent=label;
+}
+function toggleBattleSpeed(){
+  if(mode!=='playing'||orientationBlocked||game.transition)return;
+  // Settle only elapsed time at the old rate. Never rescale an existing deadline.
+  if(game.playStartedMs!==null){
+    const now=performance.now();
+    game.playElapsedMs+=(now-game.playStartedMs)*battleSpeed();
+    game.playStartedMs=now;
+  }
+  game.speedFactor=battleSpeed()===1?2:1;
+  showBattleSpeed();
+  soundscape.play('select');
+}
+speedButton.onclick=toggleBattleSpeed;
 
 function syncPlayClock() {
   if (!game) return;
@@ -1254,7 +1294,7 @@ function syncPlayClock() {
   if (mode === 'playing' && !orientationBlocked && !document.hidden) {
     game.playStartedMs ??= now;
   } else if (game.playStartedMs !== null) {
-    game.playElapsedMs += now - game.playStartedMs;
+    game.playElapsedMs += (now - game.playStartedMs)*battleSpeed();
     game.playStartedMs = null;
   }
 }
@@ -1262,7 +1302,7 @@ document.addEventListener('visibilitychange', syncPlayClock);
 
 function playClockMs() {
   const runningMs = game.playStartedMs === null ? 0 : performance.now() - game.playStartedMs;
-  return game.playElapsedMs + runningMs;
+  return game.playElapsedMs + runningMs*battleSpeed();
 }
 
 function castWait(forHand = false, now = playClockMs()) {
@@ -1284,10 +1324,9 @@ function startCastRecovery(handRecoverySeconds = 0) {
   game.castFeedbackUntilMs = 0;
 }
 
-function useHandShortcut(touch){
+function useHandShortcut(){
   if(mode!=='playing' || pointer || thumbAim || padAim || game.siege.placing)return;
-  if(touch && !assistSetting.checked)autoCast();
-  else castAssistedHand();
+  if(assistSetting.checked)castAssistedHand();
 }
 function castAssistedHand() {
   if (mode !== 'playing' || orientationBlocked || pointer || thumbAim || padAim || game.transition) return;
@@ -2311,8 +2350,9 @@ window.addEventListener('keydown', event => {
   if(mode==='playing' && game.transition){if(['Space','Enter'].includes(code))game.transition.skip=true;return;}
   if(mode==='playing' && code==='KeyX' && !event.repeat){clearSelection();return;}
   if(mode==='playing' && !event.repeat && !pointer && !thumbAim && !padAim) {
+    if(code==='KeyT')toggleBattleSpeed();
     if(code==='KeyC') findHand();
-    if(code==='KeyF') useHandShortcut(false);
+    if(code==='KeyF') useHandShortcut();
     if(code==='KeyR')deployField();
     if(code==='KeyQ') game.siege.role===3 ? holdTower('key') : beginClone();
     if(code==='KeyE') useExtraSkill();
@@ -2862,6 +2902,15 @@ function revealBattleObjects(){
 
 let handProbeAt=0;
 let hudRefresh = 0;
+function advanceBattleFrame(dt,focused){
+  if(mode!=='playing'||orientationBlocked||document.hidden)return;
+  if(game.transition){update(dt);return;}
+  const steps=battleSpeed();
+  for(let i=0;i<steps;i++){
+    update(focused ? dt*.5 : dt);
+    if(mode!=='playing' || game.transition)break;
+  }
+}
 function frame(now) {
   const dt = Math.min((now - lastTime) / 1000, .045);
   lastTime = now;
@@ -2870,7 +2919,9 @@ function frame(now) {
     const focused=focusSetting.checked && assistPointer===null && !game.transition &&
       (selected.size>0 || (thumbAim?.placing && !thumbAim.cancel) || game.siege.placing);
     stage.classList.toggle('card-focus',focused);
-    update(focused ? dt*.5 : dt);
+    // Use two normal steps at 2× so fast shots retain collision precision.
+    // Never run the second step through a reward, defeat or chapter transition.
+    advanceBattleFrame(dt,focused);
     if(mode==='playing')checkpoint.tick();
     if (now >= hudRefresh || mode !== 'playing') {
       refreshHud();

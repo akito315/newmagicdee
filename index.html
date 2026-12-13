@@ -4,37 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#160f20">
-  <title>鋤DEE魔法守城 · 0.5h</title>
-  <link rel="stylesheet" href="game.css?v=0.5h">
-  <link rel="stylesheet" href="menu.css?v=0.5h">
-  <link rel="stylesheet" href="court.css?v=0.5h">
+  <title>鋤DEE魔法守城 · 0.5h1</title>
+  <link rel="stylesheet" href="game.css?v=0.5h1">
+  <link rel="stylesheet" href="menu.css?v=0.5h1">
+  <link rel="stylesheet" href="court.css?v=0.5h1">
   <link rel="preload" href="assets/void-court.webp" as="image">
-  <script defer src="sound-bank.js?v=0.5h"></script>
-  <script defer src="lines.js?v=0.5h"></script>
-  <script defer src="audio.js?v=0.5h"></script>
-  <script defer src="card-effects.js?v=0.5h"></script>
-  <script defer src="atlas.js?v=0.5h"></script>
-  <script defer src="siege.js?v=0.5h"></script>
-  <script defer src="battlefield-fx.js?v=0.5h"></script>
-  <script defer src="volumes.js?v=0.5h"></script>
-  <script defer src="model-art.js?v=0.5h"></script>
-  <script defer src="signature-talents.js?v=0.5h"></script>
-  <script defer src="signature-rites.js?v=0.5h"></script>
-  <script defer src="academy.js?v=0.5h"></script>
-  <script defer src="devices.js?v=0.5h"></script>
-  <script defer src="combo-hud.js?v=0.5h"></script>
-  <script defer src="skill-ui.js?v=0.5h"></script>
-  <script defer src="battle-view.js?v=0.5h"></script>
-  <script defer src="spell-paths.js?v=0.5h"></script>
-  <script defer src="reflected-light.js?v=0.5h"></script>
-  <script defer src="campaign.js?v=0.5h"></script>
-  <script defer src="strategy.js?v=0.5h"></script>
-  <script defer src="game.js?v=0.5h"></script>
-  <script defer src="checkpoint.js?v=0.5h"></script>
-  <script defer src="court.js?v=0.5h"></script>
-  <script defer src="hud-guide.js?v=0.5h"></script>
-  <script defer src="grimoire.js?v=0.5h"></script>
-  <script defer src="shop.js?v=0.5h"></script>
+  <script defer src="sound-bank.js?v=0.5h1"></script>
+  <script defer src="lines.js?v=0.5h1"></script>
+  <script defer src="audio.js?v=0.5h1"></script>
+  <script defer src="card-effects.js?v=0.5h1"></script>
+  <script defer src="atlas.js?v=0.5h1"></script>
+  <script defer src="siege.js?v=0.5h1"></script>
+  <script defer src="battlefield-fx.js?v=0.5h1"></script>
+  <script defer src="volumes.js?v=0.5h1"></script>
+  <script defer src="model-art.js?v=0.5h1"></script>
+  <script defer src="signature-talents.js?v=0.5h1"></script>
+  <script defer src="signature-rites.js?v=0.5h1"></script>
+  <script defer src="academy.js?v=0.5h1"></script>
+  <script defer src="devices.js?v=0.5h1"></script>
+  <script defer src="combo-hud.js?v=0.5h1"></script>
+  <script defer src="skill-ui.js?v=0.5h1"></script>
+  <script defer src="battle-view.js?v=0.5h1"></script>
+  <script defer src="spell-paths.js?v=0.5h1"></script>
+  <script defer src="reflected-light.js?v=0.5h1"></script>
+  <script defer src="campaign.js?v=0.5h1"></script>
+  <script defer src="strategy.js?v=0.5h1"></script>
+  <script defer src="game.js?v=0.5h1"></script>
+  <script defer src="checkpoint.js?v=0.5h1"></script>
+  <script defer src="court.js?v=0.5h1"></script>
+  <script defer src="hud-guide.js?v=0.5h1"></script>
+  <script defer src="grimoire.js?v=0.5h1"></script>
+  <script defer src="shop.js?v=0.5h1"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -45,6 +45,24 @@
     <div class="top-controls">
       <button id="pause" data-ui="pause" aria-label="暫停" title="暫停 [Esc]">Ⅱ</button>
       <button id="sound" data-ui="sound" aria-label="靜音切換" aria-pressed="false" title="靜音 [M]">♪</button>
+      <button id="battle-speed" type="button" aria-keyshortcuts="T" aria-pressed="false" aria-label="兩倍戰鬥速度" title="切換戰鬥速度 [T]">
+        <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="speed-gilt" x2="0%" y2="100%">
+              <stop stop-color="#fffbdc"/><stop offset=".41" stop-color="#ffdc80"/><stop offset=".5" stop-color="#bf6f24"/><stop offset=".83" stop-color="#f4b340"/><stop offset="1" stop-color="#ffe4a2"/>
+            </linearGradient>
+            <linearGradient id="speed-brass" x2="0%" y2="100%">
+              <stop stop-color="#fff3ab"/><stop offset=".54" stop-color="#8c511c"/><stop offset="1" stop-color="#d99e4b"/>
+            </linearGradient>
+          </defs>
+          <path d="M6 23Q6 6 24 4Q42 6 42 23M9 30Q24 40 39 30" fill="none" stroke="url(#speed-brass)" stroke-width="1.8"/>
+          <path d="M24 2l3 4-3 4-3-4zM3 23l3-4 3 4-3 4zm36 0 3-4 3 4-3 4z" fill="url(#speed-gilt)"/>
+          <path d="M10 11l15 10-15 10 4-10zM23 11l15 10-15 10 4-10z" fill="url(#speed-gilt)" stroke="#ffd887" stroke-width=".9"/>
+          <path d="M12 13l11 8H15zm13 0 11 8h-8z" fill="#ffeda8" opacity=".7"/>
+          <path d="M11 35l5-5h16l5 5-3 9H14z" fill="#171022" stroke="url(#speed-brass)"/>
+          <text x="24" y="42" fill="#fff2c5" font-size="13" font-family="Georgia,serif" font-weight="bold" text-anchor="middle">1×</text>
+        </svg>
+      </button>
     </div>
     <div id="wave" aria-live="off"></div>
     <button hidden id="skip-chapter" data-ui="forward">跳過</button>
@@ -75,7 +93,7 @@
         <button id="third-skill" data-ui="unlock" data-guide type="button" disabled aria-label="主動技能欄三，原型尚未解鎖">✧</button>
       </div>
       <div id="hand-top" aria-label="手牌操作">
-        <span class="hand-tool"><button type="button" id="assist-cast" data-guide aria-keyshortcuts="F" aria-label="一鍵出牌 (F)"><img alt="" src="assets/assist-cast.png"></button></span>
+        <span class="hand-tool" hidden><button type="button" id="assist-cast" hidden data-guide aria-keyshortcuts="F" aria-label="一鍵出牌 (F)"><img alt="" src="assets/assist-cast.png"></button></span>
         <span class="hand-tool"><button type="button" id="find-hand" data-guide aria-keyshortcuts="C" aria-label="自動揀牌 (C)"><img alt="" src="assets/find-hand.png"></button></span>
         <span class="hand-tool"><button type="button" id="cancel-hand" data-guide aria-keyshortcuts="X" aria-label="取消牌型 (X)" disabled><img alt="" src="assets/cancel-hand.webp"></button></span>
       </div>
@@ -101,9 +119,9 @@
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 9h30v22H5zM6 28l10-11 7 8 4-4 8 8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="26" cy="15" r="3" fill="currentColor"/></svg>
     </button>
     <div class="title-depth" aria-hidden="true"><i class="silk"></i><i class="planetarium"></i><i class="skyship"></i><i class="lamp"></i><i class="lamp second"></i><i class="marionette"></i></div>
-    <video id="title-film"  muted playsinline loop preload="none" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.5h" type="video/mp4"></video>
+    <video id="title-film"  muted playsinline loop preload="none" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.5h1" type="video/mp4"></video>
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.5h</div>
+      <div class="eyebrow" id="version">原型 · 0.5h1</div>
       <button type="button" id="roster-home" hidden aria-label="返回主目錄" title="返回主目錄 · Esc"><img src="assets/return-gate.webp" alt=""></button>
       <h1 id="heading"><img class="title-lettering" src="assets/title-lettering.webp" alt="鋤DEE魔法守城"></h1>
       <p id="subheading">CASTLE MAGIC</p>
@@ -151,9 +169,9 @@
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog"><h2 id="settings-title">操作設定</h2>
       <label for="focus-mode"><span>揀牌及技能瞄準時減速 <small>50% 速度</small></span><input type="checkbox" id="focus-mode" checked></label>
-      <div class="touch-settings">
-        <label for="assist-mode"><span>手殘模式</span><input type="checkbox" id="assist-mode" aria-describedby="assist-description"></label>
-        <p id="assist-description">手機金箭預設施放已選牌。開啟後，未有合適牌型亦可自動揀牌鎖敵，手柄輕按 L2 同樣可以出牌。</p>
+      <div class="assist-settings">
+        <label for="assist-mode"><span>一鍵出牌（手殘模式）</span><input type="checkbox" id="assist-mode"></label>
+        <p id="assist-description" hidden>按金箭、F 或手柄 L2 施放已選牌。未選牌時自動組牌並瞄準最近敵人。</p>
       </div>
       <section id="mix" aria-label="音訊設定">
       <label>配樂<input id="volume-music" type="range" min="0" max="100"></label>
@@ -168,7 +186,8 @@
           <div><kbd>W A S D</kbd><span>城牆走位</span></div>
           <div><kbd>左鍵</kbd><span>點牌選擇，拖牌瞄準</span></div>
           <div><kbd>空白／Q</kbd><span>自動瞄準／角色技 1（E 技 2）</span></div>
-          <div><kbd>X／C／F</kbd><span>取消牌型／自動揀牌／一鍵出牌</span></div>
+          <div><kbd>X／C</kbd><span>取消牌型／找牌型</span></div>
+          <div><kbd>T</kbd><span>切換戰鬥速度 1×／2×</span></div>
           <div><kbd>Esc</kbd><span>取消拖曳／暫停</span></div>
         </div>
         <div class="controls touch-help">
@@ -181,7 +200,8 @@
           <div><kbd>右搖桿</kbd><span>按住 R2／ZR／RT 瞄準，放開施法</span></div>
           <div><kbd>左／下動作鍵</kbd><span>角色技 1／技 2，L1＋方向下放力場</span></div>
           <div><kbd>右方鍵／R3／上方鍵</kbd><span>取消牌型／自動揀牌／查技能</span></div>
-          <div><kbd>L2／LT／ZL</kbd><span>手殘模式一鍵出牌，關閉則暫停。查技能時用方向鍵或右搖桿切換。</span></div>
+          <div><kbd>L2／LT／ZL</kbd><span><span id="trigger-action">暫停</span>。查技能時用方向鍵或右搖桿切換。</span></div>
+          <div><kbd>L1＋方向上</kbd><span>切換戰鬥速度 1×／2×</span></div>
           <div><kbd>View／− · Start／+</kbd><span>開商店／暫停</span></div>
         </div>
       </section>

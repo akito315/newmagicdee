@@ -12,7 +12,7 @@ const assert=require('node:assert/strict');
     await page.tap('#start');await page.tap('.hero-0');await page.tap('.hero-0');await page.tap('.choices button');
     console.log(await page.evaluate(()=>{
       const check=(ok,msg)=>{if(!ok)throw Error(msg);};
-      trialActive=true;
+      trialActive=true;assistSetting.checked=true;syncAssistMode();
       window.resetTrial=(role=3,n=9)=>{
         checkpoint.close();startGame(role);delete game.offer;game.rewards=[];setMode('playing');
         game.nextSpawn=999;game.handLimit=n;drawHand();refreshHud();

@@ -52,6 +52,8 @@ const assert=require('node:assert/strict');
  await p.evaluate(()=>changeSelection(4));assert(await slow(),'legal again');
  await p.keyboard.press('x');assert(!await slow(),'cancel');
  await p.evaluate(()=>{spawnEnemy();Object.assign(game.enemies[0],{x:game.player.x,y:game.player.y-175,hp:999});game.siege.nextAuto=999});
+ await p.keyboard.press('f');assert.equal(await p.evaluate(()=>game.handsPlayed),0,'F is disabled until assist mode is enabled');
+ await p.evaluate(()=>assistSetting.click());
  await p.keyboard.press('f');assert(!await slow(),'one-key cast');assert.equal(await p.evaluate(()=>game.handsPlayed),1);
  assert(!await p.evaluate(()=>byId('hold-mode')||byId('reserve-hand')));
  for(const role of [2,3]){

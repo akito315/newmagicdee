@@ -45,10 +45,19 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 #wave small { margin-left: .8em; color: #f3e8d7; font-variant-numeric: tabular-nums; }
 #combo {
   position:absolute; top:16.2%; left:.9%;
-  width:clamp(116px,14.5cqw,218px); aspect-ratio:320 / 164;
+  width:calc(1.1 * clamp(116px,14.5cqw,218px)); aspect-ratio:320 / 164;
   background:url("assets/combo-crest.webp") center / 100% 100% no-repeat;
   pointer-events:none;
 }
+#battle-speed { display:grid; place-items:center; padding:1px; touch-action:manipulation; }
+#battle-speed svg { width:100%; height:100%; pointer-events:none; filter:drop-shadow(0 1px 2px #080411); }
+#battle-speed[aria-pressed="true"] {
+  border-color:#ffe697; background:radial-gradient(ellipse at 50% 47%,#9a511a,#401d13 72%);
+  box-shadow:inset 0 0 7px #fbb85c90,0 0 9px #ffab445e;
+}
+#battle-speed[aria-pressed="true"] svg { filter:drop-shadow(0 0 3px #ffb1339e); }
+#battle-speed:focus-visible {outline:2px solid #ffe794; outline-offset:2px;}
+#battle-speed:active {translate:0 1px; }
 #combo canvas { display:block; width:100%; height:100%; }
 .combo-values { position:absolute; inset:28% 7% auto 33%; text-align:center; color:#fff2d6; }
 .combo-values b { display:block; color:var(--gold); }
@@ -495,14 +504,9 @@ html.touch-device, #training:not(:empty) {
 #settings p { color:#d0c6b1; margin:.2em 0 1.35em; }
 #settings button { min-height:36px; padding:0 1.3em; }
 
-.touch-settings, #assist-cast { display:none; }
-.touch-device .touch-settings { display:block; }
-:is(.touch-device,.using-gamepad) #assist-cast:not([hidden]) {
-  display:block;
-}
 #assist-cast img { width:100%; height:100%; display:block; pointer-events:none; }
 #assist-cast:active { transform:translateY(1px) scale(.96); filter:brightness(1.15); }
-.using-gamepad .touch-settings { display:block; }
+
 .gear-art.relic-art { background-image:url('assets/reliquary.webp'); background-size:400% 600%; }
 .card-focus #selection { border-color:#8ce1db; box-shadow:0 0 .6em #76bebc60; }
 #loot #shop-open { padding:.35em .5em; min-height:2.25em; color:#f8d385; background:linear-gradient(#463825,#1b1716); border-color:#a38252; }

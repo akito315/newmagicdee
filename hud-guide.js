@@ -5,7 +5,7 @@ const guideButtons=[...document.querySelectorAll('[data-guide]')];
 const handGuide={
   'find-hand':['找牌型','找出目前夠 MP 施放嘅合法組合，再撳可換另一組。','C／按右搖桿 R3 · 揀好後仍可自行瞄準。'],
   'cancel-hand':['取消牌型','清空已選手牌，收起手牌準星。','X／手柄右方鍵 · 保留手牌同 MP。'],
-  'assist-cast':['一鍵出牌','優先施放你揀嘅牌。未揀時按敵陣揀牌，大群壓城時優先全場技，瞄準最近敵人。','F／手柄 L2（手殘模式） · 手機可在設定開啟自動揀牌。']
+  'assist-cast':['一鍵出牌','優先施放你揀嘅牌。未揀時按敵陣揀牌，大群壓城時優先全場技，瞄準最近敵人。','F／手柄 L2 · 可在設定關閉一鍵出牌。']
 };
 let guideOwner=null,guideInput='',guidePress=null,guideHover=null,guideTimer=0,swallowClick=null;
 let padGuideDirection=0;
