@@ -431,13 +431,12 @@
   #study-list[data-section="special"] .talent-root .catalog-art {width:38px;}
 }
 
-#combo #tier-readout, #combo #tier-alert {
+#combo #conduit-odds {
   position:absolute; top:95%; left:13%; color:#ffe8b4; font-size:clamp(11px,1.1vw,17px);
   text-shadow:0 1px 3px black; background:#140f1cbd; padding:2px 6px; border-left:2px solid #ddaf66;
   white-space:nowrap; border-radius:2px;
 }
-#combo #tier-alert {top:calc(95% + 1.65em);color:#ffbe9d}
-#tier-alert:empty{display:none}
+#conduit-odds:empty{display:none}
 #stage #hud #skip-chapter {position:absolute;pointer-events:auto;z-index:20}
 #skip-chapter {right:12%;bottom:12%;padding:.5em 1.35em}
 #stage #hud #third-skill.projector {display:grid;background:#18132a url(assets/academy-arc.webp) center/cover;color:white;text-shadow:0 0 5px black}
@@ -483,9 +482,29 @@
 
 /* Tint only the backing. Keep lettering, icons and highlight strokes opaque. */
 #hud #battle-messages :is(#training,#notice,#selection):not(:empty),
-#hud #field-state:not(:empty), #combo #tier-alert, #hud-guide {
+#hud #field-state:not(:empty), #combo #conduit-odds, #hud-guide {
   background: rgb(12 18 32 / 30%);
   text-shadow: 0 1px 2px #060914, 0 -1px 2px #060914, 0 0 4px #030813;
 }
 #hud #battle-messages #notice:not(:empty) { padding:.18em .6em; border-radius:.3em; }
 #selection .rank-bonus { background:transparent; text-shadow:inherit; }
+
+#hud #battle-messages #training[data-lesson] {
+  width:fit-content; max-width:min(100%,30em); padding:.36em .95em;
+  border:1px solid #c79f5a99; border-inline:3px double #f2d199;
+  border-radius:.32em; color:#fff6db; text-wrap:balance;
+  font:650 clamp(13px,1.32cqw,21px)/1.5 system-ui,sans-serif;
+  box-shadow:inset 0 0 12px #eab86220,0 3px 12px #0b0c193a;
+  pointer-events:none; opacity:var(--lesson-fade,1);
+}
+#training[data-lesson] strong {
+  font-weight:900; color:#ffdb75; white-space:nowrap;
+  text-shadow:0 1px 2px #130e14,0 0 5px #452109,0 0 8px #ec9f4480;
+}
+
+/* Keep weather timers clear of the selected hand even on a low landscape screen. */
+#hud #battle-messages #field-state:not(:empty) {
+  position:static; order:-2; translate:none; max-width:100%; white-space:normal;
+  text-align:center; text-wrap:balance; font-size:clamp(12px,1.2cqw,18px);
+}
+#hud #battle-messages:has(#field-state:not(:empty)) { top:max(8%,2rem); }

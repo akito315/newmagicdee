@@ -130,6 +130,7 @@ const checkpoint=(()=>{
       LEFT=W*.1-fieldExtension*.8;RIGHT=W*.9+fieldExtension*.8;
       walkableWall.left=LEFT+24;walkableWall.right=RIGHT-24;
       const role=game.siege.role;
+      upgradeTowers(game.siege);
       strideArt(role);resizeBattlefield();
       swapScene(Math.floor(game.wave/10)-(game.transition&&!game.transition.revealed?1:0));
       byId('skip-chapter').hidden=!game.transition;

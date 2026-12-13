@@ -48,7 +48,11 @@ function spawnBatch(){
   }else if(game.wave>=10 && game.wave<20 && game.spawned%6===0 && !isRangedWave()){
     spawnEnemy(game.spawned%12===0?LEFT+65:RIGHT-65);
   }else spawnEnemy();
-  game.nextSpawn=game.time+(game.wave===0 && game.spawned<3?2.4:waves[game.wave].delay);
+  // Trim quiet tails, never compress a dense push, boss entrance or telegraph.
+  const clearLane=game.wave>=20 && game.enemies.length<=4 && !game.bullets.length &&
+    !game.mortars.length && !game.volley.length && waves[game.wave].kind!=='boss' &&
+    game.enemies.every(e=>e.y<WALL_TOP-160 && !e.prayer && !e.fuse);
+  game.nextSpawn=game.time+(game.wave===0 && game.spawned<3?2.4:waves[game.wave].delay*(clearLane ? .8 : 1));
 }
 function enemyPower(e,cast){
   if(e.skin!==6 || e.broken)return 1;
@@ -98,7 +102,7 @@ function drawEnemyIntent(e,t){
   }
   if(e.shield>0)ellipse(e.x,e.y-e.radius,e.radius*1.6,e.radius*1.85,'#8ffff338');
   if(e.skin===6 && !e.broken)ellipse(e.x,e.y+5,14,3,'#ebcd94');
-  if(e.shot<.55 && e.aimAngle!=null) {
+  if(e.shot<(e.boss ? .72 : .55) && e.aimAngle!=null) {
     const size=e.boss?45:19;
     magicVolume.mist(1<<e.element,e.x,e.y-size*.39,size*1.37,t);
   }
@@ -121,6 +125,9 @@ function warningRing(p,r,u,color='#ff9941'){
   ctx.restore();
 }
 const bossFan=[-.36,-.24,-.12,0,.12,.24,.36],archerFan=[-.17,0,.17];
+// Lock the displayed lanes for the whole wind-up, including a phase change mid-cast.
+const splitFan=[-.51,-.38,-.25,-.12,.12,.25,.38,.51];
+function bossPattern(e){return e.hp<e.maxHp*.5?splitFan:bossFan;}
 function planVolley(e,angle){
   if(e.skin===7 || e.skin===13){
     const n=e.skin===7?2:e.hp<e.maxHp*.5?4:3;
@@ -135,7 +142,7 @@ function planVolley(e,angle){
     const count=e.skin===11?2:1;
     for(let i=1;i<=count;i++)game.volley.push({e,angle,due:game.time+i*.29});
   }
-  if(e.boss)return bossFan;
+  if(e.boss)return e.lockedFan||bossPattern(e);
   if(e.captain || e.rare || (game.wave>=4 && !e.pack && e.skin===1))return archerFan;
   return [0];
 }

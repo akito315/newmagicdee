@@ -56,7 +56,7 @@ const fs=require('node:fs');
     probeHand(13);refreshHud();
     update=()=>{};render(15);
     openGuide(fixedSkillButton,'keyboard');
-    for(const id of ['notice','training','selection','field-state','tier-alert','hud-guide']){
+    for(const id of ['notice','training','selection','field-state','conduit-odds','hud-guide']){
       const el=byId(id),text=el.textContent;
       if(!text)el.textContent='test';
       const css=getComputedStyle(el);

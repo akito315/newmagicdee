@@ -34,8 +34,6 @@ function prepareStrategy(){
   byId('action-rail').inert=byId('cards').inert=false;
   byId('third-skill').disabled=true;
   byId('third-skill').classList.remove('projector');
-  byId('tier-readout').textContent='Tier 0';
-  byId('tier-alert').textContent='';
 }
 function scoreTier(type){
   const index=Object.keys(spells).indexOf(type),t=game.tier;
@@ -48,8 +46,6 @@ function scoreTier(type){
   }else{
     t.low=t.threshold=0;t.penalty=false;
   }
-  byId('tier-readout').textContent='Tier '+t.points;
-  byId('tier-alert').textContent=t.low ? (t.penalty?'×0.70　':'低牌 ')+t.low+'/'+t.threshold+' · '+Object.values(spells)[t.peak-2].name+'↑ 解除' : '';
 }
 function drawWeighted(deck){
   if(game.bias==null)return deck.pop();

@@ -5,19 +5,49 @@ const guideButtons=[...document.querySelectorAll('[data-guide]')];
 const handGuide={
   'find-hand':['找牌型','找出目前夠 MP 施放嘅合法組合，再撳可換另一組。','C／按右搖桿 R3 · 揀好後仍可自行瞄準。'],
   'cancel-hand':['取消牌型','清空已選手牌，收起手牌準星。','X／手柄右方鍵 · 保留手牌同 MP。'],
-  'assist-cast':['一鍵出牌','自動揀一組射程內可用嘅牌型，向最近嘅敵人施法。','F／手柄 L2（手殘模式） · 優先用已選組合。手機可在設定開啟自動揀牌。']
+  'assist-cast':['一鍵出牌','優先施放你揀嘅牌。未揀時按敵陣揀牌，大群壓城時優先全場技，瞄準最近敵人。','F／手柄 L2（手殘模式） · 手機可在設定開啟自動揀牌。']
 };
 let guideOwner=null,guideInput='',guidePress=null,guideHover=null,guideTimer=0,swallowClick=null;
 let padGuideDirection=0;
+let towerHold=null;
+const towerHoldMs=380;
+
+// Release deploys only for a short tap. Inspection never calls beginClone.
+function holdTower(input,id=null){
+  if(towerHold || mode!=='playing' || game.transition)return;
+  resetHudGuide();
+  const hold=towerHold={input,id,started:performance.now(),viewing:false};
+  hold.timer=setTimeout(()=>{
+    if(towerHold!==hold||game.transition)return;
+    hold.viewing=true;openGuide(fixedSkillButton,'range');
+  },towerHoldMs);
+}
+function releaseTower(input,cancel=false){
+  const hold=towerHold;
+  if(!hold||hold.input!==input)return;
+  clearTimeout(hold.timer);towerHold=null;
+  if(guideInput==='range')closeGuide();
+  if(!cancel && !hold.viewing && performance.now()-hold.started<towerHoldMs &&
+    mode==='playing' && !game.transition && game.siege.role===3)beginClone();
+}
+function towerReadout(s){
+  const spec=towerSpecs(s);
+  const span=Number(towerRange().toFixed(2));
+  const status=s.units.length?'場上 '+s.units.length+'／'+reserveLimit(s)+' 座':'架塔位置預覽';
+  return ['固有技能 · Lv '+(s.tier+1),signatureNames[3],
+    '射程 '+span+'　折射 '+refractionRange()+'　耐久 '+spec.hp+
+    (s.tier?'。主擊擴散 '+spec.spread+'%（半徑 '+spec.radius+'），每座塔常駐減傷 60–80%。':'。短按架塔，向敵人出牌指揮照射。Lv.2 開啟常駐力場。'),
+    status+'　·　最多折射 11 次，150% 至 50%'];
+}
 
 function guideDetails(button) {
   const s=game.siege;
   if(button===fixedSkillButton){
+    if(s.role===3)return towerReadout(s);
     const descriptions=[
       '分身複製召喚時嘅 HP、能力、裝備同增幅，跟你同步出牌。各自有血量，造成 90% 傷害，承受 110% 傷害。',
       '你同傀儡可以一齊邊行邊射，傀儡喺你 18 個身位內沿牆頂巡守。每具射程 450。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。普通傀儡可合擊。',
       '每格拋 '+((s.trident?3:1)*s.summonFactor)+' 枚。按住加距至 400，撞雷向北續彈 112。元素牌可附魔，每枚最多爆 '+trapBlastLimit(s)+' 次。',
-      '在城牆前緣架塔，向敵人出牌指揮照射。首跳 150%，逐跳減 10 個百分點，至 50% 停止。'
     ];
     return ['固有技能 · Lv '+(s.tier+1),signatureNames[s.role],descriptions[s.role],
       [button.dataset.state,button.dataset.count,button.dataset.stock,s.role===0 && s.clones.length ? '分身 HP '+s.clones.map(c=>Math.ceil(c.hp)+'/'+c.maxHp).join('、') : ''].filter(Boolean).join('　·　')];
@@ -82,6 +112,7 @@ function openGuide(button,input) {
   guidePanel.hidden=false;refreshGuide();
 }
 function resetHudGuide() {
+  if(towerHold)releaseTower(towerHold.input,true);
   clearTimeout(guideTimer);guideHover=null;guidePress=null;padGuideDirection=0;
   closeGuide();
 }
@@ -96,6 +127,15 @@ function guideAt(event) {
 document.addEventListener('pointerdown',event=>{
   if(mode!=='playing' || orientationBlocked || event.button!==0)return;
   const button=guideAt(event);
+  if(button===fixedSkillButton && game.siege.role===3){
+    event.preventDefault();event.stopImmediatePropagation();
+    if(!towerHold){
+      holdTower('pointer',event.pointerId);
+      button.setPointerCapture(event.pointerId);
+    }
+    return;
+  }
+  if(towerHold)return;
   if(event.pointerType==='touch' && guidePress && event.pointerId!==guidePress.id)return;
   clearTimeout(guideTimer);guideHover=null;swallowClick=null;closeGuide();
   if(event.pointerType!=='touch' || !button)return;
@@ -110,6 +150,10 @@ document.addEventListener('pointerdown',event=>{
 },true);
 document.addEventListener('pointermove',event=>{
   if(mode!=='playing' || orientationBlocked)return;
+  if(towerHold){
+    if(towerHold.id===event.pointerId && !overElement(event,fixedSkillButton))releaseTower('pointer',true);
+    return;
+  }
   if(event.pointerType==='touch'){
     if(guidePress?.id!==event.pointerId)return;
     if(guidePress.inspecting && thumbAim?.placing && thumbAim.id===event.pointerId &&
@@ -138,6 +182,11 @@ document.addEventListener('pointerout',event=>{
 },true);
 for(const type of ['pointerup','pointercancel']){
   document.addEventListener(type,event=>{
+    if(towerHold?.id===event.pointerId){
+      event.preventDefault();event.stopImmediatePropagation();
+      releaseTower('pointer',type!=='pointerup' || !overElement(event,fixedSkillButton));
+      return;
+    }
     if(guidePress?.id!==event.pointerId)return;
     clearTimeout(guideTimer);
     if(guidePress.inspecting){
@@ -154,12 +203,13 @@ stage.addEventListener('click',event=>{
   }
 },true);
 stage.addEventListener('contextmenu',event=>{
-  if(guidePress || guideAt(event)){event.preventDefault();event.stopImmediatePropagation();}
+  if(towerHold || guidePress || guideAt(event)){event.preventDefault();event.stopImmediatePropagation();}
 },true);
 let keyboardGuideFocus=false;
 document.addEventListener('keydown',()=>{keyboardGuideFocus=true;},true);
 document.addEventListener('pointerdown',()=>{keyboardGuideFocus=false;},true);
 window.addEventListener('lostpointercapture',event=>{
+  if(towerHold?.id===event.pointerId)releaseTower('pointer',true);
   if(guidePress?.id===event.pointerId){clearTimeout(guideTimer);guidePress=null;closeGuide();}
 },true);
 stage.addEventListener('focusin',event=>{

@@ -457,8 +457,38 @@ function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊
 }
 
 const autoRange = 280;
-function towerRange(){return game.talents.includes('far-sight') ? 442*1.12 : 442;}
-const towerJumpRange = 156;
+// The same skill tier drives the live beam, commands, inspection and placement.
+function towerRange(){
+  return (442+16*game.siege.tier)*(game.talents.includes('far-sight') ? 1.12 : 1);
+}
+function refractionRange(){return 156+(trained('bridge')?20:0);}
+function towerSpecs(s){
+  return {hp:16+s.tier+(trained('rivets')?4:0), armor:s.tier, radius:[0,38,46,54][s.tier],
+    spread:[0,15,20,25][s.tier],power:13+4*s.tier+(trained('bore')?2:0)};
+}
+function fitTower(tower,s){
+  const spec=towerSpecs(s);
+  // Keep existing damage, including fractions, when the chassis improves.
+  tower.hp+=spec.hp-tower.maxHp;
+  tower.maxHp=spec.hp;
+  if(s.tier>=1 && tower.shieldPct==null)tower.shieldPct=60+Math.floor(runRandom()*21);
+}
+function upgradeTowers(s){
+  if(s.role===3)for(const tower of s.units)fitTower(tower,s);
+}
+function towerBurst(tower,target,element,mask,weights,power){
+  const {radius,spread}=towerSpecs(game.siege);
+  if(!radius)return;
+  tower.burst={x:target.x,y:target.y,start:game.time,radius,ink:spellMaterials[mask||1<<element].ink};
+  // Only the focused beam scatters light. No charge, chaining, status or HIT from scatter.
+  const nearby=game.enemies.filter(e=>e!==target && e.hp>0 && distance(target,e)<=radius+e.radius);
+  nearby.sort((a,b)=>distance(target,a)-distance(target,b));
+  for(const e of nearby.slice(0,3)){
+    const factor=mask?1+maskAffinity(mask,e.element,weights):1+affinityFor(element,e.element);
+    markImpact(e,mask||1<<element);
+    strike(e,power*spread/100*factor,tower.burst.ink,0,kitNames[3]);
+  }
+}
 const towerShotInterval = 2/1.3;
 function towerJumpTime(){return trained('relay') ? .075 : .10;}
 
@@ -468,7 +498,7 @@ function advanceTowerChains(s) {
       chain.percent=0;continue;
     }
     while(chain.percent>=50 && chain.due<=game.time){
-      const next=nearest(chain.last,game.enemies.filter(e=>!chain.struck.has(e)),towerJumpRange+(trained('bridge') ? 20 : 0));
+      const next=nearest(chain.last,game.enemies.filter(e=>!chain.struck.has(e)),refractionRange());
       if(!next){chain.percent=0;break;}
       const strength=chain.percent/100;
       const damage=(chain.power*strength+(chain.percent<=70 && trained('endcap') ? 4 : 0))*
@@ -635,7 +665,11 @@ function damageFort(fort, power) {
     s.chippedFence.add(clamp(Math.floor((fort.x-LEFT)*count/(RIGHT-LEFT)),0,count-1));
     if (!s.fence) {s.fenceFellAt=game.time;soundscape.play('collapse');}
   } else {
-    fort.hp -= trained('bracing') && s.units.includes(fort) ? Math.max(1,power-1) : power;
+    if(s.role===3 && s.units.includes(fort)){
+      const raw=trained('bracing') ? Math.max(1,power-1) : power;
+      const damage=raw*(100-towerSpecs(s).armor)/100*(100-(fort.shieldPct||0))/100;
+      fort.hp=Math.round((fort.hp-damage)*1e6)/1e6;
+    }else fort.hp-=power;
     fort.hitAt = game.time;
     if (fort.hp <= 0) {
       soundscape.play('collapse');
@@ -1011,7 +1045,7 @@ function illuminateTower(unit,time){
   ctx.save();ctx.globalCompositeOperation='screen';ctx.lineCap='round';
   for(const [i,link] of beam.links.entries()){
     const to=link.target,age=time-link.at;
-    const connected=i ? distance(from,to)<=towerJumpRange+(trained('bridge')?20:0) : distance(unit,to)<=towerRange();
+    const connected=i ? distance(from,to)<=refractionRange() : distance(unit,to)<=towerRange();
     if(connected && to.hp>0 && (i===0 || from.hp>0)){
       const spark=quiet?0:Math.max(0,1-age*4);
       const width=(i?2.4-i*.09:3.1)+spark*1.8;
@@ -1036,6 +1070,54 @@ function illuminateTower(unit,time){
   ctx.restore();
 }
 
+function drawTowerRanges(){
+  const s=game.siege;
+  if(s.role!==3 || guideOwner!==fixedSkillButton || game.transition)return;
+  const towers=s.units.length?s.units:skillSites(s,towerEdgePoint(game.player.x));
+  const range=towerRange();
+  ctx.save();
+  ctx.beginPath();ctx.rect(LEFT,24,RIGHT-LEFT,WALL_TOP-24);ctx.clip();
+  ctx.lineWidth=2.2;
+  for(const unit of towers){
+    const ink=elements[unit.element]?.light||'#ffe6ad';
+    ctx.beginPath();ctx.arc(unit.x,unit.y,range,Math.PI,TAU);
+    ctx.save();ctx.globalAlpha=.035;ctx.fillStyle=ink;ctx.fill();ctx.restore();
+    ctx.strokeStyle=ink;ctx.globalAlpha=.84;ctx.setLineDash(s.units.length?[]:[9,6]);ctx.stroke();
+    ctx.globalAlpha=.45;ctx.setLineDash([3,9]);ctx.beginPath();
+    ctx.moveTo(unit.x,unit.y);ctx.lineTo(unit.x,unit.y-range);ctx.stroke();
+    ctx.globalAlpha=1;
+  }
+  ctx.restore();
+}
+function drawTowerWard(u,time){
+  if(!u.shieldPct)return;
+  const quiet=matchReducedMotion.matches;
+  const hit=quiet?0:Math.max(0,1-(time-(u.hitAt??-1))*3.5);
+  const r=26+hit*4;
+  ctx.save();ctx.translate(u.x,u.y-17);
+  const edge=ctx.createRadialGradient(0,0,5,0,0,r);
+  edge.addColorStop(0,'#54efed00');edge.addColorStop(.83,'#4bb7ff1c');
+  edge.addColorStop(1,'#88ffec7a');
+  ctx.fillStyle=edge;ctx.strokeStyle='#b9fff4';ctx.lineWidth=1.3+hit*1.8;
+  ctx.globalAlpha=.6+hit*.4;ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();
+  for(let j=0;j<6;j++){
+    const a=TAU*j/6+(quiet?0:time*.38);
+    ctx.beginPath();ctx.arc(0,0,r,a,a+.74);ctx.stroke();
+  }
+  if(guideOwner===fixedSkillButton){
+    ctx.globalAlpha=1;ctx.font='bold 18px sans-serif';ctx.textAlign='center';
+    ctx.strokeStyle='#091b26';ctx.lineWidth=5;ctx.fillStyle='#c0fff0';
+    const txt=u.shieldPct+'%';ctx.strokeText(txt,0,-31);ctx.fillText(txt,0,-31);
+  }
+  ctx.restore();
+  if(u.burst){
+    const f=u.burst,t=(time-f.start)/.32;
+    if(t>=0 && t<1){
+      ctx.save();ctx.strokeStyle=f.ink;ctx.globalAlpha=(1-t)*.8;ctx.lineWidth=3;
+      ctx.beginPath();ctx.arc(f.x,f.y,f.radius*(quiet?1:1-(1-t)**3),0,TAU);ctx.stroke();ctx.restore();
+    }
+  }
+}
 function drawSiege(time) {
   const s=game.siege;
   for(const f of s.fields){
@@ -1056,7 +1138,7 @@ function drawSiege(time) {
         const x=toss.x+(unit.x-toss.x)*t,y=toss.y+(unit.y-toss.y)*t;
         ctx.save();ctx.translate(x,y-34*Math.sin(Math.PI*t));ctx.rotate(.35*(1-t));
         atlasStamp(emplacementModel,2,0,0,45+9*t);ctx.restore();
-      }else {drawTurret(unit,false,time);illuminateTower(unit,time);}
+      }else {drawTurret(unit,false,time);drawTowerWard(unit,time);illuminateTower(unit,time);}
     }
     else if (s.role === 1) drawPuppet(unit,time);
     else if (!unit.flight) drawTrap(unit);
@@ -1182,11 +1264,14 @@ function deployReserve(point) {
     aspect=allowed.find(mask=>!s.units.some(u=>u.aspect===mask));
     element=aspect & (aspect-1) ? echoAspects.indexOf(aspect) : Math.log2(aspect);
   }
-  const towerHp=trained('rivets') ? 20 : 16;
+  const towerHp=s.role===3 ? towerSpecs(s).hp : undefined;
   const warmup=(trained('winding') ? .35 : .7)/(s.role===1 ? puppetAttackRate(game.level) : 1);
   const unit = {...point,element,aspect,next:game.time+warmup,
     placed:game.time,size:46,blastBonus:0,boost:1,hp:s.role===3 ? towerHp : undefined,maxHp:s.role===3 ? towerHp : undefined};
-  if (s.role===3) unit.commandUntil=game.time+(trained('command-time') ? 3.6 : 3);
+  if (s.role===3){
+    fitTower(unit,s);
+    unit.commandUntil=game.time+(trained('command-time') ? 3.6 : 3);
+  }
   if (s.role === 2) {
     const p = game.player;
     faceDirection(p,point.x-p.x,point.y-p.y);
@@ -1569,7 +1654,7 @@ function tickReserve(dt) {
     const e = intruder || besieger || (focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange));
     if(!e) continue;
     const chargedShot = s.role === 3 ? u.castPower || 0 : 0;
-    const basePower = s.role === 1 ? (8+2*s.tier)*(1+(game.level-1)*.015) : (trained('bore') ? 15 : 13)+4*s.tier+chargedShot;
+    const basePower = s.role === 1 ? (8+2*s.tier)*(1+(game.level-1)*.015) : towerSpecs(s).power+chargedShot;
     const hitMultiplier = s.role === 1 ? 1 + (multiplier()-1)*.5 : multiplier();
     // Only the next matching puppet strike inherits the hand. Towers already
     // received their bonus in castPower, so their intrinsic damage stays flat.
@@ -1603,6 +1688,7 @@ function tickReserve(dt) {
     if(s.role===3) {
       shot.flight=towerJumpTime();
       u.beam=beam;
+      if(s.tier)towerBurst(u,e,u.element,mask,weights,towerSpecs(s).power*u.boost*game.power*hitMultiplier);
       s.chains.push({tower:u,beam,last:e,struck:new Set([e]),power,element:u.element,mask:u.enchantment,weights,
         focus:s.focusPoint,percent:150,due:game.time+towerJumpTime()});
     }

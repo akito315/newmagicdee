@@ -24,6 +24,59 @@ const magicVolume=(()=>{
     im.decoding='async';im.fetchPriority='low';im.src='assets/tempest-'+kind+'.webp';
   }
 
+  // Four persistent funnels. Plan a fixed-step track once per cast so reloading,
+  // pausing and frame skipping preserve the same paths and never reroll a hand.
+  const galeCache=new WeakMap();
+  function galeTracks(field){
+    if(galeCache.has(field))return galeCache.get(field);
+    let state=(field.turn*4294967296)>>>0;
+    const roll=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296);
+    let best=null,score=-1;
+    // Try a few reflected paths. Prefer ones covering all 40 sectors before fade.
+    for(let attempt=0;attempt<10 && score<40;attempt++){
+      const bodies=Array.from({length:4},(_,i)=>{
+        const dx=i&1?-1:1,dy=i<2?1:-1;
+        const angle=.42+roll()*.63,speed=(1.21+roll()*.27)/30;
+        return {x:dx>0?.09:1.91,y:dy>0?.1:.9,
+          vx:dx*speed*Math.cos(angle),vy:dy*speed*Math.sin(angle),speed,tilt:0};
+      });
+      const frames=[],visited=new Set();
+      function rebound(b,nx,ny){
+        const incoming=b.vx*nx+b.vy*ny;
+        if(incoming>=0)return;
+        const slope=Math.atan2(b.vy*nx-b.vx*ny,-incoming);
+        const shift=(.18+roll()*.42)*(slope>.85?-1:slope<-.85?1:roll()<.5?-1:1);
+        const angle=slope+shift;
+        const along=b.speed*Math.sin(angle),away=b.speed*Math.cos(angle);
+        b.vx=nx*away-ny*along;b.vy=ny*away+nx*along;
+      }
+      for(let step=0;step<=120;step++){
+        frames.push(bodies.map(b=>({x:b.x/2,y:b.y,tilt:b.tilt})));
+        for(const [i,b] of bodies.entries()){
+          if(step<114){
+            // Count the core, not just the centre pixel of the funnel.
+            for(const x of [b.x-.05,b.x+.05])for(const y of [b.y-.06,b.y+.06])
+              visited.add(Math.floor(x*4)+8*Math.floor(y*5));
+          }
+          b.x+=b.vx;b.y+=b.vy;
+          if(b.x<.065 || b.x>1.935)rebound(b,b.x<1?1:-1,0);
+          if(b.y<.085 || b.y>.915)rebound(b,0,b.y<.5?1:-1);
+          b.x=clamp(b.x,.065,1.935);b.y=clamp(b.y,.085,.915);
+          for(let j=0;j<i;j++){
+            const other=bodies[j],dx=b.x-other.x,dy=b.y-other.y,d=Math.hypot(dx,dy);
+            if(d<.18 && d>0 && dx*(b.vx-other.vx)+dy*(b.vy-other.vy)<0){
+              rebound(b,dx/d,dy/d);rebound(other,-dx/d,-dy/d);
+            }
+          }
+          b.tilt+=.32*(b.vx*4.8-b.tilt);
+        }
+      }
+      if(visited.size>score){best=frames;score=visited.size;}
+    }
+    galeCache.set(field,best);
+    return best;
+  }
+
   function painter(ctx){
   function ellipse(x,y,rx,ry,color){
     ctx.beginPath();ctx.ellipse(x,y,rx,ry,0,0,TAU);ctx.fillStyle=color;ctx.fill();
@@ -555,18 +608,35 @@ const magicVolume=(()=>{
         break;
       }
       case 'gale':{
-        const v=a%1;
+        const tracks=calm?null:galeTracks(f),frame=clamp(tick(a),0,120);
         for(let i=0;i<4;i++){
-          const x=LEFT+w*((i+.5)/4+.045*Math.sin(a*4+i*2));
-          const y=WALL_TOP-h*(.07+.88*v)+85*Math.sin(i*8.45+a);
-          stamp('gale',x,y,w*(.24+.18*rnd(i,2)),h*(.53+.43*rnd(i,2)),a+.19*i,.85,.14*Math.sin(i*2));
-        }
-        for(let i=0;i<count;i++){
-          const x=LEFT+w*rnd(i,3),y=24+h*fraction(rnd(i)-a*1.48),size=rnd(i,4)*75+28;
-          ctx.save();ctx.translate(x,y);ctx.rotate(-Math.PI*.5+.18*Math.sin(a*6+i));
-          const grad=ctx.createLinearGradient(0,0,size,0);grad.addColorStop(0,'#85faca00');grad.addColorStop(1,'#c8fff5b0');
-          ctx.fillStyle=grad;ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(size*.6,8,size,1);
-          ctx.quadraticCurveTo(size*.6,4,0,0);ctx.fill();ctx.restore();
+          const loc=calm?{x:(i+.5)/4,y:.5+.16*(i%2?1:-1),tilt:0}:tracks[frame][i];
+          const x=LEFT+w*loc.x,y=24+h*loc.y;
+          const size=1+.07*Math.sin(4.5*a+i*3);
+          // Reuse only the looping swirl texture. Each column has one birth and one fade.
+          const width=w*(.245+.055*rnd(i,2))*size;
+          const height=h*(.56+.12*rnd(i,3))*size;
+          const swirl=a+.19*i;
+          ctx.save();ctx.globalCompositeOperation='screen';
+          for(let j=4;j>=1 && !calm;j--){
+            const tail=tracks[Math.max(0,frame-2*j)][i];
+            const r=width*(.24-.031*j);
+            const haze=ctx.createRadialGradient(0,0,0,0,0,r);
+            haze.addColorStop(0,'#85ffd924');haze.addColorStop(1,'#69e7ff00');
+            ctx.save();ctx.translate(LEFT+w*tail.x,24+h*tail.y+height*.19);
+            ctx.scale(1,.55);ctx.fillStyle=haze;ctx.fillRect(-r,-r,2*r,2*r);ctx.restore();
+          }
+          ctx.restore();
+          stamp('gale',x,y,width,height,swirl,.88,loc.tilt);
+          for(let j=0;j<count/4;j++){
+            const k=i*16+j,z=fraction(rnd(k,4)+a*.85),angle=swirl*8+z*4+rnd(k,5)*TAU;
+            const r=width*(.115+.29*z*z);
+            ctx.save();ctx.translate(x,y);ctx.rotate(loc.tilt);
+            ctx.globalAlpha*=Math.sin(Math.PI*z)*.76;
+            ctx.strokeStyle=j%2?'#9ffff1':'#efffff';ctx.lineWidth=1.35;
+            ctx.beginPath();ctx.ellipse(0,(.41-z*.8)*height,r,r*.3,0,angle,angle+.3+z*.52);
+            ctx.stroke();ctx.restore();
+          }
         }
         for(const p of f.shards||[]){
           const k=(time-p.start)/.27;
@@ -628,5 +698,5 @@ const magicVolume=(()=>{
     }
     scene.drawImage(layer,at,0,w,h);
   }
-  return {...painter(scene),weather,blooms,images,flows,tick,tempests};
+  return {...painter(scene),weather,blooms,images,flows,tick,tempests,galeTracks};
 })();

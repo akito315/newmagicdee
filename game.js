@@ -208,7 +208,7 @@ function updateJoystick(event) {
 
 function useGamepad(active) {
   if (padActive === active) return;
-  if(active && guideInput && guideInput!=='pad')resetHudGuide();
+  if(active && guideInput && guideInput!=='pad' && guideInput!=='range')resetHudGuide();
   padActive = active;
   stage.classList.toggle('using-gamepad', active);
   if (game) refreshSelection();
@@ -469,6 +469,12 @@ function pollGamepad(dt) {
   if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
 
   readHandStick(right, mode==='playing' && !guideOwner && !game.siege.placing && !pointer && !thumbAim && !padAim && !buttons[7] && !buttons[2] && !buttons[3]);
+  if(towerHold?.input==='pad-skill'){
+    padMove=left;
+    if(pressed(1) || pressed(9) || game.transition)releaseTower('pad-skill',true);
+    else if(released(2))releaseTower('pad-skill');
+    if(!pressed(9))return;
+  }
   if(mode==='playing' && pollGuidePad(pressed,right,left)) return;
   if(mode==='playing' && pressed(6)){
     padMove=left;
@@ -550,7 +556,7 @@ function pollGamepad(dt) {
   if (pointer || thumbAim) return;
   if (pressed(0)) useExtraSkill();
   if(pressed(13) && buttons[4]){padMove.y=left.y;return deployField();}
-  if (pressed(2)) beginClone();
+  if (pressed(2)) game.siege.role===3 ? holdTower('pad-skill') : beginClone();
   if (game.siege.placing) {
     if (pressed(1))game.siege.placing=false;
     else if(released(2))releaseMine();
@@ -747,6 +753,35 @@ function revealPlayerUnderHud() {
   }
 }
 
+// One short teaching beat per opening wave. Persist its start time with the run.
+const openingLessons = [
+  ['淨出單張、Pair？打法太單調，','法術傷害可能愈打愈低','！試吓換牌型！'],
+  ['敵人散開？三張同點砌','三條','，分三路打！'],
+  ['大軍壓城？五張同元素連號，出','同花順','轟全場！']
+];
+function refreshLesson(controls,notice) {
+  const panel=byId('training'),wave=game.wave;
+  const quiet=!notice && !selected.size && !pointer && !padAim && !thumbAim &&
+    !game.siege.placing && !game.mortars.length && !game.transition && !game.intermission;
+  const show=quiet && wave<openingLessons.length && !controls && game.spawned>0 && mode==='playing' && (wave!==0 || game.time>=6);
+  if(show && (game.lessonWave??-1)<wave){
+    game.lessonWave=wave;
+    game.lessonStart=game.time;
+  }
+  const age=game.time-game.lessonStart;
+  if(show && game.lessonWave===wave && age<5){
+    if(panel.dataset.lesson!==String(wave)){
+      panel.dataset.lesson=wave;
+      const [start,key,end]=openingLessons[wave],strong=document.createElement('strong');
+      strong.textContent=key;panel.replaceChildren(start,strong,end);
+    }
+    panel.style.setProperty('--lesson-fade',matchReducedMotion.matches?1:clamp((5-age)*2,0,1));
+  }else{
+    delete panel.dataset.lesson;
+    if(panel.textContent!==controls)panel.textContent=controls;
+  }
+}
+
 function refreshHud() {
   if (!game) return;
   const { player } = game;
@@ -761,7 +796,7 @@ function refreshHud() {
   } else delete handHint.dataset.recovery;
   const s = game.siege;
   refreshSkillHud(s, globalWait);
-  byId('tier-readout').textContent='Tier '+game.tier.points+'  '+biasText();
+  stat('conduit-odds',biasText());
   refreshGuide();
   for (const [slot,label] of Object.entries(slotLabels)) {
     const item = s[slot], el = byId(slot+'-slot');
@@ -781,12 +816,14 @@ function refreshHud() {
   let notice = game.messageUntil > game.time ? game.message : '';
   if (playClockMs() < game.castFeedbackUntilMs) notice = '施法冷卻中';
   stat('notice', notice);
-  const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
+  const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice &&
+    (game.time<12 || game.lessonWave===0 && game.time>=game.lessonStart+5);
   const tip = touchDevice && !padActive ? '砌牌後喺手牌上滑動瞄準，放手施法；快推向上自動揀敵' : padActive ? '右搖桿左右移、上揀下取消，按住 R2 瞄準' : '拖一張牌向敵人，準星變青色就放手';
   const suggestTower=towerHintActive(s) && !s.unitsPlaced && game.wave===0 && playClockMs()<12000;
   fixedSkillButton.classList.toggle('tower-hint',suggestTower);
   const deployHint=padActive ? '按 X／□／Y 在正前方架塔' : touchDevice ? '點按右側箭塔圖示，在正前方架塔' : '按 Q 在正前方架塔';
-  stat('training', game.wave === 0 && suggestTower && !notice ? deployHint+' · 箭塔可追擊多個敵人' : training ? tip : '');
+  refreshLesson(suggestTower && !notice ? deployHint+' · 箭塔可追擊多個敵人' : training ? tip : '',notice);
+  if(byId('training').hasAttribute('data-lesson'))handHint.hidden=true;
   comboHud(game, multiplier(), matchReducedMotion.matches);
   stat('hp', player.hp > 0 && player.hp < 1 ? '<1' : Math.floor(player.hp + 1e-9));
   stat('mp', player.mana + '/' + player.maxMana);
@@ -883,13 +920,54 @@ function findHand() {
   soundscape.play('select');
 }
 
+// Keep the deal and finder cycle unchanged. Only rank the initial suggestion.
+// Test the actual footprint once per shape. A sweep cannot rescue a wall at point blank.
+function recommendedHand(groups,foes,target,preview=false) {
+  if(!target)return null;
+  const dense=foes.length>=8, geometry=new Map();
+  const danger=dense && (preview || foes.length>=32 || foes.filter(e=>e.y>WALL_TOP-160).length>=3);
+  const leader=target.boss||target.captain;
+  let best=null,top=-Infinity;
+  for(const group of groups){
+    const {type,mask}=group,spell=spells[type];
+    if(spell.cost>game.player.mana)continue;
+    if(!geometry.has(type)){
+      const aim=aiming(spell,target);
+      geometry.set(type,aim.legal ? foes.reduce((n,e)=>n+Number(spellOverlaps(aim,e)),0) : -1);
+    }
+    const hits=geometry.get(type);
+    if(hits<0)continue;
+    // On a quiet lane a quick cast uses the existing economical order.
+    // Manual find can still show stronger options before a wave closes in.
+    if(!danger && !leader && hits)return group;
+    const cards=game.hand.filter((_,i)=>mask&(1<<i));
+    const weather=fieldType(type,cards);
+    const global=!!weather || type==='royal';
+    if(!global && !hits)continue;
+    // Save full fields for a real surge. A quiet lane favours affordable,
+    // focused casts. Let players choose when to overlap ongoing weather.
+    const active=weather && game.siege.fields.some(f=>f.kind===weather && f.end-game.time>1);
+    const answer=global && !active && danger;
+    const coverage=answer?foes.length:hits;
+    const score=(answer?20:0)+Math.min(coverage,8)*(dense?1:.45)
+      +(leader?spell.power*spell.pulses/55:0)
+      +(type==='four' && hits>=3?3:0)+(type==='triple' && hits>=2 ? .6 : 0)
+      +rankBonus(cards,type)-spell.cost*(dense ? .65 : 1.15)-(type==='single'?1.5:0)
+      -(active?5:global && !danger && !leader?3:0);
+    if(score>top){top=score;best=group;}
+  }
+  return best;
+}
+
 function pickAffordableGroup() {
   const affordable = groupsForFinder().filter(group => spells[group.type].cost <= game.player.mana);
   if (!affordable.length) return;
   const mask = game.hand.reduce((bits, card, i) => selected.has(card.id) ? bits | (1 << i) : bits, 0);
   const current = affordable.findIndex(group => group.mask === mask);
-  const next = current >= 0 ? affordable[(current + 1) % affordable.length]
-    : affordable.find(group => (group.mask & mask) === mask) || affordable[0];
+  const foes=mask ? [] : game.enemies.filter(e=>e.hp>0 && insideCastArea(e));
+  const suggested=foes.length>=8 && recommendedHand(affordable,foes,nearest(game.player,foes),true);
+  const next = suggested || (current >= 0 ? affordable[(current + 1) % affordable.length]
+    : affordable.find(group => (group.mask & mask) === mask) || affordable[0]);
   selected.clear();
   game.hand.forEach((card, i) => { if (next.mask & (1 << i)) selected.add(card.id); });
 }
@@ -1216,22 +1294,18 @@ function castAssistedHand() {
   if (game.siege.placing) return reject('請先完成部署');
   if (castStillCooling(true)) return;
   if (game.player.mana < spells.single.cost) return reject('Mana 不足');
-  const target = nearest(game.player, game.enemies.filter(insideCastArea));
-  if (!target) return reject('射程內未有敵人');
-  const point = {x:target.x, y:target.y};
-  const current = chosenCards();
-  const type = handType(current);
-  const inReach = type => spells[type].cost <= game.player.mana && aiming(spells[type], target).legal;
-  if (type && inReach(type)) return castAt(point, current);
-
-  // The nearest living target is reachable whenever any target is in range.
-  const typesInReach = new Set(Object.keys(spells).filter(inReach));
-  for (const group of groupsForFinder()) {
-    if (!typesInReach.has(group.type)) continue;
-    const cards = game.hand.filter((_, i) => group.mask & (1 << i));
-    return castAt(point, cards);
-  }
-  reject('射程內未有敵人');
+  const foes=game.enemies.filter(e=>e.hp>0 && insideCastArea(e));
+  const target=nearest(game.player,foes);
+  if(!target)return reject('戰場暫時冇敵人');
+  const point={x:target.x,y:target.y};
+  const current=chosenCards();
+  // A deliberate choice cannot be silently replaced, even when out of range.
+  if(current.length)return castAt(point,current);
+  const groups=groupsForFinder();
+  const next=recommendedHand(groups,foes,target);
+  if(next)return castAt(point,game.hand.filter((_,i)=>next.mask&(1<<i)));
+  if(!groups.some(g=>spells[g.type].cost<=game.player.mana))return reject('暫時冇可施放牌型');
+  reject('敵人未入射程');
 }
 
 function aiming(spell, point, origin=game.player) {
@@ -1420,7 +1494,7 @@ function spawnEnemy(laneX) {
     breacher: !rangedWave && flank && flankSlot === 0,
     speed: (boss ? 25 : random(...wave.speed)) * (1+siegeTier*.015), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
-    skin, siegeTime:null, hp:defenderHp, maxHp:defenderHp, boss, captain, rare, shooter:skin>=6?[7,11,12,13].includes(skin):shooter, shot: random(.9, 1.7),
+    skin, siegeTime:null, hp:defenderHp, maxHp:defenderHp, boss, captain, rare, shooter:skin>=6?[7,11,12,13].includes(skin):shooter, shot: boss ? .72 : random(.9, 1.7),
     element: enemySpecies[skin].element, phase: random(0, TAU), flash: 0,
   });
   // Regular arrivals lead packs; elites keep their own entrance and reward.
@@ -1551,6 +1625,7 @@ function collect(drop) {
       s.rankGlowAt=game.time;
       if (s.role===0) addClones(s.summonFactor);
       if (s.role===1) musterPuppets();
+      if (s.role===3) upgradeTowers(s);
       showNotice(signatureNames[s.role]+' · Lv '+(s.tier+1),2);
     }
   }
@@ -1696,17 +1771,20 @@ function update(dt) {
     enemy.flash -= dt;
     if (blind && enemy.shooter) {
       enemy.aimAngle = null;
+      if(enemy.boss)enemy.lockedFan=null;
       enemy.shot = Math.max(enemy.shot,.55);
     }
     if (!blind && enemy.shooter) {
       enemy.shot-=dt;
-      if (enemy.shot <= .55 && enemy.aimAngle == null){
+      if (enemy.shot <= (enemy.boss ? .72 : .55) && enemy.aimAngle == null){
+        if(enemy.boss)enemy.lockedFan=bossPattern(enemy);
         soundscape.creature(enemy,'charge');
         enemy.aimAngle=enemyAim(enemy);soundscape.play('charge',enemy.element);
       }
       if(enemy.shot<=0) {
         attack(enemy);
         enemy.aimAngle = null;
+        if(enemy.boss)enemy.lockedFan=null;
         enemy.shot = enemy.boss ? 1.2 : enemy.pack ? random(3.0,4.2) : game.wave < 3 ? random(2.5,3.3) : random(1.6,2.4);
       }
     }
@@ -1774,7 +1852,6 @@ function update(dt) {
       game.hit = Math.max(0, game.hit - Math.ceil(game.hit * .10));
       if(!game.hit){
         Object.assign(game.tier,{points:0,peak:0,low:0,threshold:0,penalty:false});
-        byId('tier-alert').textContent='';
       }
       game.missTimer -= 1;
     }
@@ -1816,7 +1893,8 @@ function update(dt) {
   if (game.rewards.length) return displayReward();
   if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length && !game.bullets.length && !game.mortars.length) {
     if (game.intermission === null) {
-      game.intermission = game.time + 1.15;
+      const quick=game.wave>=20 && game.wave+1<waves.length && (game.wave+1)%10!==0 && waves[game.wave+1].kind!=='boss';
+      game.intermission = game.time + (quick ? .7 : 1.15);
       const nextWave=game.wave+2;
       const scout=[5,15].includes(nextWave) ? '繁殖潮將至 · 留 MP，用圓陣守密集敵群' :
         [7,12,17].includes(nextWave) ? '下一波全員遠攻 · 留出橫移避彈的空間' :
@@ -2236,7 +2314,7 @@ window.addEventListener('keydown', event => {
     if(code==='KeyC') findHand();
     if(code==='KeyF') useHandShortcut(false);
     if(code==='KeyR')deployField();
-    if(code==='KeyQ') beginClone();
+    if(code==='KeyQ') game.siege.role===3 ? holdTower('key') : beginClone();
     if(code==='KeyE') useExtraSkill();
     if(code==='Space') { event.preventDefault(); if (!game.siege.placing) autoCast(); }
   }
@@ -2244,7 +2322,10 @@ window.addEventListener('keydown', event => {
 });
 window.addEventListener('keyup',event=>{
   keys.delete(event.code);
-  if(event.code==='KeyQ')releaseMine();
+  if(event.code==='KeyQ'){
+    if(towerHold?.input==='key')releaseTower('key');
+    else releaseMine();
+  }
 });
 byId('skip-chapter').onclick=()=>{if(game?.transition)game.transition.skip=true;};
 byId('third-skill').onclick=deployField;
@@ -2560,7 +2641,7 @@ function drawEnemy(enemy, time) {
     ctx.globalAlpha = .55+.4*(1-clamp(enemy.shot/.55,0,1));
     ctx.lineWidth = 2;
     ctx.beginPath();
-    const offsets=enemy.boss?bossFan:enemy.captain||enemy.rare||game.wave>=4 && !enemy.pack && enemy.skin===1?archerFan:[0];
+    const offsets=enemy.boss?(enemy.lockedFan||bossPattern(enemy)):enemy.captain||enemy.rare||game.wave>=4 && !enemy.pack && enemy.skin===1?archerFan:[0];
     for(const heading of offsets){
       ctx.moveTo(radius*Math.cos(heading),radius*Math.sin(heading));
       ctx.lineTo((radius+42)*Math.cos(heading),(radius+42)*Math.sin(heading));
@@ -2656,6 +2737,7 @@ function render(time) {
   drawGroundLight(time);
   reflectedLight.draw(time);
   drawFields();
+  drawTowerRanges();
   drawSiege(time);
   drawAim();
   drawFalls(time);
