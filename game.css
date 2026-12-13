@@ -574,10 +574,11 @@ html.touch-device, #training:not(:empty) {
     repeating-conic-gradient(transparent 0 29.6deg,#bddcef 29.6deg 30deg);
   mask-image:radial-gradient(closest-side,transparent 36%,#0007 38%,transparent 43%,transparent 57%,black 58%,black 61%,transparent 61.5%,transparent 77%,#000b 78%,transparent 87%); }
 .card-focus #focus-veil::after { content:""; position:absolute; inset:-40%;
-  background:linear-gradient(112deg,transparent 30%,#bce7f821 46%,#d7f1ff55 49.8%,#cceaff18 50.2%,transparent 57%); }
+  background:linear-gradient(112deg,transparent 30%,#bce7f821 46%,#d7f1ff32 49.8%,#cceaff18 50.2%,transparent 57%); }
 @media (prefers-reduced-motion:no-preference) {
-  .card-focus #focus-veil::before { animation:chronometer-turn 48s linear infinite; }
+  .card-focus #focus-veil::before { animation:focus-enter .32s ease-out,chronometer-turn 48s .32s linear infinite; }
   .card-focus #focus-veil::after { animation:chronometer-tide 3.8s ease-in-out infinite; }
+  @keyframes focus-enter { from { transform:translate(-50%,-50%) scale(1.25); opacity:0; } to { transform:translate(-50%,-50%) scale(1); opacity:1; } }
   @keyframes chronometer-turn { to { transform:translate(-50%,-50%) rotate(90deg); } }
   @keyframes chronometer-tide { from { transform:translateX(-56%); } to { transform:translateX(56%); } }
 }

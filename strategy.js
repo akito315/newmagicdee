@@ -28,7 +28,7 @@ function resonanceHint(name,preview=false){
 }
 function prepareStrategy(){
   Object.assign(game,{tier:{points:0,peak:0,low:0,threshold:0,penalty:false},mortars:[],volley:[],inscribed:new Set(),
-    puppetMods:new Set(),zones:[],reserve:new Set(),locked:new Set(),zoneReady:0});
+    puppetMods:new Set(),zones:[],zoneReady:0});
   swapScene(0);
   byId('skip-chapter').hidden=true;
   byId('action-rail').inert=byId('cards').inert=false;
@@ -42,7 +42,7 @@ function scoreTier(type){
   t.points+=tierPoints[index];
   t.peak=Math.max(index,t.peak);
   if(t.peak-index>=3){
-    if(t.low===0)t.threshold=4+Math.floor(Math.random()*4);
+    if(t.low===0)t.threshold=4+Math.floor(runRandom()*4);
     t.low++;
     t.penalty=t.low>=t.threshold;
   }else{
@@ -56,7 +56,7 @@ function drawWeighted(deck){
   const w=21/13;
   const count=deck.filter(c=>c.element===game.bias).length;
   if(!count)return deck.pop();
-  let target=Math.random()*(deck.length+count*(w-1));
+  let target=runRandom()*(deck.length+count*(w-1));
   for(let i=deck.length-1;i>=0;i--){
     target-=deck[i].element===game.bias?w:1;
     if(target<=0)return deck.splice(i,1)[0];
@@ -70,30 +70,22 @@ function biasText(){
   return elements[game.bias].name+'導流 '+(100*21*n/Math.max(1,13*deck.length+8*n)).toFixed(1)+'%';
 }
 function chooseConduit(){
+  game.choosingElement=true;checkpoint.write();
   showPanel('元素導流器','選擇之後補牌偏向的元素','本局有效 · 依牌庫餘量變動');
   const row=byId('actions');row.className='conduit-options';
   row.replaceChildren(...elements.map((e,i)=>{
     const b=document.createElement('button');b.append(augmentIcon(20+i),e.name);
     b.onclick=()=>{
-      game.bias=i;
+      delete game.choosingElement;game.bias=i;
       if(game.rewards.length)displayReward();
       else setMode('playing');
     };return b;
   }));
   row.firstChild.focus();
 }
-function holdSelection(){
-  if(mode!=='playing'||!byId('hold-mode').checked)return;
-  const cards=chosenCards();
-  if(!cards.length){game.reserve.clear();return refreshSelection();}
-  if(cards.length>2 || cards.some(c=>game.locked.has(c.id)))return reject('後著最多兩張，同一張不能連留');
-  game.reserve=new Set(cards.map(c=>c.id));clearSelection();refreshSelection();
-}
-function replaceHand(cards){
-  const used=new Set(cards.map(c=>c.id));
-  const keep=game.hand.filter(c=>byId('hold-mode').checked && game.reserve.has(c.id) && !used.has(c.id) && !game.locked.has(c.id));
-  game.discard.push(...game.hand.filter(c=>!keep.includes(c)));
-  game.hand=keep;game.locked=new Set(keep.map(c=>c.id));game.reserve.clear();
+function replaceHand(){
+  game.discard.push(...game.hand);
+  game.hand=[];
 }
 function improvedPuppet(u,e,power){
   if(!isOrdinaryPuppet(u) || !game.puppetMods.has(u.element))return;

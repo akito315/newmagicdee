@@ -19,14 +19,14 @@ await page.waitForFunction(()=>samples.length>0,null,{timeout:4500});
 console.log(await page.evaluate(async()=>{
  const assert=(value,msg)=>{if(!value)throw Error(msg)};
  trialActive=true;
- function fresh(role=0){startGame(role);setMode('playing');game.rewards=[];game.nextSpawn=999;}
+ function fresh(role=0){checkpoint.close();startGame(role);delete game.offer;setMode('playing');game.rewards=[];game.nextSpawn=999;}
  const summary={};
  fresh();game.hit=160;game.tier.points=20;assert(multiplier()===2,'tier');
  for(const n of [4,7]){
-  fresh();const rng=Math.random;Math.random=()=>n===4?0:.99999;
+  fresh();const rng=runRandom;runRandom=()=>n===4?0:.99999;
   scoreTier('four');scoreTier('straight');scoreTier('flush');assert(game.tier.low===0,'two tiers');
   for(let i=1;i<=n;i++){scoreTier('straight');assert(game.tier.penalty===(i===n),'threshold');}
-  scoreTier('flush');assert(!game.tier.penalty,'recovery');Math.random=rng;
+  scoreTier('flush');assert(!game.tier.penalty,'recovery');runRandom=rng;
  }
  summary.tier='160/20, 4 & 7, reset ok';
  for(const type of ['pair','triple','straight','four']){
@@ -65,13 +65,13 @@ console.log(await page.evaluate(async()=>{
    for(let j=0;j<6;j++){update(.045);render(game.time);}
    summary.waves.push(end.skin);
  }
- fresh();let seed=7123;const old=Math.random;Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ fresh();let seed=7123;const old=runRandom;runRandom=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
  game.bias=0;let count=0;
  for(let n=0;n<10000;n++){let deck=freshDeck();if(drawWeighted(deck).element===0)count++;}
  summary.bias=count/10000;assert(count>3250&&count<3750,'bias');
- const deck=freshDeck(),ids=new Set();while(deck.length)ids.add(drawWeighted(deck).id);assert(ids.size===52,'duplicate');Math.random=old;
- fresh();byId('hold-mode').checked=true;const c=game.hand[0];selected.add(c.id);holdSelection();replaceHand([game.hand[2]]);drawHand();assert(game.hand.includes(c),'reserve');
- selected.add(c.id);holdSelection();assert(!game.reserve.has(c.id),'repeat reserve');
+ const deck=freshDeck(),ids=new Set();while(deck.length)ids.add(drawWeighted(deck).id);assert(ids.size===52,'duplicate');runRandom=old;
+ fresh();const previous=game.hand.slice();replaceHand();drawHand();
+ assert(!byId('hold-mode')&&!byId('reserve-hand')&&previous.every(c=>game.discard.includes(c))&&game.hand.length===9,'all cards discarded');
  fresh(3);beginClone();assert(game.siege.units[0].x===game.player.x,'tower');game.projector=true;deployField();game.time=7;game.player.x+=90;deployField();
  game.zones[0].mask=2;game.zones[1].mask=4;spawnEnemy();const mob=game.enemies[0];Object.assign(mob,{x:game.player.x,y:WALL_TOP-138});updateStrategy();assert(mob.zoneMask===6 && mob.mineSlowUntil>7,'mixed zone');
  summary.zones=mob.zoneMask;
@@ -163,7 +163,7 @@ console.log(await page.evaluate(async()=>{
  tickReserve(.01);assert(intruder.hp<999 && other.hp===999,'lane priority');
  reserveCast({...aim,point:other},'pair',[{element:0}],null);
  tickReserve(.01);assert(other.hp<999 && !tower.guardLane,'focus priority');
- fresh();seed=12;Math.random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
+ fresh();seed=12;runRandom=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
  for(let i=0;i<200;i++){
   const num=3+equipmentCarriers().filter(n=>n>=0).length;
   assert(num>=19&&num<=22,'gear count');
@@ -174,7 +174,7 @@ console.log(await page.evaluate(async()=>{
    const card=Array.from(document.querySelectorAll('.choices button')).find(b=>b.querySelector('strong')?.textContent==='沙塵暴');
    if(card){assert(card.querySelector('small').textContent==='史詩','storm rarity');card.click();purple=game.siege.sand;}
  }
- Math.random=old;assert(purple,'storm reward missing');
+ runRandom=old;assert(purple,'storm reward missing');
  summary.tactics='10 mine angles, weather, 400 + bounce, blocking, lane and focus, 200 gear draws, purple unlock';
  fresh();game.handLimit=13;drawHand();refreshHud();
  return summary;

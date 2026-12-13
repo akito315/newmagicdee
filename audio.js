@@ -132,7 +132,12 @@ const soundscape=(()=>{
     return muted;
   }
   function quiet(on){soft=on;if(context)level('music');}
-  function play(name,element=0){
+  const weatherCues={
+    fire:['hiss',.78,'stone',1.19],frost:['chime',1.43,'hiss',.84],
+    tide:['splash',.72,'tail',.78],gale:['wing',.82,'hiss',1.18],
+    quake:['stone',.62,'stone',.89],sand:['hiss',.57,'scurry',.72]
+  };
+  function play(name,element=0,weather=null){
     if(!bank || muted || context.state!=='running' || !cues[name])return;
     const now=context.currentTime;
     if(name.startsWith('element')){
@@ -144,6 +149,11 @@ const soundscape=(()=>{
     last.set(name,now);
     const rate=[1,1.29,.76,1.54][element%4]||1;
     sample(name,now,rate*(.975+Math.random()*.05),loud[name]??.23);
+    if(name==='field'&&weatherCues[weather]){
+      const [attack,pitch,tail,decay]=weatherCues[weather];
+      sample(attack,now+.025,pitch,.23);
+      sample(tail,now+.16,decay,.13);
+    }
     if(name==='milestone'){
       sample('drum',now,.65,.56);sample('chime',now+.048,.72,.36);sample('chime',now+.122,1.08,.24);
     }

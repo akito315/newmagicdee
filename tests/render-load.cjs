@@ -5,13 +5,14 @@ for(const [width,height] of [[844,390],[1280,720]]){
  await p.goto(process.env.GAME_URL||'http://127.0.0.1:8160/');p.on('pageerror',e=>console.log('err',e.message));
  await p.click('#start');await p.click('.hero-0');await p.click('.hero-0');await p.click('.choices button');
  const result=await p.evaluate(async()=>{
- await Promise.all([...magicVolume.images,...magicVolume.flows].filter(Boolean).map(im=>im.decode()));
+ await Promise.all([...magicVolume.images,...magicVolume.flows,...Object.values(magicVolume.tempests)].filter(Boolean).map(im=>im.decode()));
  game.wave=26;game.nextSpawn=999;game.enemies=[];
  for(let j=0;j<11;j++)spawnEnemy();
  game.enemies=game.enemies.slice(0,32);
  game.enemies.forEach((e,i)=>Object.assign(e,{hp:3000,x:235+(i%8)*115,y:70+Math.floor(i/8)*80,shot:999,speed:3}));
  const arr=[];
- for(let n=0;n<2;n++){
+ for(let n=0;n<3;n++){
+  if(n===2) game.siege.fields=[{kind:'frost',start:game.time,end:game.time+8,next:999,turn:.38}];
   const start=performance.now();let frames=0,cast=-1;
   while(performance.now()-start<2000){
    const t=game.time;

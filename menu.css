@@ -438,11 +438,8 @@
 }
 #combo #tier-alert {top:calc(95% + 1.65em);color:#ffbe9d}
 #tier-alert:empty{display:none}
-#stage #hud #skip-chapter,#stage #hud #reserve-hand {position:absolute;pointer-events:auto;z-index:20}
+#stage #hud #skip-chapter {position:absolute;pointer-events:auto;z-index:20}
 #skip-chapter {right:12%;bottom:12%;padding:.5em 1.35em}
-#reserve-hand {bottom:24%;right:32%;width:44px;height:44px}
-#stage #hand .reserved .card-face {outline:3px solid #8deaff;box-shadow:0 0 12px #55d2ef}
-#hand .locked-out .card-face {border-bottom:3px solid #8763d4}
 #stage #hud #third-skill.projector {display:grid;background:#18132a url(assets/academy-arc.webp) center/cover;color:white;text-shadow:0 0 5px black}
 #stage #hud #third-skill.projector:disabled {filter:grayscale(.7)}
 #stage #actions.roster .hero-card[aria-pressed=true]{border-color:#ffde91;box-shadow:0 0 12px #f9aa5166;transform:translateY(-3px)}

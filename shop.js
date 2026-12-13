@@ -42,7 +42,7 @@ function openShop() {
     const stock = {wave:game.wave};
     for (const slot of shopSlots) {
       const pool = gearCatalog.filter(item => item.slot === slot && shopPrices[item.rarity] <= 24 + game.wave * 12);
-      stock[slot] = pool[Math.floor(Math.random() * pool.length)];
+      stock[slot] = pool[Math.floor(runRandom() * pool.length)];
     }
     game.shopStock = stock;
   }
@@ -125,6 +125,7 @@ function renderShop() {
         game.gold -= coins; game.shards -= shards; game.siege[shopSlot] = forging;
       }
       pendingTrade = '';
+      checkpoint.write();
       soundscape.play('select'); refreshHud(); renderShop();
     });
     return;

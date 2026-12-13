@@ -139,4 +139,5 @@ int main(int argc,char**){
   char name[80];sprintf(name,argc>1?"/tmp/flow-%02d.rgba":"/tmp/cloud-%02d.rgba",m);
   FILE* file=fopen(name,"wb");fwrite(pixels,1,argc>1?384*80*30*4:sizeof pixels,file);fclose(file);
  }
+ return 0;
 }

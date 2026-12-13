@@ -93,3 +93,45 @@
 @media(prefers-reduced-motion:reduce){
   #stage #overlay.title-screen #actions button:not([hidden]){transition:none;translate:none}
 }
+
+/* Continue and save use dedicated engraved controls. */
+#stage #save-exit::before{background:url(assets/save-seal.svg) center/contain no-repeat}
+#stage #save-exit{border-color:#76c5bd;color:#d7fff4;background:linear-gradient(#193e49,#101d31)}
+#stage #overlay.title-screen #actions #resume-run{
+  display:grid;grid-template-columns:20% 1fr 20%;grid-template-rows:auto auto;
+  grid-column:1/-1;gap:3px 0;background:linear-gradient(115deg,#122e40,#115363,#11283d);
+  border-color:#f3d38b;min-height:44px;padding:.4em 0;
+}
+#stage #overlay.title-screen #actions #resume-run::before{
+  grid-row:1/3;align-self:center;justify-self:center;width:2.7em;height:2.7em;
+  background:url(assets/save-seal.svg) center/contain no-repeat
+}
+#resume-run strong,#resume-run small{grid-column:2;white-space:nowrap}
+#resume-run strong{letter-spacing:.14em;font-size:1.34em}
+#resume-run small{font:500 max(10px,.78em)/1.2 system-ui;color:#def9f9}
+#stage #overlay.title-screen:has(.saved-run) #actions{margin-top:2.6cqh;row-gap:1.1cqh}
+#stage #overlay.title-screen:has(.saved-run) .title-lettering{width:min(82%,40cqh)}
+#stage #overlay[data-mode="paused"] #actions{display:flex;flex-wrap:wrap;justify-content:center}
+#stage #overlay[data-mode="paused"] #actions button{min-height:44px}
+@media(max-height:370px){
+  #stage #overlay.title-screen:has(.saved-run) #subheading{display:none}
+  #stage #overlay.title-screen:has(.saved-run) .title-lettering{width:32cqh}
+  #stage #overlay[data-mode="paused"] #owned-augments{max-height:26cqh}
+}
+#stage #overlay[data-mode="paused"] #actions.battle-pause{
+  display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:.45em;
+}
+#stage #overlay[data-mode="paused"] #actions.battle-pause button{
+  margin:0;min-width:0;padding:.38em .24em;font:600 clamp(12px,1.47cqw,22px)/1.22 var(--menu-serif);
+}
+#stage #overlay .battle-pause #start{
+  grid-area:1/1;background:linear-gradient(130deg,#ffedb1,#dba34e);color:#32212a;
+  border:1px solid #ffe2a2;text-shadow:0 1px #ffe5ad;box-shadow:inset 0 0 0 2px #7a5029,inset 0 0 0 3px #ffedbd;
+}
+#stage #overlay .battle-pause #save-exit{grid-area:1/2;border-color:#7fcabd;color:#ddfff6;background:linear-gradient(130deg,#214959,#0d2433)}
+#stage #overlay .battle-pause #settings-open{grid-area:1/3}
+#stage #overlay .battle-pause #restart{grid-area:2/1}
+#stage #overlay .battle-pause [data-ui="book"]{grid-area:2/2}
+#stage #overlay .battle-pause [data-ui="exit"]{grid-area:2/3;color:#ffb79e}
+#stage #overlay .battle-pause button:is(:hover,:focus-visible){filter:brightness(1.28)}
+#stage #overlay.title-screen #actions #resume-run{justify-items:center}

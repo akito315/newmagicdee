@@ -1,8 +1,10 @@
-# 鋤DEE魔法守城 · Prototype 0.5c
+# 鋤DEE魔法守城 · Prototype 0.5d
 
-[開始守城](https://akito315.github.io/newmagicdee/) · [本版玩法與測試](design/0.5c.md) · [語音來源及檢查](design/0.5b-audio.md) · [原始規格](design/0.5a-author.md)
+[開始守城](https://akito315.github.io/newmagicdee/) · [本版玩法與測試](design/0.5d.md) · [語音來源及檢查](design/0.5b-audio.md) · [原始規格](design/0.5a-author.md)
 
 單人網頁原型，支援鍵鼠、橫向觸控及相容手柄。用元素牌組成法術，沿城牆走位，守住四章共 40 波。開始前在「設定」可選日本語或 English，配樂、音效和語音分開調整。瀏覽器需要先點擊才能開聲。
+
+0.5d 加入「保存並離開」及同一瀏覽器續玩，移除「後著」。手動揀首張或按「找牌型」揀到牌即半速，出牌或取消恢復。一鍵出招保持原速。重整元素法術及六招全場演出，見[退潮巨浪測試截圖](design/tide-0.5d.webp)。
 
 0.5c 新增四人守城插畫與主選單，右下角畫框可切換場景。八種牌型加入 0–30% 牌力加傷，選牌時可預覽。詳見[比較規則與實機截圖](design/0.5c.md)。
 

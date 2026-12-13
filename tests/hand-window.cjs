@@ -12,7 +12,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  const wait=t=>p.waitForTimeout(t);
  for(const n of [9,13])for(const legacy of [true,false]){
    const gateTime=await p.evaluate(({n,legacy})=>{
-     startGame(0);game.rewards=[];setMode('playing');game.nextSpawn=999;
+     checkpoint.close();startGame(0);delete game.offer;game.rewards=[];setMode('playing');game.nextSpawn=999;
      game.wave=39;game.handLimit=n;game.hand=[];game.deck=freshDeck().sort((a,b)=>b.id-a.id);drawHand();
      const max=legacy?74*1.325:waves[39].speed[1]*(1+13*.015);
      window.addTestEnemy=()=>{

@@ -37,7 +37,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
     check(!handType(cards([11,12,13,14,15]))&&bonus([3,4])===0,'illegal');
     trialActive=true;
     function fresh(role=0){
-      startGame(role);game.rewards=[];setMode('playing');game.nextSpawn=999;game.spellCombo=false;
+      checkpoint.close();startGame(role);delete game.offer;game.rewards=[];setMode('playing');game.nextSpawn=999;game.spellCombo=false;
       spawnEnemy(640);const e=game.enemies[0];Object.assign(e,{x:640,y:315,hp:5000,maxHp:5000,element:0,radius:18,skin:0});
       return e;
     }
@@ -52,8 +52,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
     function echo(rank){
       const e=fresh();beginClone();game.castReadyMs=0;
       game.spellCombo=true;
-      const old=Math.random;Math.random=()=>.1;
-      try{castAt(e,cards([rank]));}finally{Math.random=old;}
+      const old=runRandom;runRandom=()=>.1;
+      try{castAt(e,cards([rank]));}finally{runRandom=old;}
       advanceCasts();
       const dealt=game.damageTotals.get('分身');
       check(dealt>0,'clone hit');

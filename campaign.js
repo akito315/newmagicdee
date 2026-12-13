@@ -191,6 +191,7 @@ function advanceChapter(dt){
     game.transition=null;
     byId('action-rail').inert=byId('cards').inert=false;
     game.nextSpawn=game.time;
+    checkpoint.write();
     soundscape.quiet(false);
     showNotice(chapters[cut.chapter]+' · '+['','側翼裂口','多線夾攻','交錯彈陣'][cut.chapter],2);
   }

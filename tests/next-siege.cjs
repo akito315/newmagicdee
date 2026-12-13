@@ -47,9 +47,9 @@ const assert=require('node:assert/strict');
       }
       check(Object.keys(lines.en).every(k=>k in lines.ja),'voice mismatch');
       await audio.close();
-      await Promise.all([...magicVolume.images,...magicVolume.flows].filter(Boolean).map(img=>img.decode()));
+      await Promise.all([...magicVolume.images,...magicVolume.flows,...Object.values(magicVolume.tempests)].filter(Boolean).map(img=>img.decode()));
       trialActive=true;
-      function fresh(role=2){startGame(role);game.rewards=[];setMode('playing');game.nextSpawn=999;return game.siege;}
+      function fresh(role=2){checkpoint.close();startGame(role);delete game.offer;game.rewards=[];setMode('playing');game.nextSpawn=999;return game.siege;}
       for(let m=0;m<4;m++){
         const s=fresh();
         if(m&1)rewards.find(r=>r.name==='倍化術式').apply();

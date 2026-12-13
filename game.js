@@ -45,7 +45,7 @@ const CAST_LIMIT = 685;
 const TAU = Math.PI * 2;
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const random = (min, max) => min + Math.random() * (max - min);
+const random = (min, max) => min + runRandom() * (max - min);
 
 const elements = [
   { name: '火', ink: '#ad301d', light: '#ff8b54' },
@@ -102,6 +102,13 @@ const rewardSources = { opening:'開局', milestone:'固定技能強化門檻', 
 
 const keys = new Set();
 let game;
+// One serializable PRNG per run. Drawing and audio use their own randomness.
+function runRandom(){
+  if(!game || game.randomState==null)return Math.random();
+  let x=game.randomState;
+  x^=x<<13;x^=x>>>17;x^=x<<5;
+  return (game.randomState=x>>>0)/4294967296;
+}
 let mode = 'title';
 new ResizeObserver(()=>resizeBattlefield()).observe(stage);
 window.addEventListener('resize',()=>resizeBattlefield());
@@ -511,6 +518,7 @@ function pollGamepad(dt) {
     else if (pressed(1)) document.activeElement.click();
     return;
   }
+  if(mode==='overwrite' && pressed(0))return returnToTitle();
   if(mode==='roster' && pressed(0))return returnToTitle();
   if (mode === 'shop' && (pressed(0) || pressed(8) || menuButton)) return shopBack();
   if (mode==='leave' && (pressed(0) || menuButton)) return showPauseMenu();
@@ -539,7 +547,6 @@ function pollGamepad(dt) {
   if(game.transition){if(pressed(0)||pressed(2))game.transition.skip=true;return;}
   if (pointer || thumbAim) return;
   if (pressed(0)) useExtraSkill();
-  if(pressed(10) && !padAim && byId('hold-mode').checked)return holdSelection();
   if(pressed(13) && buttons[4]){padMove.y=left.y;return deployField();}
   if (pressed(2)) beginClone();
   if (game.siege.placing) {
@@ -550,8 +557,7 @@ function pollGamepad(dt) {
   if (pressed(11) && !padAim) findHand();
   if (pressed(1)) {
     if (padAim) {
-      padAim = null;
-      reject('已取消 · 保留已選牌');
+      clearSelection();
     } else clearSelection();
     return;
   }
@@ -596,7 +602,7 @@ function freshDeck() {
 
 function shuffle(items) {
   for (let index = items.length - 1; index > 0; index--) {
-    const other = Math.floor(Math.random() * (index + 1));
+    const other = Math.floor(runRandom() * (index + 1));
     [items[index], items[other]] = [items[other], items[index]];
   }
 }
@@ -680,6 +686,8 @@ function startGame(role = 0) {
     gold: 0, regularKillsForCoin:0, packKillsForCoin:0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
+  game.randomState=crypto.getRandomValues(new Uint32Array(1))[0]||1;
+  checkpoint.begin();
   prepareStrategy();
   applyStudies();
   musterPuppets();
@@ -751,7 +759,6 @@ function refreshHud() {
   } else delete handHint.dataset.recovery;
   const s = game.siege;
   refreshSkillHud(s, globalWait);
-  byId('reserve-hand').hidden=!byId('hold-mode').checked;
   byId('tier-readout').textContent='Tier '+game.tier.points+'  '+biasText();
   refreshGuide();
   for (const [slot,label] of Object.entries(slotLabels)) {
@@ -925,8 +932,6 @@ function refreshSelection() {
     node.disabled = !active && !allowedCards.has(id);
     node.classList.toggle('pad-cursor', index === padCursor);
     node.classList.toggle('selected', active);
-    node.classList.toggle('reserved',game.reserve.has(id));
-    node.classList.toggle('locked-out',game.locked.has(id));
     node.setAttribute('aria-pressed', active);
     if (hint && (hint.mask & (1 << index))) node.dataset.hint = hint.type;
     else delete node.dataset.hint;
@@ -1040,7 +1045,8 @@ function finishThumbAim(event) {
   if (thumbAim?.id !== event.pointerId) return;
   moveThumbAim(event);
   const a = thumbAim;
-  if (a.placing || mode !== 'playing' || a.cancel) return;
+  if (a.placing || mode !== 'playing') return;
+  if (a.cancel) return clearSelection();
   if (a.maxTravel < 5) {
     if (a.cardId !== null) changeSelection(a.cardId);
     return;
@@ -1120,7 +1126,7 @@ stage.addEventListener('pointerup', event => {
   } else if (!dragging && cardId !== null) changeSelection(cardId);
   else if (!dragging) return;
   else if (tray) {
-    soundscape.play('cancel');
+    clearSelection();
   } else castAt(point);
 });
 for (const name of ['pointercancel', 'lostpointercapture']) {
@@ -1259,7 +1265,7 @@ function castAt(point, cards = chosenCards()) {
   const weights = elements.map((_, element) => cards.filter(card => card.element === element).length / cards.length);
   const element = weights.indexOf(Math.max(...weights));
   const elementMask = cardElementMask(cards);
-  const cast = {...aim,cards,rankFactor:1+rankBonus(cards,type),baseTargets:new WeakSet(),element,elementMask,weights,...cardRates(weights,game.fatigue,siege.weapon),pulse:0,next:game.time,totalHits:0,start:game.time};
+  const cast = {...aim,cards,rankFactor:1+rankBonus(cards,type),baseTargets:new Set(),element,elementMask,weights,...cardRates(weights,game.fatigue,siege.weapon),pulse:0,next:game.time,totalHits:0,start:game.time};
   if(!(elementMask & (elementMask-1)) && game.inscribed.has(element))cast.damageRate*=1.08;
   const echoes=prepareEchoes(type,cards,weights);
   if (!game.firstCast) {
@@ -1271,7 +1277,7 @@ function castAt(point, cards = chosenCards()) {
   game.handsPlayed++;
   soundscape.hero(game.handsPlayed%3===2?'draw':'cast');
   scoreTier(type);
-  if (game.spellCombo && Math.random() < .5) {
+  if (game.spellCombo && runRandom() < .5) {
     game.followUps.push({cast:{...cast,point:{...point}}, type, cards:cards.slice(), echoes:echoes.filter(e=>e.clone.spellCombo), due:game.time+.35});
   }
   startSignatureRite(cast,type);
@@ -1290,7 +1296,7 @@ function castAt(point, cards = chosenCards()) {
   soundscape.play('cast', element);
   soundscape.play(['release','hiss','cloth','release','splash','trigger','phase','summon'][Object.keys(spells).indexOf(type)],element);
   animateHandRelease(type, cards);
-  replaceHand(cards);
+  replaceHand();
   drawHand(85);
   soundscape.play('draw');
 }
@@ -1333,7 +1339,7 @@ function advanceCasts() {
     for (const enemy of game.enemies) {
       if (enemy.hp <= 0 || !spellOverlaps(cast, enemy)) continue;
       if(sweep){
-        cast.swept??=new WeakSet();
+        cast.swept??=new Set();
         if(cast.swept.has(enemy))continue;
         cast.swept.add(enemy);
       }
@@ -1344,7 +1350,7 @@ function advanceCasts() {
       markImpact(enemy,cast.elementMask);
       snakeBounce(cast,enemy,cast.echo ? damage*cloneOutput : damage);
       if (cast.elementMask & (cast.elementMask-1)) {
-        cast.fusedTargets ??= new WeakSet();
+        cast.fusedTargets ??= new Set();
         if (!cast.fusedTargets.has(enemy)) {
           applyFusion(cast.elementMask,enemy,cast.point,cast.echo ? 3*cast.echoPower*cloneOutput : undefined,cast.weights);
           cast.fusedTargets.add(enemy);
@@ -1524,7 +1530,7 @@ function collect(drop) {
     game.xpNeeded += game.level < 5 ? 24 : 32;
     if (game.handLimit < 13) {
       game.levelsSinceHandGrowth++;
-      if (Math.random() < game.levelsSinceHandGrowth / 4) {
+      if (runRandom() < game.levelsSinceHandGrowth / 4) {
         game.handLimit++;
         game.levelsSinceHandGrowth = 0;
       }
@@ -1819,6 +1825,7 @@ function update(dt) {
       game.nextSpawn = game.time + .4;
       game.intermission = null;
       game.spawned = 0;
+      checkpoint.write();
     }
   }
 }
@@ -1908,11 +1915,12 @@ const rewards = [
 ];
 
 function rollRarity(source) {
-  let roll = Math.random() * 100;
+  let roll = runRandom() * 100;
   return (rarityWeights[source] || rarityWeights.level).findIndex(weight => (roll -= weight) < 0);
 }
 
 function setMode(next) {
+  const previous=mode;
   mode = next;
   if(next==='title'||next==='roster')soundscape.hush(true);
   else if(next==='paused'||next==='pause')soundscape.hush();
@@ -1940,24 +1948,27 @@ function setMode(next) {
   }
   byId('overlay').hidden = mode === 'playing';
   soundscape.quiet(orientationBlocked || !['playing','title'].includes(mode));
+  if (next==='playing' && ['reward','equipment','shop'].includes(previous))checkpoint.write();
 }
 
-function displayReward() {
+function displayReward(pending=null) {
   setMode('reward');
   soundscape.play('level');
-  const source = game.rewards.shift();
+  const source = pending?.source ?? game.rewards.shift();
   showPanel(source==='opening' ? '開局三選一' : '三選一增幅', rewardSources[source] + ' · 選擇一項增幅', '手牌上限 ' + game.handLimit + ' 張');
   const options = rewards.filter(r=>!r.available || r.available());
-  shuffle(options);
+  if(!pending)shuffle(options);
+  const picks=[];
   const canFinish=option=>deviceEvolutions.some(recipe=>
     !game.devices.evolved.has(recipe.id) && recipe.parts.includes(option.name) &&
     recipe.parts.some(part=>part!==option.name && game.augments.some(a=>a.name===part)));
   const buttons = Array.from({length:3}, (_,slot) => {
-    const rarity = rollRarity(source);
+    const rarity = pending ? pending.picks[slot].rarity : rollRarity(source);
     const eligible=option=>(!option.legendaryOnly || rarity===4) && (!option.purpleOnly || rarity===3);
-    const partner=slot===1 && Math.random()<.5 ? options.findIndex(option=>eligible(option) && canFinish(option)) : -1;
+    const partner=!pending && slot===1 && runRandom()<.5 ? options.findIndex(option=>eligible(option) && canFinish(option)) : -1;
     const index=partner>=0 ? partner : options.findIndex(eligible);
-    const [option] = options.splice(index, 1);
+    const option=pending ? rewards[pending.picks[slot].id] : options.splice(index,1)[0];
+    picks.push({id:rewards.indexOf(option),rarity});
     const [label, color] = rarities[rarity];
     const potency = rarity + 1;
     const button = document.createElement('button');
@@ -1974,6 +1985,7 @@ function displayReward() {
     }
     button.onclick = () => {
       if (mode !== 'reward' || !button.isConnected) return;
+      delete game.offer;
       game.augments.push({name:option.name,rarity:label,color,iconIndex,skillRole:option.skillRole,effect});
       option.apply(potency);
       const evolved=evolveDevices();
@@ -1989,6 +2001,7 @@ function displayReward() {
   });
   const actions = byId('actions');
   actions.className='choices';
+  game.offer={source,picks};checkpoint.write();
   actions.replaceChildren(...buttons);
   buttons[0].focus();
 }
@@ -2061,7 +2074,9 @@ function showOwnedAugments() {
 
 function pause() {
   if (mode === 'paused') {
+    if(!checkpoint.current())return checkpoint.stale();
     setMode('playing');
+    if(game.transition)soundscape.quiet(true);
     return;
   }
   if (mode !== 'playing') return;
@@ -2074,6 +2089,7 @@ function showPauseMenu() {
   showPanel('暫停', '本局裝備與增幅',
     '元素疲勞　' + elements.map((element, index) => element.name + ' ' + game.fatigue[index]).join('　'));
   showActions('繼續守城', true);
+  const save=checkpoint.saveButton();
   const fatigue=document.createElement('button');
   fatigue.dataset.ui='book';
   fatigue.textContent='疲勞 · '+game.fatigue.map((n,i)=>elements[i].name+n).join(' ');
@@ -2081,17 +2097,18 @@ function showPauseMenu() {
     stat('footnote','技能涉及嘅元素 +1 層，其餘 −1，最多 5 層。按牌數加權。各層傷害 100/100/95/90/85/80%，HIT 100/90/70/50/30/20%。');
   };
   const leave=document.createElement('button');
-  leave.dataset.ui='back';leave.textContent='返回主目錄';
+  leave.dataset.ui='exit';leave.textContent='放棄本局';
   leave.onclick=()=>{
     setMode('leave');
     showPanel('返回主目錄？','中途退出會放棄本局所有獎勵，金幣亦不會入庫。','');
     const cancel=document.createElement('button'), confirm=document.createElement('button');
     cancel.dataset.ui='back';confirm.dataset.ui='close';cancel.className='primary';cancel.textContent='留在暫停選單';cancel.onclick=showPauseMenu;
     confirm.textContent='放棄本局並退出';
-    confirm.onclick=()=>{ game=null;ghosts.replaceChildren();returnToTitle(); };
+    confirm.onclick=()=>{ checkpoint.close();game=null;ghosts.replaceChildren();returnToTitle(); };
     byId('actions').replaceChildren(cancel,confirm);cancel.focus();
   };
-  byId('actions').append(fatigue,leave);
+  byId('actions').append(save,fatigue,leave);
+  byId('actions').className='battle-pause';
   if (padActive) stat('subheading','右搖桿捲動增幅 · View／− 開商店');
 }
 
@@ -2107,6 +2124,7 @@ function returnToTitle() {
   setMode('title');byId('hud').hidden=true;
   showPanel('',titleSubtitle,titleFootnote);byId('heading').innerHTML=titleMarkup;
   showActions('開始守城');byId('actions').append(academyButton,grimoireButton,bestiaryButton,settingsButton);
+  checkpoint.title();
 }
 async function bankResult(run,cleared) {
   const coins=Math.floor(run.gold * carryPercent / 100),retry=byId('vault-retry');
@@ -2124,6 +2142,8 @@ async function bankResult(run,cleared) {
 }
 function finish(won) {
   if(mode==='win' || mode==='lose') return;
+  if(!checkpoint.current())return checkpoint.stale();
+  checkpoint.close();
   setMode(won ? 'win' : 'lose');
   soundscape.play(won ? 'win' : 'lose');soundscape.hero(won?'win':'lose',5);
   const role=game.siege.role, cleared=won ? waves.length : game.wave;
@@ -2165,6 +2185,7 @@ startButton.onclick = () => {
   if (orientationBlocked) return;
   if (mode === 'paused') return pause();
   void soundscape.start();
+  if(mode==='title' && checkpoint.hasSave())return checkpoint.confirmNew();
   chooseCharacter();
 };
 restartButton.onclick = ()=>{
@@ -2173,7 +2194,7 @@ restartButton.onclick = ()=>{
   showPanel('重新開始？','放棄本局所有獎勵並返回選角。','');
   const back=document.createElement('button'),again=document.createElement('button');
   back.dataset.ui='back';back.textContent='返回暫停';back.onclick=showPauseMenu;
-  again.dataset.ui='restart';again.textContent='確認重開';again.onclick=()=>{game=null;chooseCharacter();};
+  again.dataset.ui='restart';again.textContent='確認重開';again.onclick=()=>{checkpoint.close();game=null;chooseCharacter();};
   byId('actions').replaceChildren(back,again);back.focus();
 };
 byId('pause').onclick = pause;
@@ -2185,13 +2206,13 @@ window.addEventListener('keydown', event => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
-    if(mode==='roster')returnToTitle();
+    if(mode==='roster'||mode==='overwrite')returnToTitle();
     else if(mode==='leave') showPauseMenu();
     else if(mode === 'shop') shopBack();
     else if(thumbAim) clearThumbAim();
     else if(game?.siege.placing) game.siege.placing=false;
     else if (pointer) clearPointer();
-    else if (padAim) padAim = null;
+    else if (padAim) clearSelection();
     else pause();
   }
   if(mode==='playing' && game.transition){if(['Space','Enter'].includes(code))game.transition.skip=true;return;}
@@ -2199,7 +2220,6 @@ window.addEventListener('keydown', event => {
   if(mode==='playing' && !event.repeat && !pointer && !thumbAim && !padAim) {
     if(code==='KeyC') findHand();
     if(code==='KeyF') useHandShortcut(false);
-    if(code==='KeyV')holdSelection();
     if(code==='KeyR')deployField();
     if(code==='KeyQ') beginClone();
     if(code==='KeyE') useExtraSkill();
@@ -2212,13 +2232,7 @@ window.addEventListener('keyup',event=>{
   if(event.code==='KeyQ')releaseMine();
 });
 byId('skip-chapter').onclick=()=>{if(game?.transition)game.transition.skip=true;};
-byId('reserve-hand').onclick=holdSelection;
 byId('third-skill').onclick=deployField;
-byId('hold-mode').onchange=()=>{
-  if(game){game.reserve.clear();refreshSelection();}
-  try{localStorage.setItem('newmagicdee.hold',byId('hold-mode').checked?'on':'off');}catch{}
-};
-try{byId('hold-mode').checked=localStorage.getItem('newmagicdee.hold')==='on';}catch{}
 window.addEventListener('blur', () => {
   if (!orientationBlocked && mode === 'playing') pause();
 });
@@ -2634,6 +2648,14 @@ function render(time) {
   if (game.siege.role===2) {
     for (const trap of game.siege.units) if (trap.flight) drawFlyingMine(trap,time);
   }
+  if(stage.classList.contains('card-focus')&&!matchReducedMotion.matches){
+    ctx.save();ctx.globalAlpha=.28;
+    for(const b of game.bullets){
+      const length=Math.min(.065,Math.max(0,time-b.birth));
+      for(let j=1;j<=3;j++)ellipse(b.x-b.vx*j*length/3,b.y-b.vy*j*length/3,b.r*(1-.19*j),b.r*(1-.19*j),'#d1ebff');
+    }
+    ctx.restore();
+  }
   for (const bullet of game.bullets) drawHostileShot(bullet,time);
   if (game.impact > 0) {
     ctx.strokeStyle = 'rgba(236, 69, 62, ' + game.impact * 1.5 + ')';
@@ -2714,9 +2736,11 @@ function frame(now) {
   lastTime = now;
   pollGamepad(dt);
   if (!orientationBlocked && mode === 'playing') {
-    const focused=focusSetting.checked && assistPointer===null && (pointer?.dragging || (thumbAim?.point && !thumbAim.cancel) || game.siege.placing || padAim);
+    const focused=focusSetting.checked && assistPointer===null && !game.transition &&
+      (selected.size>0 || (thumbAim?.placing && !thumbAim.cancel) || game.siege.placing);
     stage.classList.toggle('card-focus',focused);
     update(focused ? dt*.5 : dt);
+    if(mode==='playing')checkpoint.tick();
     if (now >= hudRefresh || mode !== 'playing') {
       refreshHud();
       hudRefresh = now + 85;

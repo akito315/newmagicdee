@@ -128,14 +128,14 @@ function equipmentCarriers() {
   // Keep ordinary gear comparisons within the original full-run budget.
   const optional=waves.map((_,i)=>i).filter(i=>i>0 && waves[i].kind==='normal' && (i+1)%5!==3);
   shuffle(optional);
-  const bonus=new Set(optional.slice(0,Math.floor(Math.random()*4)));
+  const bonus=new Set(optional.slice(0,Math.floor(runRandom()*4)));
   return waves.map((wave, index) => {
     const number = index + 1;
     if (number === 1) return -1;
     if (wave.kind !== 'normal') return wave.count - 1;
     if (number % 5 === 3) return wave.rareAt;
     if (!bonus.has(index)) return -1;
-    return Math.floor(Math.random() * wave.count);
+    return Math.floor(runRandom() * wave.count);
   });
 }
 
@@ -144,13 +144,13 @@ function rollEquipment(enemy, defeats) {
   const elite = enemy.rare || enemy.captain || enemy.boss;
   if (!starterSlot && !enemy.carriesEquipment) return null;
   const legendaryChance = enemy.boss ? .001 : enemy.captain ? .0001 : enemy.rare ? .0005 : 0;
-  if ((!starterSlot || starterSlot === 'weapon') && Math.random() < legendaryChance) return legendaryWeapon;
-  const slot = starterSlot || Object.keys(slotLabels)[Math.floor(Math.random()*3)];
-  const rank = Math.random();
+  if ((!starterSlot || starterSlot === 'weapon') && runRandom() < legendaryChance) return legendaryWeapon;
+  const slot = starterSlot || Object.keys(slotLabels)[Math.floor(runRandom()*3)];
+  const rank = runRandom();
   const rarity = rank < (elite ? .22 : .04) ? '史詩' : rank < (elite ? .68 : .20) ? '稀有'
     : rank < .86 ? '精良' : '普通';
   const pool = gearCatalog.filter(item => item.slot === slot && item.rarity === rarity);
-  return pool[Math.floor(Math.random()*pool.length)];
+  return pool[Math.floor(runRandom()*pool.length)];
 }
 
 const baseDeployCharges = 3;
@@ -530,7 +530,10 @@ function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source
 function pulseField(field) {
   const [,art,,power] = fieldStyles[field.kind];
   soundscape.play('element'+({frost:2,sand:12,fire:1,tide:2,gale:8,quake:4})[field.kind]);
-  if (field.kind === 'gale') game.bullets.length = 0;
+  if (field.kind === 'gale'){
+    field.shards=game.bullets.slice(0,48).map(({x,y})=>({x,y,start:game.time}));
+    game.bullets.length=0;
+  }
   for (const enemy of game.enemies) {
     if (enemy.hp <= 0) continue;
     if (field.kind === 'tide') enemy.y = Math.max(24,enemy.y-95);
@@ -564,7 +567,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   else if (directTool) game.casts.push({...cast,damageRate:cast.damageRate*.65});
   else if (s.role===0 || s.role===2) game.casts.push(cast);
 
-  if(echoes.length) cast.fusedTargets=new WeakSet();
+  if(echoes.length) cast.fusedTargets=new Set();
   for (const {clone,rates,weather} of echoes) {
     if(clone.hp<=0 || game.time>=clone.end || !s.clones.includes(clone)) continue;
     clone.castAt=game.time;
@@ -587,10 +590,11 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   // Add each caster's damage while applying a weather status only once.
   for(const [weather,power] of weatherPower) {
     s.fields=s.fields.filter(f=>f.kind!==weather);
-    const field={kind:weather,turn:Math.random(),weights:cast.weights,start:game.time,end:game.time+fieldStyles[weather][2],
+    const field={kind:weather,turn:runRandom(),weights:cast.weights,start:game.time,end:game.time+fieldStyles[weather][2],
       next:game.time+1,power:rankedPower(cast,power),hit:cast.hitRate};
     s.fields.push(field);
-    soundscape.play('field',cast.element);
+    soundscape.play('field',cast.element,weather);
+    soundscape.play('drum',2);
     pulseField(field);
     showNotice(fieldStyles[weather][0]);
   }
@@ -669,7 +673,7 @@ function chooseClonePosition(clone, enemy) {
         cost += 2*Math.max(0, 90-distance(spot,peer));
         if (peer.patrolPoint) cost += 4*Math.max(0, 110-distance(spot,peer.patrolPoint));
       }
-      cost += Math.random()*12;
+      cost += runRandom()*12;
       if (cost<bestCost) { bestCost=cost; best=spot; }
     }
   }
@@ -680,7 +684,7 @@ function moveClone(clone, dt) {
   const enemy = nearest(clone,game.enemies);
   if (!clone.patrolPoint || game.time >= clone.rethinkAt) {
     clone.patrolPoint = chooseClonePosition(clone, enemy);
-    clone.rethinkAt = game.time + (trained('watchful-echo') ? .85 : 1.1) + Math.random()*.45;
+    clone.rethinkAt = game.time + (trained('watchful-echo') ? .85 : 1.1) + runRandom()*.45;
   }
   const dx=clone.patrolPoint.x-clone.x, dy=clone.patrolPoint.y-clone.y;
   const remaining=Math.hypot(dx,dy);
@@ -747,7 +751,7 @@ const salvageCoins = {普通:1,精良:2,稀有:4,史詩:6,傳說:10};
 
 function equipLoot() {
   const s = game.siege;
-  const next = s.gearQueue.shift();
+  const next = game.offerGear ?? s.gearQueue.shift();
   const current = s[next.slot];
   function equip(item) {
     s[item.slot] = item;
@@ -756,7 +760,7 @@ function equipLoot() {
     refreshHud();
   }
   if (!current) { equip(next); return; }
-  setMode('equipment');
+  game.offerGear=next;setMode('equipment');checkpoint.write();
   showPanel('比較'+slotLabels[next.slot], '選一件保留，另一件按稀有度分解成金幣及 1 符鐵','裝備效果僅在穿戴期間生效');
   const actions = byId('actions');
   actions.className = 'choices';
@@ -771,7 +775,7 @@ function equipLoot() {
     button.prepend(icon);
     button.onclick = () => {
       if(mode!=='equipment' || !button.isConnected) return;
-      equip(item); game.gold+=coins; game.shards++; setMode('playing');
+      delete game.offerGear;equip(item); game.gold+=coins; game.shards++; setMode('playing');
     };
     return button;
   }));
@@ -1282,7 +1286,7 @@ function reserveCast(cast,type,cards,field) {
       }
     }
   } else if(s.role===2) {
-    cast.infused??=new WeakSet();
+    cast.infused??=new Set();
     const targets=s.units.filter(trap=>!trap.flight && !cast.infused.has(trap) && (field || spellOverlaps(cast,{...trap,radius:blastRadius(trap)})));
     if(!targets.length)return;
     for(const u of targets) {
@@ -1447,10 +1451,10 @@ function tryPuppetFusion(leader,target,power) {
   const s=game.siege;
   if (!isOrdinaryPuppet(leader) || game.time<(s.fusionReady || 0)) return;
   const partners=s.units.filter(u=>isOrdinaryPuppet(u) && u.aspect!==leader.aspect && distance(u,target)<=puppetAttackRange && distance(leader,u)<=(trained('link-span') ? 145 : 120));
-  if (!partners.length || Math.random()>=(trained('duet') ? .25 : .20)) return;
+  if (!partners.length || runRandom()>=(trained('duet') ? .25 : .20)) return;
   shuffle(partners);
   const team=[leader,partners.pop()];
-  while (partners.length && team.length<4 && Math.random()<(trained('ensemble') ? .60 : .45)) team.push(partners.pop());
+  while (partners.length && team.length<4 && runRandom()<(trained('ensemble') ? .60 : .45)) team.push(partners.pop());
   const mask=team.reduce((value,u)=>value | u.aspect,0);
   const center={x:0,y:0};
   for (const u of team) {

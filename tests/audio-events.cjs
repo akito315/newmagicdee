@@ -33,7 +33,7 @@ const {chromium}=require('playwright');
   const start=AudioBufferSourceNode.prototype.start;
   AudioBufferSourceNode.prototype.start=function(...args){played.add(this.buffer.duration<85?'dialogue':Object.keys(cues).find(k=>cues[k].some(x=>x[0]===args[1])));return start.apply(this,args)};
   trialActive=true;
-  function fresh(i=0){startGame(i);setMode('playing');game.rewards=[];game.nextSpawn=999;game.siege.nextAuto=999}
+  function fresh(i=0){checkpoint.close();startGame(i);delete game.offer;setMode('playing');game.rewards=[];game.nextSpawn=999;game.siege.nextAuto=999}
   for(let w=0;w<40;w++){
    fresh(w%4);game.wave=w;
    for(let i=0;i<waves[w].count;i++){
@@ -55,12 +55,12 @@ const {chromium}=require('playwright');
   await wait(300);
   game.hit=0;comboHud(game,multiplier(),false);game.gate=0;update(.02);
   const simulated=[];
-  for(const hp of [450,700])for(const keep of [false,true]){
-   fresh();byId('hold-mode').checked=keep;
+  for(const hp of [450,700]){
+   fresh();
    const deck=freshDeck().sort((a,b)=>a.id-b.id);
    game.hand=[0,1,8,12,16,20,24,28,32].map(i=>deck[i]);game.handLimit=9;
    game.deck=[37,33,5,9,13,17,21,25,2].map(i=>deck[i]);game.discard=[];renderHand();
-   if(keep){selected.add(0);selected.add(1);holdSelection();}
+
    castAt({x:640,y:300},[deck[8]]);
    game.casts=[];game.siege.spellShows=[];game.time=1;game.castReadyMs=game.handReadyMs=0;
    spawnEnemy();const priest=game.enemies[0];
@@ -68,7 +68,7 @@ const {chromium}=require('playwright');
    const chosen=game.hand.filter(c=>c.rank===3),type=handType(chosen);
    castAt({x:640,y:300},chosen);
    for(let tick=0;tick<12;tick++)update(.04);
-   simulated.push([keep,type,game.handsPlayed,game.time,!!priest.prayer,priest.hp]);
+   simulated.push([type,game.handsPlayed,game.time,!!priest.prayer,priest.hp]);
   }
   assert(!bad.length && species.size===14,'missing cue or species');
   return {simulated,events:[...eventNames],species:[...species],unknown:bad,heard:[...played]};
