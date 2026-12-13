@@ -64,6 +64,28 @@ function drawTerrain() {
 }
 
 let viewSpan=1280, viewLeft=0, fieldExtension=0, modelScale=1;
+// On sustained load adjust only the transparent combat buffer. HUD, cards,
+// terrain, aim coordinates and physics all keep their original resolution.
+let slowFrames=0,lastBusyFrame=0,lightBuffer=false;
+function sizeBattleLayer(){
+  const density=terrainLayout.pxHeight/H;
+  const scale=lightBuffer?Math.min(density,Math.max(.68,Math.min(.88,density*.74))):density;
+  const w=lightBuffer?Math.round(scale*viewSpan):terrainLayout.pxWidth;
+  const h=lightBuffer?Math.round(scale*H):terrainLayout.pxHeight;
+  if(canvas.width!==w || canvas.height!==h){canvas.width=w;canvas.height=h;}
+  ctx.setTransform(w/viewSpan,0,0,h/H,-viewLeft*w/viewSpan,0);
+}
+function combatBudget(now,dt){
+  const s=game.siege;
+  const busy=s.spellShows.length>=4 || (s.contacts?.length||0)>=16 ||
+    (s.fields.length && game.enemies.length>=24);
+  if(busy)lastBusyFrame=now;
+  slowFrames=busy && dt>.032?Math.min(5,slowFrames+1):Math.max(0,slowFrames-.45);
+  if((!lightBuffer && slowFrames>=3) || (lightBuffer && now-lastBusyFrame>850)){
+    lightBuffer=!lightBuffer;
+    sizeBattleLayer();
+  }
+}
 function resizeBattlefield(newRun=false) {
   const {width,height}=stage.getBoundingClientRect();
   if(!width || !height)return;
@@ -86,14 +108,12 @@ function resizeBattlefield(newRun=false) {
   modelScale=clamp(.89/scale,1.10,1.48);
   const density=Math.min(2,4608/viewSpan,Math.max(.65,scale*(window.devicePixelRatio||1)));
   const pxWidth=Math.round(viewSpan*density),pxHeight=Math.round(H*density);
-  if(canvas.width!==pxWidth || canvas.height!==pxHeight){
-    canvas.width=pxWidth;canvas.height=pxHeight;
-  }
-  ctx.setTransform(pxWidth/viewSpan,0,0,pxHeight/H,-viewLeft*pxWidth/viewSpan,0);
+  if(newRun===true){lightBuffer=false;slowFrames=0;}
   if(game)measureIngress();
   const extra=Math.max(fieldExtension,-viewLeft);
   if(!terrainLayout || terrainLayout.span!==viewSpan || terrainLayout.extra!==extra || terrainLayout.pxWidth!==pxWidth || terrainLayout.pxHeight!==pxHeight){
     terrainLayout={span:viewSpan,offset:-viewLeft,extra,pxWidth,pxHeight};
     drawTerrain();
   }
+  sizeBattleLayer();
 }

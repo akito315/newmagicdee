@@ -1184,3 +1184,10 @@ html.touch-device, #training:not(:empty) {
   border-block:1px solid #efd39b99;pointer-events:none;white-space:nowrap;
 }
 #hud .skill-pips .phase-pip.filled {background:#f0d6ff;box-shadow:0 0 4px #a444ff;}
+
+#stage.mouse-aim #world { cursor:crosshair; }
+
+#combo-burst {
+  position:absolute; top:50%; left:50%; width:min(52%,102cqh); height:auto;
+  pointer-events:none; opacity:.3; transform:translate(-50%,-50%);
+}

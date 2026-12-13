@@ -64,7 +64,7 @@ const {chromium}=require('playwright');
   soundscape.play=name=>sequence.push(name);
   soundscape.alert=name=>sequence.push(name);
   for(const factor of [1.9,2,2,2.1,4.1,3.8,3.8,1.9,1.7])comboHud(game,factor,false);
-  assert(sequence.join(',')==='mult,milestone,mult,milestone,decline,decline','rate '+sequence);
+  assert(sequence.join(',')==='half,milestone,mult,milestone,decline,decline','rate '+sequence);
   soundscape.play=previous;soundscape.alert=alert;
   const simulated=[];
   for(const hp of [450,700]){

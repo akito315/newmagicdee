@@ -11,7 +11,7 @@ function startSignatureRite(cast,type){
     const tower=nearest(point,game.siege.units,30);
     if(tower)point=nearest(tower,game.enemies,towerRange()) || point;
   }
-  game.riteEffects.push({node,x:point.x,y:point.y,angle:cast.angle,start:game.time,
+  game.riteEffects.push({node,mapOnly:cast.mapOnly,x:point.x,y:point.y,angle:cast.angle,start:game.time,
     radius:riteSizes[node.depth],power:rankedPower(cast,ritePowers[node.depth]*game.power*cast.damageRate*multiplier()),
     weights:cast.weights,mask:cast.elementMask,color:elements[cast.element].light,hits:0});
 }
@@ -26,7 +26,8 @@ function updateSignatureRites(){
       for(const enemy of game.enemies){
         if(enemy.hp<=0 || distance(rite,enemy)>rite.radius+enemy.radius)continue;
         markImpact(enemy,rite.mask);
-        strike(enemy,power*spellAffinity(rite.weights,enemy),rite.color,.35,rite.node.name);
+        if(rite.mapOnly && enemy.contact)enemy.contact.mapOnly=true;
+        strike(enemy,power*spellAffinity(rite.weights,enemy),rite.color,.35,rite.node.name,rite.mapOnly);
         if(enemy.hp<=0)continue;
         if(role===1)enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+.6*controlScale(enemy));
         if(role===2){enemy.shot=Math.max(enemy.shot || 0,1.2*controlScale(enemy));enemy.aimAngle=null;}

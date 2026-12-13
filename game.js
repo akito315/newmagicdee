@@ -42,6 +42,14 @@ const baseWalkway=baseWallBottom-baseWallTop;
 const wallShift=baseWalkway*.15;
 const WALL_TOP=baseWallTop+wallShift;
 const WALL_BOTTOM=WALL_TOP+baseWalkway*1.125;
+// The front parapet is in the terrain artwork, above the walkable surface.
+// Only map-wide spell layers use this limit. It never changes hit testing.
+const MAP_FX_EDGE=Math.floor(WALL_TOP-34);
+function overField(draw,item,time){
+  ctx.save();ctx.beginPath();ctx.rect(viewLeft,0,viewSpan,MAP_FX_EDGE);ctx.clip();
+  draw(item,time);
+  ctx.restore();
+}
 const walkableWall = {left: LEFT + 24, right: RIGHT - 24, top: WALL_TOP + 18, bottom: WALL_BOTTOM - 14};
 const CAST_LIMIT = 685;
 const TAU = Math.PI * 2;
@@ -144,6 +152,34 @@ let touchMove = { x: 0, y: 0 };
 let padMove = { x: 0, y: 0 };
 const relativeAimSensitivity = .8;
 let padAim = null;
+let mouseAim=false, mousePosition=null;
+function liveHandAim(){
+  if(mouseAim)return mousePosition?pointFromEvent(mousePosition):
+    {x:game.player.x,y:game.player.y-260};
+  return thumbAim?.point || padAim || (pointer?.tray ? null : pointer?.point);
+}
+function stopMouseAim(){
+  mouseAim=false;
+  stage.classList.remove('mouse-aim');
+}
+function startMouseAim(){
+  if(mouseAim || game.siege.placing || wallAim || towerHold)return;
+  const spell=spells[handType(chosenCards())];
+  if(!spell)return reject('請先選好合法牌型');
+  if(game.player.mana<spell.cost)return reject('MP 不足');
+  mouseAim=true;
+  stage.classList.add('mouse-aim');
+}
+function trackMouse(event){
+  if(event.pointerType==='mouse') mousePosition={clientX:event.clientX,clientY:event.clientY};
+}
+document.addEventListener('pointermove',trackMouse,true);
+canvas.addEventListener('pointerdown',event=>{
+  if(!mouseAim || event.pointerType!=='mouse' || event.button!==0 || mode!=='playing' ||
+      orientationBlocked || game.transition || game.siege.placing || wallAim || pointer || thumbAim)return;
+  event.preventDefault();
+  castAt(pointFromEvent(event));
+});
 let thumbAim = null;
 let padCursor = -1;
 let handStickHeld = false;
@@ -216,6 +252,7 @@ function updateJoystick(event) {
 function useGamepad(active) {
   if (padActive === active) return;
   if(active && guideInput && guideInput!=='pad' && guideInput!=='range')resetHudGuide();
+  if(active)stopMouseAim();
   padActive = active;
   stage.classList.toggle('using-gamepad', active);
   if (game) refreshSelection();
@@ -227,6 +264,8 @@ coarsePointer.addEventListener('change', () => {
 });
 portrait.addEventListener('change', syncOrientation);
 document.addEventListener('pointerdown', event => {
+  trackMouse(event);
+  if(event.target!==canvas || event.pointerType!=='mouse')stopMouseAim();
   if (event.pointerType === 'touch' && !touchDevice) {
     touchDevice = true;
     syncOrientation();
@@ -1093,6 +1132,7 @@ function overElement(event, element) {
 }
 
 function clearPointer() {
+  stopMouseAim();
   if (pointer && stage.hasPointerCapture(pointer.id)) stage.releasePointerCapture(pointer.id);
   pointer = null;
   stage.classList.remove('dragging');
@@ -1403,6 +1443,7 @@ function castAt(point, cards = chosenCards()) {
   if (!aim.legal) return reject('超出施法範圍');
   if (game.player.mana < spell.cost) return reject('Mana 不足');
   if (castStillCooling(true)) return;
+  stopMouseAim();
   const siege = game.siege;
   if(type==='four')faceDirection(game.player,0,-1);
   else faceDirection(game.player, point.x - game.player.x, point.y - game.player.y);
@@ -1423,8 +1464,13 @@ function castAt(point, cards = chosenCards()) {
   game.handsPlayed++;
   soundscape.hero(game.handsPlayed%3===2?'draw':'cast');
   scoreTier(type);
+  cast.mapOnly=type==='royal'||!!fieldType(type,cards);
   if (game.spellCombo && runRandom() < .5) {
     game.followUps.push({cast:{...cast,point:{...point}}, type, cards:cards.slice(), echoes:echoes.filter(e=>e.clone.spellCombo), due:game.time+.35});
+  }
+  if(cast.mapOnly){
+    const debris=dispelBarrage();
+    if(type==='flush' && element===3)cast.dispelled=debris;
   }
   startSignatureRite(cast,type);
   triggerHandDevices(cast,type,cards);
@@ -1501,6 +1547,18 @@ function advanceCasts() {
       applyEnemyDamage(enemy,cast.echo ? damage*cloneOutput : damage,cast.echo ? '分身' : '手牌法術');
       if(gills)for(const g of gills)g.charge+=before-enemy.hp;
       markImpact(enemy,cast.elementMask);
+      if(enemy.contact){
+        const contact=enemy.contact;
+        if(cast.mapOnly)contact.mapOnly=true;
+        if(contact.dir==null){
+          const radial=cast.spell.shape==='area',o=radial?cast.point:cast.origin;
+          contact.dir=sweep?(enemy.x>=o.x?0:Math.PI):Math.atan2(enemy.y-o.y,enemy.x-o.x);
+          if(cast.spell===spells.straight){
+            const d=(enemy.x-o.x)*Math.cos(cast.angle)+(enemy.y-o.y)*Math.sin(cast.angle);
+            contact.dir=cast.angle+Math.atan(65*TAU/cast.reach*Math.cos(TAU*d/cast.reach));
+          }
+        }
+      }
       if(enemy.part){if(enemy.hp<=0)defeat(enemy);continue;}
       snakeBounce(cast,enemy,cast.echo ? damage*cloneOutput : damage);
       if (cast.elementMask & (cast.elementMask-1)) {
@@ -1518,7 +1576,8 @@ function advanceCasts() {
       game.hit += cast.hitRate;
       game.missTimer = 0;
       cast.totalHits++;
-      addSparks(enemy.x, enemy.y, elements[cast.element].light, 5);
+      if(cast.mapOnly && enemy.ember && cast.element===0)enemy.ember.mapOnly=true;
+      addSparks(enemy.x, enemy.y, elements[cast.element].light, 5,'ember',cast.mapOnly);
       if (enemy.hp <= 0) defeat(enemy);
     }
     if (connected) soundscape.play('hit',cast.element);
@@ -1770,7 +1829,7 @@ function movePlayer(dt) {
   player.moving = travelled > 0;
   if(travelled)relicMove(travelled,player.x-previousX);
   if (player.moving) advanceStride(player, player.x-previousX, player.y-previousY);
-  const aim = thumbAim?.point || padAim || (pointer?.tray ? null : pointer?.point);
+  const aim = liveHandAim();
   if(game.siege.placing || (aim && handType(chosenCards())==='four'))faceDirection(player,0,-1);
   else if (aim) faceDirection(player, aim.x - player.x, aim.y - player.y);
   else if (game.time-(player.castAt ?? -1)>=.36) faceDirection(player, x, y);
@@ -1826,6 +1885,7 @@ function update(dt) {
     spawnBatch();
   }
   tickSiege(dt);
+  tickIceBook();
   updateFrontier(dt);
   tickRelics();
   const storm = kind => game.siege.fields.some(f=>f.kind===kind);
@@ -1836,7 +1896,8 @@ function update(dt) {
     const s = game.siege;
     if(enemy.ember && game.time>=enemy.ember.at){
       registerContact(enemy,1);
-      strike(enemy,enemy.ember.damage,'#ff9360',0,'餘燼');enemy.ember=null;
+      if(enemy.ember.mapOnly)enemy.contact.mapOnly=true;
+      strike(enemy,enemy.ember.damage,'#ff9360',0,'餘燼',enemy.ember.mapOnly);enemy.ember=null;
       if(enemy.hp<=0)continue;
     }
     const burn=enemy.fusionBurn;
@@ -2110,7 +2171,7 @@ const rewards = [
       game.siege.wallArmor++;
     }
   },
-  {name:'冰之書',icon:8,describe:()=>'水同花施放全場暴風雪',available:()=>!game.siege.ice,apply:()=>game.siege.ice=true},
+  {name:'冰之書',icon:8,describe:()=>'每棄一張未出手的水牌，隨機向一敵落下一枚冰錐，基礎水傷 '+iceBookDamage+'。',available:()=>!game.siege.ice,apply:()=>game.siege.ice=true},
   {name:'戰塔',icon:10,describe:()=>'城牆部署連射弩塔',apply:()=>addTower('tower')},
   {name:'炮塔',icon:11,describe:()=>'部署範圍轟擊炮塔',apply:()=>addTower('cannon')},
   {name:'聚能',icon:17,describe:n=>'魔法傷害 +'+n*7+'%',apply:n=>game.power+=n*.07},
@@ -2418,8 +2479,10 @@ window.addEventListener('keydown', event => {
   useGamepad(false);
   const code = event.code;
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
+  if(mode==='playing' && code==='Space')event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
+    if(mouseAim){stopMouseAim();return;}
     if(wallAim)wallAim=null;
     else if(mode==='roster'||mode==='overwrite')returnToTitle();
     else if(mode==='leave') showPauseMenu();
@@ -2433,13 +2496,14 @@ window.addEventListener('keydown', event => {
   if(mode==='playing' && game.transition){if(['Space','Enter'].includes(code))game.transition.skip=true;return;}
   if(mode==='playing' && code==='KeyX' && !event.repeat){clearSelection();return;}
   if(mode==='playing' && !event.repeat && !pointer && !thumbAim && !padAim) {
+    if(['KeyC','KeyF','KeyR','KeyQ','KeyE'].includes(code))stopMouseAim();
     if(code==='KeyT')toggleBattleSpeed();
     if(code==='KeyC') findHand();
     if(code==='KeyF') useHandShortcut();
     if(code==='KeyR')deployField();
     if(code==='KeyQ') game.siege.role===3 ? holdTower('key') : beginClone();
     if(code==='KeyE')game.extraSkill?.id==='rampart'?beginWall('key'):useExtraSkill();
-    if(code==='Space') { event.preventDefault(); if (!game.siege.placing) autoCast(); }
+    if(code==='Space')startMouseAim();
   }
   if (mode === 'playing' && !game.transition) keys.add(code);
 });
@@ -2453,6 +2517,7 @@ window.addEventListener('keyup',event=>{
 byId('skip-chapter').onclick=()=>{if(game?.transition)game.transition.skip=true;};
 byId('third-skill').onclick=deployField;
 window.addEventListener('blur', () => {
+  stopMouseAim();
   if (!orientationBlocked && mode === 'playing') pause();
 });
 
@@ -2476,12 +2541,12 @@ function ellipse(x, y, rx, ry, color) {
   ctx.fill();
 }
 
-function addSparks(x, y, color, count, shape = 'ember') {
+function addSparks(x, y, color, count, shape = 'ember', mapOnly=false) {
   for (let index = 0; index < count; index++) {
     const angle = random(0, TAU);
     const speed = random(18, 133);
     const life = random(.21, .52);
-    game.particles.push({
+    game.particles.push({mapOnly,
       x, y, color, shape, size: random(1.5, 4), life, maxLife: life,
       vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 19,
     });
@@ -2490,6 +2555,7 @@ function addSparks(x, y, color, count, shape = 'ember') {
 
 function drawParticle(particle) {
   const { x, y, size, shape, color } = particle;
+  if(particle.mapOnly && y+size*2>=MAP_FX_EDGE)return;
   ctx.globalAlpha = Math.max(0, particle.life / particle.maxLife) * .75;
   if (shape === 'drop') ellipse(x, y, size * .67, size * 1.2, color);
   else if (shape === 'shard') polygon([[x - size, y - 2], [x + 2, y - size], [x + size, y + size]], color);
@@ -2814,7 +2880,7 @@ function traceShape(g) {
 
 function drawAim() {
   if (thumbAim?.placing || thumbAim?.cancel) return;
-  const point = thumbAim?.point || padAim || (pointer?.tray ? null : pointer?.point);
+  const point = liveHandAim();
   if (!point) return;
   const cards=chosenCards(), type=handType(cards);
   const spell=spells[type];
@@ -2858,7 +2924,13 @@ function drawAim() {
   ctx.moveTo(point.x, point.y - 13);
   ctx.lineTo(point.x, point.y + 13);
   ctx.stroke();
-  if(weather){
+  if(mouseAim){
+    const x=clamp(point.x,LEFT+72,RIGHT-72),y=clamp(point.y+32,46,WALL_BOTTOM-18);
+    ctx.font='bold 15px sans-serif';ctx.textAlign='center';
+    ctx.lineWidth=3;ctx.strokeStyle='#101722';
+    const prompt=legal?(weather?'左鍵施放 · 全場':'左鍵施放'):(aim.legal?'MP 不足':'超出範圍');
+    ctx.strokeText(prompt,x,y);ctx.fillStyle=legal?'#b4ffdf':'#ffadab';ctx.fillText(prompt,x,y);
+  }else if(weather){
     ctx.font='bold 14px sans-serif';
     ctx.fillStyle='#101722e8';ctx.fillRect(point.x+13,point.y-24,40,20);
     ctx.fillStyle=legal?'#c1f4df':'#ffadab';ctx.fillText('全場',point.x+18,point.y-9);
@@ -2881,8 +2953,14 @@ function render(time) {
   drawFalls(time);
   for (const drop of game.drops) drawLoot(drop,time);
   for (const enemy of game.enemies.slice().sort((a,b)=>a.y-b.y)) drawEnemy(enemy, time);
-  for (const effect of game.siege.spellShows) drawBattleSpell(effect,time);
-  for (const rite of game.riteEffects)drawSignatureRite(rite,time);
+  for (const effect of game.siege.spellShows){
+    if(effect.geometry?.spell===spells.royal)overField(drawBattleSpell,effect,time);
+    else drawBattleSpell(effect,time);
+  }
+  for(const rite of game.riteEffects){
+    if(rite.mapOnly)overField(drawSignatureRite,rite,time);
+    else drawSignatureRite(rite,time);
+  }
   for (const particle of game.particles) drawParticle(particle);
   if(game.frostPulse!==undefined && time-game.frostPulse<.65){
     const t=clamp((time-game.frostPulse)/.65,0,1);
@@ -2897,10 +2975,14 @@ function render(time) {
     }
     ctx.restore();
   }
+  drawIceBook(time);
   paintDuoFx(time);
   drawAcademyTechnique(time);
   drawFrontierWarnings(time);
-  for(const contact of game.siege.contacts||[])impactArtAt(contact,time);
+  for(const contact of game.siege.contacts||[]){
+    if(contact.weather || contact.mapOnly)overField(impactArtAt,contact,time);
+    else impactArtAt(contact,time);
+  }
   for(const enemy of game.enemies)drawHazards(enemy,time);
   drawMortars(time);
   if(game.wardUntil>time){
@@ -3021,6 +3103,7 @@ function frame(now) {
   lastTime = now;
   pollGamepad(dt);
   if (!orientationBlocked && mode === 'playing') {
+    combatBudget(now,dt);
     if(wallAim?.input==="key")shiftWall(+keys.has("ArrowRight")-keys.has("ArrowLeft"),+keys.has("ArrowDown")-keys.has("ArrowUp"),dt);
     const focused=focusSetting.checked && assistPointer===null && !game.transition &&
       (wallAim || selected.size>0 || (thumbAim?.placing && !thumbAim.cancel) || game.siege.placing);

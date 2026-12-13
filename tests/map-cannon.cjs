@@ -35,9 +35,9 @@ console.log(await page.evaluate(async()=>{
    fresh(role);
    const p=game.player;p.hp=10;p.mana=0;
    for(let n=0;n<100;n++)update(.01);
-   assert(Math.abs(p.hp-18)<.001&&p.mana===2,'stationary');
+   assert(Math.abs(p.hp-13)<.001&&p.mana===2,'stationary');
    keys.add('KeyD');for(let n=0;n<100;n++)update(.01);keys.clear();
-   assert(Math.abs(p.hp-18.4)<.001&&p.mana===3,'moving');
+   assert(Math.abs(p.hp-13.4)<.001&&p.mana===3,'moving');
    const echo={...p,hp:10,moving:false};recoverActor(echo,game,game.siege,.5);
    assert(echo.hp===10.2,'echo');
    for(let el=0;el<4;el++){
@@ -54,7 +54,7 @@ console.log(await page.evaluate(async()=>{
        advanceCasts();render(game.time);game.time+=.15;
      }
      assert([a,b,c].every(e=>e.hp<9999),'flanks '+role+' '+el);
-     if(el===1)assert(a.y===100 && game.casts.length===0,'single tide');
+     if(el===1)assert(a.y===195 && !game.casts.length && game.siege.fields[0]?.kind==='frost','blizzard without book or knockback');
      else assert(game.hit>=12,'4 pulses');
    }
  }

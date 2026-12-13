@@ -134,7 +134,7 @@ const soundscape=(()=>{
   function quiet(on){soft=on;if(context)level('music');}
   const weatherCues={
     fire:['hiss',.78,'stone',1.19],frost:['chime',1.43,'hiss',.84],
-    tide:['splash',.72,'tail',.78],gale:['wing',.82,'hiss',1.18],
+    gale:['wing',.82,'hiss',1.18],
     quake:['stone',.62,'stone',.89],sand:['hiss',.57,'scurry',.72]
   };
   function play(name,element=0,weather=null){
@@ -174,6 +174,9 @@ const soundscape=(()=>{
       sample('warning',now,.88,.44);
       sample('warning',now+.245,1.18,.45);
       sample('gate',now+.49,.74,.22);
+    }else if(kind==='half'){
+      sample('chime',now,1.21,.20);
+      sample('chime',now+.078,1.62,.17);
     }else if(kind==='decline' && now-(last.get('bossAlert')??-10)>.68){
       sample('break',now,.81,.21);
       sample('chime',now,1.02,.19);

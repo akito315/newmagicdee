@@ -9,9 +9,9 @@ const handRecipes={
 };
 const handNames={pair:'對子',house:'骷髏（葫蘆）'};
 const fieldRecipes={
-  fire:['火同花','六秒火雨，愈落愈痛。'],frost:['水同花＋冰之書','持續低傷害，全軍移速減半。'],
+  fire:['火同花','六秒火雨，愈落愈痛。'],frost:['水同花 3 MP 或水同花順 5 MP','無須增幅。持續低傷，移速 −50%，飛行單位免疫減速。'],
   quake:['土同花','震擊全軍，推遲射擊及攻城。'],gale:['風同花','起風一刻及其後每秒，清除場上敵彈。'],
-  tide:['水同花順 · 5 MP','一波巨浪，將全軍推後最多 95 單位。'],sand:['紫色增幅「沙塵暴」＋土風蛇（兩土三風或三土兩風）','減速 20% 並致盲，全軍暫停攻擊。']
+  sand:['紫色增幅「沙塵暴」＋土風蛇（兩土三風或三土兩風）','減速 20% 並致盲，全軍暫停攻擊。']
 };
 const bookRoles=[
   '直接打出圖示的形狀。分身會各自朝目標跟牌施法。',
@@ -78,7 +78,7 @@ function handPlate([id,spell]){
   const diagram=document.createElement('canvas');diagram.setAttribute('aria-hidden','true');
   drawRange(diagram,spell);
   article.append(top,bookNode('p',handRecipes[id],'book-recipe'),diagram,bookNode('strong',shapeMeasure(spell)),
-    bookNode('small',id==='royal'?'火、土、風各 4 段 · 水一浪擊退 95':spell===spells.four?'四帶依次爆破 · 起飛段無傷害':'射程 '+spell.reach+'　·　'+spell.pulses+' 段'));
+    bookNode('small',id==='royal'?'火、土、風各 4 段 · 水為 8 秒暴風雪':spell===spells.four?'四帶依次爆破 · 起飛段無傷害':'射程 '+spell.reach+'　·　'+spell.pulses+' 段'));
   article.append(bookNode('small',rankRule[id],'book-rank'));
   return article;
 }
@@ -130,11 +130,11 @@ function showChapter(chapter){
     note='牌力按同一牌型的點數由 +0% 至 +30%。3 最小，2 最大。例：一對 3 原傷、一對 9 加 15%、一對 2 加 30%。元素克制、疲勞與連擊另計。白點是施術者，十字是瞄準點，亮色是命中範圍。四條圖向右代表正北。火餘燼 0.45 秒後 6 傷，水緩速 25% 1.4 秒，土增傷 14% 1.8 秒，風擊退 20。每 20 HIT 及每 10 Tier 各加 0.10。八牌依次加 0、1、2、4、5、6、8、12 分。四條後連出蛇或更低，滿隨機 4–7 手即 ×0.70，例第 5 手 ×2.00→×1.40。同花以上即解除。';
     grid.append(...Object.entries(spells).map(handPlate));
   } else if(chapter==='weather'){
-    note='四人都可施放。同花順選戰場內任意位置，無射程上限。其餘天候須在射程內發動，同種刷新。';
+    note='四人皆可用。出招即抵銷場上所有敵方遠攻。逆風嘯另會每秒清彈。同花順選戰場內任意位置，無射程上限。其餘天候須在射程內發動，同種刷新。';
     for(const i of [0,2,3])grid.append(bookEntry(royalNames[i],elements[i].name+'同花順　·　5 MP','全場四段，按尾牌加傷。'+['餘燼延時引爆。','','短暫破甲。','小幅擊退。'][i],elements[i].light));
     for(const [id,[recipe,detail]] of Object.entries(fieldRecipes)){
       const f=fieldStyles[id];
-      grid.append(bookEntry(f[0],recipe+'　·　'+f[2]+' 秒',detail,({fire:'#ed9970',frost:'#a1dff4',quake:'#d9b78d',gale:'#96d4b5',tide:'#90c7ed',sand:'#e9c488'})[id]));
+      grid.append(bookEntry(f[0],recipe+'　·　'+f[2]+' 秒',detail,({fire:'#ed9970',frost:'#a1dff4',quake:'#d9b78d',gale:'#96d4b5',sand:'#e9c488'})[id]));
     }
   } else if(chapter==='fusion'){
     note='同一手合法牌集齊指定元素，就會引發對應融合。傷害按牌內各元素張數加權，弱點 150%、抗性 50%、其餘 100%。每款列出兩手實例。點數可以換，出牌形狀與 MP 跟牌型。持有紫色沙塵暴增幅，土風蛇若為三土兩風或兩土三風，會改放全場沙塵暴。';

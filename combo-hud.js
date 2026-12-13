@@ -11,17 +11,40 @@ const comboHud = (() => {
   const crop = {'.':[21,24], I:[3,36], H:[0,63], T:[0,61]};
   const normal = [0,59];
   let run, hit, mult, lastTime, painted = false, moving = false, reduced;
-  let milestoneAt=-10;
+  let milestoneAt=-10, bannerAt=-10, bannerValue=0;
+  const banner=document.getElementById('combo-burst');
+  const bannerInk=banner.getContext('2d');
+  const halfBand=value=>Math.floor(Math.round(value*100)/50);
+  function centerCue(time,quiet){
+    const age=(time-bannerAt)/.72;
+    if(age<0 || age>=1 || !letters.naturalWidth){
+      if(!banner.hidden)banner.hidden=true;
+      return;
+    }
+    if(banner.hidden || banner.dataset.value!==String(bannerValue)){
+      banner.hidden=false;
+      banner.dataset.value=String(bannerValue);
+      bannerInk.clearRect(0,0,banner.width,banner.height);
+      bannerInk.save();
+      bannerInk.shadowColor='#170f08';bannerInk.shadowBlur=8;bannerInk.shadowOffsetY=5;
+      lettering('×'+bannerValue.toFixed(1),banner.width/2,20,176,banner.width-40,true,bannerInk);
+      bannerInk.restore();
+    }
+    const fade=Math.min(1,age*16,(1-age)*2.3);
+    const scale=quiet?1:1-.37*Math.exp(-age*9)*Math.cos(19*age);
+    banner.style.opacity=String(.30*fade);
+    banner.style.transform='translate(-50%,-50%) scale('+scale+')';
+  }
   let strikeAt = -10, tierAt = -10, tierDirection = 0, fading = false;
 
-  function lettering(text, x, y, height, width, gold) {
+  function lettering(text, x, y, height, width, gold, target=ink) {
     let units = 0;
     for (const c of text) units += (crop[c] || normal)[1];
     const scale = Math.min(height/84, width/units);
     let left = x - units*scale/2;
     for (const c of text) {
       const [inset, advance] = crop[c] || normal;
-      ink.drawImage(letters, alphabet.indexOf(c)*144 + inset*2, gold ? 168 : 0,
+      target.drawImage(letters, alphabet.indexOf(c)*144 + inset*2, gold ? 168 : 0,
         advance*2, 168, left, y+(height-84*scale)/2, advance*scale, 84*scale);
       left += advance*scale;
     }
@@ -45,7 +68,7 @@ const comboHud = (() => {
     const time = game.time;
     if (changed) {
       if (fresh) {
-        milestoneAt=strikeAt = tierAt = -10;
+        bannerAt=milestoneAt=strikeAt = tierAt = -10;
         tierDirection = 0;
         fading = false;
       } else {
@@ -53,6 +76,11 @@ const comboHud = (() => {
         if(count>hit)strikeAt=time;
         // Compare the displayed bands. Crossing several in one update is one cue.
         const band=value=>Math.floor(Math.round(value*100)/100);
+        const half=halfBand(factor), raised=half>halfBand(mult);
+        if(raised){
+          bannerAt=time;
+          bannerValue=half/2;
+        }else if(factor<bannerValue)bannerAt=-10;
         if(band(factor)<band(mult)){
           milestoneAt=-10;
           soundscape.alert('decline');
@@ -60,7 +88,8 @@ const comboHud = (() => {
         else if(band(factor)>band(mult)){
           milestoneAt=time;
           soundscape.play('milestone');
-        }else if(factor>mult)soundscape.play('mult');
+        }else if(raised)soundscape.alert('half');
+        else if(factor>mult)soundscape.play('mult');
         else if(count>hit)soundscape.play('combo');
         if (factor !== mult) {
           tierAt = time;
@@ -73,6 +102,7 @@ const comboHud = (() => {
       hitText.textContent = String(count);
       multText.textContent = '×' + factor.toFixed(2);
     }
+    centerCue(time,quiet);
     if (!letters.naturalWidth || !letters.complete || !ink) return;
     const step = (time-tierAt)/.58;
     const flash = Math.max(0, 1-(time-strikeAt)/.16);

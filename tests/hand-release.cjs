@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox']});
 try{
 const p=await b.newPage({viewport:{width:844,height:390},hasTouch:true,isMobile:true});
-const errors=[];p.on('pageerror',e=>errors.push(e.message));
+const errors=[];p.on('pageerror',e=>errors.push(e.stack||e.message));
 await p.goto(process.env.GAME_URL||'http://127.0.0.1:8160/');
 await p.tap('#start');await p.tap('.hero-0');await p.tap('.hero-0');await p.tap('.choices button');
 for(const quiet of [false,true]){
@@ -28,7 +28,10 @@ for(const quiet of [false,true]){
    const rise=start-played.getBoundingClientRect().top;
    check(quiet?rise===0:rise>7,'rise '+rise);
    const mask=ghosts.style.maskImage;pos.x=multi?RIGHT-160:RIGHT-50;
-   game.bullets.push({x:pos.x+4,y:pos.y,r:6});game.mortars.push({x:pos.x,y:pos.y,r:23});shieldRelease();
+   // Use complete projectiles. A frame may run between the two motion settings.
+   attack({skin:1,element:0,x:pos.x+4,y:pos.y,hp:1},Math.PI/2,[0]);
+   planVolley({skin:7,element:1,x:pos.x,y:220,hp:1},Math.PI/2);
+   shieldRelease();
    check(mask!==ghosts.style.maskImage && ghosts.style.maskImage.includes('gradient'),'mask');
    check([...ghosts.querySelectorAll('*')].every(n=>getComputedStyle(n).pointerEvents==='none'),'hit test');
    const rect=byId('find-hand').getBoundingClientRect();

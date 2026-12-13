@@ -392,15 +392,15 @@ function summon(point) {
   s.placing=false;
 }
 
-const royalNames=['焚天星雨','退潮巨浪','地脈崩裂','白虎風暴'];
+const royalNames=['焚天星雨','暴風雪','地脈崩裂','白虎風暴'];
 const fieldStyles = {
   frost:['暴風雪',4,8,3], sand:['沙塵暴',6,8,3], fire:['天火雨',0,6,7],
-  tide:['退潮巨浪',1,1,28], gale:['逆風嘯',3,4,6], quake:['裂地震波',2,1,34],
+  gale:['逆風嘯',3,4,6], quake:['裂地震波',2,1,34],
 };
-function fieldType(type, cards, ice=game.siege.ice) {
+function fieldType(type, cards) {
   const element = cards[0]?.element;
-  if (type === 'flush') return ['fire', ice ? 'frost' : null, 'quake','gale'][element];
-  if (type === 'royal' && element === 1) return 'tide';
+  if (type === 'flush') return ['fire', 'frost', 'quake','gale'][element];
+  if (type === 'royal' && element === 1) return 'frost';
   if (type === 'straight' && cards.every(c => c.element >= 2)) {
     const earth = cards.filter(c => c.element === 2).length;
     if (game.siege.sand && (earth === 2 || earth === 3)) return 'sand';
@@ -425,14 +425,14 @@ function applyEnemyDamage(enemy, amount, source) {
   }
 }
 
-function strike(enemy, amount, color, hit = 1, source = '普通攻擊') {
+function strike(enemy, amount, color, hit = 1, source = '普通攻擊', mapOnly=false) {
   if (enemy.hp <= 0) return;
   applyEnemyDamage(enemy,amount,source);
   enemy.flash = .12;
   if(enemy.part){if(enemy.hp<=0)defeat(enemy);return;}
   game.hit += hit;
   game.missTimer = 0;
-  addSparks(enemy.x,enemy.y,color,4);
+  addSparks(enemy.x,enemy.y,color,4,'ember',mapOnly);
   if (enemy.hp <= 0) defeat(enemy);
 }
 
@@ -569,22 +569,50 @@ function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source
   weaponImpact(weapon,origin,enemy,weapon.pierce ? weapon.damage*.65*power : 3*power,weapon.element,autoRange,source);
 }
 
+// One defensive pulse per successful hand. Echoes and recurring damage
+// are not new hands. In-flight components must not pay out kills or loot.
+const rangedArts=new Set([16,17,19,20,22,23,25,29,30,31,32,33,36,37]);
+function dispelBarrage(){
+  const t=game.time;
+  const shards=game.bullets.slice(0,48).map(b=>({x:b.x,y:b.y,start:t}));
+  game.bullets.length=game.mortars.length=game.volley.length=0;
+  if(game.rays)game.rays.length=0;
+  for(const e of game.enemies){
+    if(e.hp<=0)continue;
+    if(e.part){
+      // Moving or planted ranged payloads have their own HP and timers.
+      if(['ball','coal','pod','hive','root'].includes(e.part)){
+        e.hp=0;
+        if(shards.length<48)shards.push({x:e.x,y:e.y,start:t});
+      }
+      continue;
+    }
+    if(e.shooter && (e.aimAngle!=null || e.lockedFan || e.shot<=(e.boss?.72:.55))){
+      e.aimAngle=null;e.lockedFan=null;
+      e.shot=e.boss?1.2:game.wave<3?2.5:1.6;
+    }
+    if(e.telegraph && rangedArts.has(e.skin) && !e.telegraph.bite){
+      e.telegraph=null;e.nextArt=t+3.4;
+    }
+  }
+  game.enemies=game.enemies.filter(e=>e.hp>0 || !e.part);
+  return shards;
+}
 function pulseField(field) {
   const [,art,,power] = fieldStyles[field.kind];
-  soundscape.play('element'+({frost:2,sand:12,fire:1,tide:2,gale:8,quake:4})[field.kind]);
+  soundscape.play('element'+({frost:2,sand:12,fire:1,gale:8,quake:4})[field.kind]);
   if (field.kind === 'gale'){
-    field.shards=game.bullets.slice(0,48).map(({x,y})=>({x,y,start:game.time}));
+    if(game.bullets.length)field.shards=game.bullets.slice(0,48).map(({x,y})=>({x,y,start:game.time}));
     game.bullets.length=0;
   }
   for (const enemy of game.enemies) {
     if (enemy.hp <= 0) continue;
-    if (field.kind === 'tide') enemy.y = Math.max(24,enemy.y-95*controlScale(enemy));
     if (field.kind === 'quake') { enemy.shot = Math.max(enemy.shot,1.5*controlScale(enemy)); enemy.siegeTime = game.time+2*controlScale(enemy); }
-    const contactMask={frost:2,sand:12,fire:1,tide:2,gale:8,quake:4}[field.kind];
+    const contactMask={frost:2,sand:12,fire:1,gale:8,quake:4}[field.kind];
     registerContact(enemy,contactMask,false,field.kind);
     const ramp = field.kind === 'fire' ? 1 + .2*(game.time-field.start) : 1;
     const hp=enemy.hp;
-    strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0]);
+    strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0],true);
     for(const gill of enemy.telegraph?.gills||[])if(!gill.done)gill.charge+=hp-enemy.hp;
   }
 }
@@ -592,7 +620,7 @@ function prepareEchoes(type,cards,weights) {
   return game.siege.clones.filter(c=>c.hp>0 && c.end>game.time).map(clone=>{
     const rates=cardRates(weights,clone.fatigue,clone.weapon);
     clone.fatigue=nextFatigue(clone.fatigue,weights);
-    return {clone,rates,weather:fieldType(type,cards,clone.ice)};
+    return {clone,rates,weather:fieldType(type,cards)};
   });
 }
 
@@ -642,6 +670,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
     s.fields=s.fields.filter(f=>f.kind!==weather);
     const field={kind:weather,turn:runRandom(),weights:cast.weights,start:game.time,end:game.time+fieldStyles[weather][2],
       next:game.time+1,power:rankedPower(cast,power),hit:cast.hitRate};
+    if(weather==='gale')field.shards=cast.dispelled||[];
     s.fields.push(field);
     soundscape.play('field',cast.element,weather);
     soundscape.play('drum',2);

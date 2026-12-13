@@ -95,6 +95,54 @@ function triggerSeals(cast,cards) {
   }
 }
 
+// Ice Book uses the unspent part of the current hand. A shard tracks one
+// enemy. If that target falls before impact, pick another living enemy.
+const iceBookDamage=8;
+function iceBookTarget(){
+  const targets=game.enemies.filter(e=>e.hp>0 && !e.part);
+  if(targets.length)return targets[Math.floor(runRandom()*targets.length)];
+}
+function castIceBook(cards){
+  if(!game.siege.ice)return;
+  let order=0;
+  for(const card of game.hand){
+    if(card.element!==1 || cards.some(c=>c.id===card.id))continue;
+    const target=iceBookTarget();
+    if(!target)break;
+    const start=game.time+.048*order;
+    (game.icicles??=[]).push({target,start,at:start+.24,side:order++%2?1:-1});
+  }
+}
+function tickIceBook(){
+  if(!game.icicles?.length)return;
+  game.icicles=game.icicles.filter(s=>{
+    if(s.target.hp<=0)s.target=iceBookTarget();
+    if(!s.target)return false;
+    if(game.time<s.at)return true;
+    const e=s.target;
+    markImpact(e,2);
+    strike(e,iceBookDamage*(1+affinityFor(1,e)),elements[1].light,0,'冰之書');
+    soundscape.play('shard',1);
+    return false;
+  });
+}
+function drawIceBook(time){
+  for(const s of game.icicles||[]){
+    if(time<s.start || time>=s.at)continue;
+    const t=(time-s.start)/(s.at-s.start),p=t*t;
+    const x=s.target.x+s.side*32*(1-p),y=s.target.y-12-99*(1-p);
+    ctx.save();
+    ctx.globalAlpha=Math.min(1,t*5);
+    magicVolume.light(2,s.target.x,s.target.y-10,24,.21+.43*p);
+    if(!matchReducedMotion.matches){
+      ctx.translate(x,y);ctx.rotate(Math.PI-s.side*.31);
+      magicVolume.mist(2,0,16,32,t*.5);
+      magicVolume.crystal(2,0,16,0,5,35,t*3,0);
+    }
+    ctx.restore();
+  }
+}
+
 // Only a committed player hand pays these costs. Echoes and summoned attacks bypass this hook.
 function triggerHandDevices(cast,type,cards) {
   const d=game.devices, lv=d.levels, p=game.player;
@@ -106,6 +154,7 @@ function triggerHandDevices(cast,type,cards) {
     const e=nearest(cast.point,game.enemies,90);
     if(e){e.shot=Math.max(e.shot,controlScale(e));e.aimAngle=null;addSparks(e.x,e.y,'#c4a1ef',6,'star');}
   }
+  castIceBook(cards);
   triggerSeals(cast,cards);
   if(lv.twin && type==='pair'){
     for(const e of nearbyEnemies(cast.point,125,2)) fireDeviceShot(cast.point,e,6+2*lv.twin,1,'雙星引線');

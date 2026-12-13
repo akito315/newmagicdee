@@ -6,7 +6,7 @@ const reflectedLight=(()=>{
   const relief=surface(),paint=surface(),sprites=new Map();
   const map=relief.getContext('2d',{willReadFrequently:true});
   const brush=paint.getContext('2d');
-  const weatherMasks={fire:1,sand:12,tide:2,gale:8,quake:4,frost:2};
+  const weatherMasks={fire:1,sand:12,gale:8,quake:4,frost:2};
   let sx,sy;
   function rebuild(){
     const scale=Math.min(.48,760/viewSpan,terrain.width/viewSpan);
@@ -44,9 +44,9 @@ const reflectedLight=(()=>{
     const quiet=matchReducedMotion.matches;
     const mobile=canvas.height<=720||modelScale>1.25;
     const sources=[];
-    function add(m,x,y,r,gain,aspect=.68){
+    function add(m,x,y,r,gain,aspect=.68,field=false){
       if(!spellMaterials[m]||gain<=.015||r<1)return;
-      sources.push({m,x,y,r,gain,aspect,score:r*gain});
+      sources.push({m,x,y,r,gain,aspect,field,score:r*gain});
     }
     for(const f of spellShows){
       const age=time-f.start-(f.contributors?.18:0);
@@ -59,9 +59,9 @@ const reflectedLight=(()=>{
         continue;
       }
       const o=g.origin;
-      add(m,o.x,o.y,108,power*Math.max(0,1-t*3));
+      if(g.spell.shape!=='global')add(m,o.x,o.y,108,power*Math.max(0,1-t*3));
       if(g.spell.shape==='global'){
-        for(let i=1;i<=3;i++)add(m,LEFT+(RIGHT-LEFT)*(i-.5)/3,WALL_TOP*.51,295,power*.64);
+        for(let i=1;i<=3;i++)add(m,LEFT+(RIGHT-LEFT)*(i-.5)/3,MAP_FX_EDGE*.51,295,power*.64,.68,true);
       }else if(g.spell===spells.four){
         pathBands(g).forEach((b,i)=>{
           const onset=g.sweepTimes?g.sweepTimes[i]:.14*(i+1);
@@ -84,16 +84,16 @@ const reflectedLight=(()=>{
       for(const k of [.2,.5,.8]){
         const x=LEFT+k*(RIGHT-LEFT);
         const phase=quiet?0:Math.sin(time*3+x);
-        add(weatherMasks[f.kind],x,WALL_TOP-48,300,.41*fade*(1+.25*phase),.65);
+        add(weatherMasks[f.kind],x,MAP_FX_EDGE-76,300,.41*fade*(1+.25*phase),.65,true);
       }
     }
     for(const c of contacts){
       const age=time-c.start;
       if(age<0||age>=.8)continue;
-      add(c.mask,c.target.x,c.target.y,66+(c.target.radius||13)*2,(c.weak?.26:.61)*(1-age/.8));
+      add(c.mask,c.target.x,c.target.y,66+(c.target.radius||13)*2,(c.weak?.26:.61)*(1-age/.8),.68,c.weather||c.mapOnly);
     }
     if(!sources.length)return;
-    const budget=mobile?7:12;
+    const budget=lightBuffer?5:mobile?7:12;
     if(sources.length>budget)sources.sort((a,b)=>b.score-a.score);
     const active=sources.slice(0,budget);
     let left=paint.width,top=paint.height,right=0,bottom=0;
@@ -108,19 +108,26 @@ const reflectedLight=(()=>{
     if(w<=0||h<=0)return;
     brush.save();brush.beginPath();brush.rect(left,top,w,h);brush.clip();brush.clearRect(left,top,w,h);
     brush.globalCompositeOperation='source-over';
-    for(const {m,x,y,r,gain,aspect} of active){
+    for(const {m,x,y,r,gain,aspect,field} of active){
+      if(field){
+        brush.save();brush.beginPath();
+        brush.rect(0,0,paint.width,Math.floor(MAP_FX_EDGE*sy)-1);brush.clip();
+      }
       brush.globalAlpha=gain;
       brush.drawImage(lamp(m),(x-r-viewLeft)*sx,(y-r*aspect)*sy,2*r*sx,2*r*aspect*sy);
+      if(field)brush.restore();
     }
     brush.globalAlpha=1;brush.globalCompositeOperation='destination-in';
     brush.drawImage(relief,left,top,w,h,left,top,w,h);brush.restore();
     ctx.save();
     // A thin band of moving hot air refracts the terrain, never the HUD,
     // targeting indicators or actors. No canvas readback during play.
-    if(!quiet){
+    if(!quiet && !lightBuffer){
       const fire=active.find(p=>(p.m&1)&&p.m!==3&&p.m!==11&&p.m!==15&&p.gain>.15);
       if(fire){
         const r=Math.min(78,fire.r*.45),x=fire.x-r,y=fire.y-r*1.44;
+        ctx.save();
+        if(fire.field){ctx.beginPath();ctx.rect(viewLeft,0,viewSpan,MAP_FX_EDGE);ctx.clip();}
         ctx.globalAlpha=fire.gain*.43;
         for(let i=0;i<14;i++){
           const v=i/14,dy=y+r*v;
@@ -128,6 +135,7 @@ const reflectedLight=(()=>{
           ctx.drawImage(terrain,(x-viewLeft)*terrain.width/viewSpan,dy*terrain.height/H,
              2*r*terrain.width/viewSpan,r*terrain.height/(14*H),x+dx,dy,2*r,r/14);
         }
+        ctx.restore();
       }
     }
     ctx.globalAlpha=quiet?.25:.52;

@@ -4,42 +4,42 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#160f20">
-  <title>鋤DEE魔法守城 · 0.6d</title>
-  <link rel="stylesheet" href="game.css?v=0.6d">
-  <link rel="stylesheet" href="menu.css?v=0.6d">
-  <link rel="stylesheet" href="court.css?v=0.6d">
+  <title>鋤DEE魔法守城 · 0.6e</title>
+  <link rel="stylesheet" href="game.css?v=0.6e">
+  <link rel="stylesheet" href="menu.css?v=0.6e">
+  <link rel="stylesheet" href="court.css?v=0.6e">
   <link rel="preload" href="assets/void-court.webp" as="image">
-  <script defer src="sound-bank.js?v=0.6d"></script>
-  <script defer src="lines.js?v=0.6d"></script>
-  <script defer src="audio.js?v=0.6d"></script>
-  <script defer src="card-effects.js?v=0.6d"></script>
-  <script defer src="atlas.js?v=0.6d"></script>
-  <script defer src="siege.js?v=0.6d"></script>
-  <script defer src="battlefield-fx.js?v=0.6d"></script>
-  <script defer src="volumes.js?v=0.6d"></script>
-  <script defer src="model-art.js?v=0.6d"></script>
-  <script defer src="signature-talents.js?v=0.6d"></script>
-  <script defer src="signature-rites.js?v=0.6d"></script>
-  <script defer src="academy.js?v=0.6d"></script>
-  <script defer src="devices.js?v=0.6d"></script>
-  <script defer src="combo-hud.js?v=0.6d"></script>
-  <script defer src="skill-ui.js?v=0.6d"></script>
-  <script defer src="battle-view.js?v=0.6d"></script>
-  <script defer src="spell-paths.js?v=0.6d"></script>
-  <script defer src="reflected-light.js?v=0.6d"></script>
-  <script defer src="campaign.js?v=0.6d"></script>
-  <script defer src="strategy.js?v=0.6d"></script>
-  <script defer src="frontier.js?v=0.6d"></script>
-  <script defer src="element-art.js?v=0.6d"></script>
-  <script defer src="encounter.js?v=0.6d"></script>
-  <script defer src="relics.js?v=0.6d"></script>
-  <script defer src="duo.js?v=0.6d"></script>
-  <script defer src="game.js?v=0.6d"></script>
-  <script defer src="checkpoint.js?v=0.6d"></script>
-  <script defer src="court.js?v=0.6d"></script>
-  <script defer src="hud-guide.js?v=0.6d"></script>
-  <script defer src="grimoire.js?v=0.6d"></script>
-  <script defer src="shop.js?v=0.6d"></script>
+  <script defer src="sound-bank.js?v=0.6e"></script>
+  <script defer src="lines.js?v=0.6e"></script>
+  <script defer src="audio.js?v=0.6e"></script>
+  <script defer src="card-effects.js?v=0.6e"></script>
+  <script defer src="atlas.js?v=0.6e"></script>
+  <script defer src="siege.js?v=0.6e"></script>
+  <script defer src="battlefield-fx.js?v=0.6e"></script>
+  <script defer src="volumes.js?v=0.6e"></script>
+  <script defer src="model-art.js?v=0.6e"></script>
+  <script defer src="signature-talents.js?v=0.6e"></script>
+  <script defer src="signature-rites.js?v=0.6e"></script>
+  <script defer src="academy.js?v=0.6e"></script>
+  <script defer src="devices.js?v=0.6e"></script>
+  <script defer src="combo-hud.js?v=0.6e"></script>
+  <script defer src="skill-ui.js?v=0.6e"></script>
+  <script defer src="battle-view.js?v=0.6e"></script>
+  <script defer src="spell-paths.js?v=0.6e"></script>
+  <script defer src="reflected-light.js?v=0.6e"></script>
+  <script defer src="campaign.js?v=0.6e"></script>
+  <script defer src="strategy.js?v=0.6e"></script>
+  <script defer src="frontier.js?v=0.6e"></script>
+  <script defer src="element-art.js?v=0.6e"></script>
+  <script defer src="encounter.js?v=0.6e"></script>
+  <script defer src="relics.js?v=0.6e"></script>
+  <script defer src="duo.js?v=0.6e"></script>
+  <script defer src="game.js?v=0.6e"></script>
+  <script defer src="checkpoint.js?v=0.6e"></script>
+  <script defer src="court.js?v=0.6e"></script>
+  <script defer src="hud-guide.js?v=0.6e"></script>
+  <script defer src="grimoire.js?v=0.6e"></script>
+  <script defer src="shop.js?v=0.6e"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -47,6 +47,7 @@
   <canvas id="world" width="1280" height="720" aria-label="守城戰場"></canvas>
   <div id="focus-veil" aria-hidden="true"></div>
   <div id="hud" hidden>
+    <canvas id="combo-burst" width="760" height="216" aria-hidden="true" hidden></canvas>
     <div class="top-controls">
       <button id="pause" data-ui="pause" aria-label="暫停" title="暫停 [Esc]">Ⅱ</button>
       <button id="sound" data-ui="sound" aria-label="靜音切換" aria-pressed="false" title="靜音 [M]">♪</button>
@@ -126,9 +127,9 @@
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 9h30v22H5zM6 28l10-11 7 8 4-4 8 8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="26" cy="15" r="3" fill="currentColor"/></svg>
     </button>
     <div class="title-depth" aria-hidden="true"><i class="silk"></i><i class="planetarium"></i><i class="skyship"></i><i class="lamp"></i><i class="lamp second"></i><i class="marionette"></i></div>
-    <video id="title-film"  muted playsinline loop preload="none" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.6d" type="video/mp4"></video>
+    <video id="title-film"  muted playsinline loop preload="none" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.6e" type="video/mp4"></video>
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.6d</div>
+      <div class="eyebrow" id="version">原型 · 0.6e</div>
       <button type="button" id="roster-home" hidden aria-label="返回主目錄" title="返回主目錄 · Esc"><img src="assets/return-gate.webp" alt=""></button>
       <h1 id="heading"><img class="title-lettering" src="assets/title-lettering.webp" alt="鋤DEE魔法守城"></h1>
       <p id="subheading">CASTLE MAGIC</p>
@@ -191,8 +192,8 @@
         <p>每 20 HIT 或 10 Tier 各加 0.10 倍。連出低三階或以上的牌達 4–7 手，倍率暫乘 0.70。四條 VII 後，蛇 IV 或以下計低牌，同花 V 以上即恢復。若抽到 5 手，第五手由 ×2.00 跌至 ×1.40。</p>
         <div class="controls keyboard-help">
           <div><kbd>W A S D</kbd><span>城牆走位</span></div>
-          <div><kbd>左鍵</kbd><span>點牌選擇，拖牌瞄準</span></div>
-          <div><kbd>空白／Q</kbd><span>自動瞄準／角色技 1（E 技 2）</span></div>
+          <div><kbd>空白鍵</kbd><span>選牌後瞄準，左鍵確認或直接拖牌</span></div>
+          <div><kbd>Q／E</kbd><span>角色技 1／技 2</span></div>
           <div><kbd>X／C</kbd><span>取消牌型／找牌型</span></div>
           <div><kbd>T</kbd><span>切換戰鬥速度 1×／2×</span></div>
           <div><kbd>Esc</kbd><span>取消拖曳／暫停</span></div>

@@ -218,29 +218,33 @@ function drawChapter(){
   ctx.translate(W/2,260);
   if(!quiet){
     // The tide lifts horizontal strata, ash splits the land, the throne pulls in a spiral.
+    // Clip the source and destination so rotating shards cannot lift masonry.
+    const ground=Math.floor(WALL_TOP-62),sourceH=Math.floor(terrain.height*ground/H);
+    ctx.save();ctx.beginPath();ctx.rect(-viewSpan/2,-260,viewSpan,ground);ctx.clip();
     const inward=Math.sin(Math.PI*clamp((t-.5)/3.85,0,1));
     for(let n=0;n<22;n++){
       const q=(n+.5)/22,delta=q-.5;
       ctx.save();ctx.globalAlpha=strength*.73;
       if(i===1 || i===5){
         const wave=Math.sin(6*q-t*3);
-        ctx.translate(inward*wave*94,(H*q-260)*(1-inward*.74));
+        ctx.translate(inward*wave*94,(ground*q-260)*(1-inward*.74));
         ctx.rotate(inward*.14*wave);
-        ctx.drawImage(terrain,0,n*terrain.height/22,terrain.width,terrain.height/22,-viewSpan/2,-H/44,viewSpan,H/22+2);
+        ctx.drawImage(terrain,0,n*sourceH/22,terrain.width,sourceH/22,-viewSpan/2,-ground/44,viewSpan,ground/22+2);
       }else if(i===2 || i===4){
         const sign=n%2?1:-1;
         ctx.translate(delta*viewSpan*(1-inward*.76),inward*(118*sign+38*Math.sin(n*8+t)));
         ctx.rotate(inward*sign*.57);
-        ctx.drawImage(terrain,n*terrain.width/22,0,terrain.width/22,terrain.height,-viewSpan/44,-260,viewSpan/22+2,H);
+        ctx.drawImage(terrain,n*terrain.width/22,0,terrain.width/22,sourceH,-viewSpan/44,-260,viewSpan/22+2,ground);
       }else{
         const theta=n*TAU/22,zoom=1-inward*(.35+.46*(n%3)/2);
         ctx.rotate(inward*(n%2?1:-1)*.83);
         ctx.scale(zoom,zoom);
         ctx.beginPath();ctx.moveTo(0,0);ctx.arc(0,0,viewSpan,theta,theta+TAU/22+.002);ctx.closePath();ctx.clip();
-        ctx.drawImage(terrain,-viewSpan/2,-260,viewSpan,H);
+        ctx.drawImage(terrain,0,0,terrain.width,sourceH,-viewSpan/2,-260,viewSpan,ground);
       }
       ctx.restore();
     }
+    ctx.restore();
   }
   const pulse=quiet?1:Math.min(1,t/.9)*(1+.17*Math.sin(Math.min(1,t/2.55)*Math.PI));
   ctx.globalAlpha=Math.min(1,(4.8-t)*2,t*2);

@@ -44,7 +44,7 @@ console.log(await page.evaluate(async()=>{
  }
  const sand=[2,2,2,3,3].map((element,i)=>({element,rank:3+i}));
  assert(!fieldType('straight',sand),'locked storm');game.siege.sand=true;assert(fieldType('straight',sand)==='sand','storm unlocked');
- assert(fieldType('flush',[{element:1}],true)==='frost','ice book');
+ assert(fieldType('flush',[{element:1}])==='frost','blizzard without book');
  fresh(2);beginClone();releaseMine();let mine=game.siege.units[0];game.time=mine.placed;tickReserve(0);
  const min=blastRadius(mine);game.time+=5;assert(blastRadius(mine)===min*2,'radius');game.time+=10;assert(blastRadius(mine)===min*2,'cap');
  game.castReadyMs=0;beginClone();releaseMine();const second=game.siege.units.at(-1);game.time=second.placed;tickReserve(0);

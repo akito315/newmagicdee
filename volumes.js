@@ -140,11 +140,11 @@ const magicVolume=(()=>{
   function eruption(m,x,y,r,t,seed=0,density=6,crown=false){
     if(t<0||t>=1||r<=0)return;
     const calm=matchReducedMotion.matches;
-    const swell=1-(1-t)**4,opacity=Math.min(1,(1-t)*2.3);
+    const swell=ease(t/.52),opacity=Math.min(1,(1-t)*2.3);
     const rotation=calm?0:t*TAU;
     const R=r*(calm?.87:swell);
     ctx.save();ctx.globalAlpha*=opacity;
-    light(m,x,y,r*1.24,.72*(1-.6*t));
+    light(m,x,y,r*(.19+1.05*swell),.72*(1-.6*t));
     if(r>32&&!(m&(m-1))){
       mist(m,x,y,R*1.95,t*.71);
     }
@@ -183,7 +183,7 @@ const magicVolume=(()=>{
     layers.push({depth:0,paint:()=>{
       ctx.save();ctx.globalAlpha*=(m&(m-1)) ? .47 : .92;
       mist(m,x,y,R*1.86,t);ctx.restore();
-      bloom(m,x,y,r*2.22,t*.8,.94);
+      bloom(m,x,y,r*(.32+1.90*swell),t*.8,.94);
     }});
     layers.sort((a,b)=>a.depth-b.depth);
     for(const layer of layers)layer.paint();
@@ -304,30 +304,33 @@ const magicVolume=(()=>{
   function front(m,g,dir,w,age,t,seed,kind,echo){
     const calm=matchReducedMotion.matches;
     const o=g.origin,d=g.reach,curved=kind==='straight';
-    const end=calm?1:Math.min(1,.07+t*(curved?2.9:4.7));
+    const end=calm?1:.025+.975*ease(t/(curved?.39:.255));
+    const gather=calm?1:ease(age/.19);
+    const dissipate=1-ease((t-.54)/.46);
     const c=Math.cos(dir),s=Math.sin(dir);
     const path=k=>{
       const v=curved?65*Math.sin(k*TAU):0;
       return [o.x+c*k*d-s*v,o.y+s*k*d+c*v];
     };
     const [x,y]=path(end),[u,v]=path(end-.005),angle=Math.atan2(y-v,x-u);
-    const surge=1+.17*Math.sin(t*Math.PI*6);
-    const size=w*(.38+.62*ease(age/.16))*(kind==='triple'?2.27:kind==='single'?1.72:1.19)*surge;
+    const surge=(.88+.12*Math.sin(t*Math.PI*4))*(.4+.6*dissipate);
+    const size=w*(.18+.82*gather)*(kind==='triple'?2.27:kind==='single'?1.72:1.19)*surge;
     const profile=kind==='pair'?1:kind==='straight'?.84:.71;
     // The full path hits immediately. Let a bright narrow core connect the
     // caster and every contact on frame one, with the heavy crest following.
     if(end<1){
       ctx.save();ctx.globalAlpha*=1-ease(end);
-      beam(m,path,w*profile*.56,1,age,dir,curved?32:1);
+      beam(m,path,w*profile*.24,1,age,dir,curved?32:1);
       ctx.restore();
     }
-    beam(m,path,w*profile,(end-.085)/5,age,dir,curved?32:1);
-    filament(m,path,w,end,age,seed,curved,echo||calm?1:kind==='pair'?4:2);
+    const width=w*(.19+.81*gather)*(.48+.52*dissipate);
+    beam(m,path,width*profile,(end-.085)/5,age,dir,curved?32:1);
+    filament(m,path,width,end,age,seed,curved,echo||calm?1:kind==='pair'?4:2);
     // The broad wall rolls along the leading edge. The serpent leaves
     // alternating coils, with one leading crest instead of parallel bands.
     if(kind==='pair'){
       for(let i=-2;i<=2;i++){
-        const z=(.74+.23*Math.cos(age*13+i))*w;
+        const z=(.74+.23*Math.cos(age*13+i))*width;
         const dx=x-s*i*w*.4-c*Math.abs(i)*.18*w,dy=y+c*i*w*.4-s*Math.abs(i)*.18*w;
         mist(m,dx,dy,z*2.05,age+i*.123,z*.31);
         if(m&4)basalt(dx,dy,z*.51,z*.26,seed+i,ink(m));
@@ -339,7 +342,7 @@ const magicVolume=(()=>{
         const [x,y]=path(k);mist(m,x,y,w*(2.08-.19*i),age+.07*i,w*.22);
       }
     }
-    if(!echo&&!calm){
+    if(!echo&&!calm&&!lightBuffer){
       const count=kind==='single'?8:kind==='triple'?6:14;
       for(let j=0;j<count;j++){
         const k=(.37*j+age*.9)%1,b=j*2.4+seed;
@@ -351,7 +354,7 @@ const magicVolume=(()=>{
       }
     }
     if(!echo&&!calm){
-      const shift=Math.min(.47,age);
+      const shift=age;
       crown(m,x,y,size*2.35,shift,.78);
       if(m===1){
         const hot=ctx.createRadialGradient(x,y,0,x,y,size*.7);
@@ -374,7 +377,7 @@ const magicVolume=(()=>{
   // drawn separately on the real victims, including both flanks.
   function royalFronts(f,m,age){
     const quiet=matchReducedMotion.matches,seed=f.turn||0;
-    const w=RIGHT-LEFT,h=WALL_TOP-24;
+    const w=RIGHT-LEFT,h=MAP_FX_EDGE-24;
     if(f.echo || quiet){
       light(m,f.ox,f.oy-18,105,.55);
       if(quiet&&!f.echo)stamp(m===1?'fire':m===4?'quake':'gale',LEFT+w*.5,24+h*.5,w,h,.32,.52);
@@ -396,7 +399,7 @@ const magicVolume=(()=>{
           mist(1,x+67*z,y-145*z,75,a);
           if(t>.32)eruption(1,x,y,81,(t-.32)/.68,phase,4);
         }else if(m===4){
-          stamp('quake',x,y,415*ease(t*4),167,a,.98,.18*Math.sin(phase));
+          stamp('quake',x,y,415*ease(t*2.3),167*ease(t*3),a,.98,.18*Math.sin(phase));
           for(let k=-2;k<=2;k++){
             const rise=Math.max(0,energy-.126*Math.abs(k));
             if(rise)basalt(x+k*44,y+11*Math.sin(k+phase),rise*(57+14*Math.cos(phase+k)),rise*17,phase+k,ink(m));
@@ -428,10 +431,10 @@ const magicVolume=(()=>{
     if(g?.spell.shape==='global')royalFronts(f,m,age);
     else if(!g||g.spell.shape==='area'){
       const r=g?.size||f.blastRadius||38, royal=f.type==='royal';
-      const radius=r*(calm?1:1-(1-t)**5);
+      const radius=r*(calm?1:ease(t/.48));
       eruption(m,f.x,f.y,r,t,seed,count,royal);
       if(g){
-        crown(m,f.x,f.y,r*2.33,age,.92);
+        crown(m,f.x,f.y,.29*r+radius*2.04,age,.92);
         afterglow(m,f.x,f.y,r,age,seed,busy||f.echo);
       }
       if(g){
@@ -537,16 +540,16 @@ const magicVolume=(()=>{
     polygon(side,g);polygon([side[1],side[2],side[3],side[5]],'#211d2c4d');
   }
   function weather(f,time){
-    const age=tick(time-f.start)/30,w=RIGHT-LEFT,h=WALL_TOP-24;
+    const age=tick(time-f.start)/30,w=RIGHT-LEFT,h=MAP_FX_EDGE-24;
     const calm=matchReducedMotion.matches;
-    const m={frost:2,sand:12,fire:1,tide:2,gale:8,quake:4}[f.kind];
+    const m={frost:2,sand:12,fire:1,gale:8,quake:4}[f.kind];
     const a=calm?.31:age,seed=f.turn||0;
-    const pulse=Math.exp(-6*(a%1)),enter=Math.exp(-5*a);
+    const pulse=.5+.5*Math.cos(TAU*a),enter=Math.exp(-5*a);
     const fade=clamp((f.end-time)*4,0,1);
     const fraction=n=>n-Math.floor(n);
     const rnd=(i,n=0)=>fraction(Math.sin(21.73*i+33.31*seed+74.71*n)*25732.214);
-    const grow=calm?1:ease(a/(f.kind==='tide'||f.kind==='quake'?.23:.43));
-    const count=calm?9:game.siege.spellShows.length>=3||game.siege.fields.length>2?22:42;
+    const grow=calm?1:ease(a/(f.kind==='quake'?.23:.43));
+    const count=calm?9:lightBuffer?16:game.siege.spellShows.length>=3||game.siege.fields.length>2?22:42;
     const cx=LEFT+w*.5,cy=24+h*.5;
     // Let weather spill past the side edges without cutting hard vertical seams.
     ctx.save();
@@ -554,34 +557,30 @@ const magicVolume=(()=>{
     light(m,cx,cy,w*.61,.19*grow+.28*enter);
     ctx.globalAlpha*=.16+.84*grow;
     switch(f.kind){
-      case 'tide':{
-        // A field-wide undertow on the first frame accompanies the instant push.
-        const crest=WALL_TOP-h*(a*1.28-.045);
-        stamp('tide',cx,crest,w*1.24,h*(.23+.62*grow),a,.98);
-        stamp('tide',cx+36,crest+108,w*1.33,h*.57*grow,a+.43,.58);
-        for(let i=0;i<count;i++){
-          const x=LEFT+rnd(i)*w,y=24+rnd(i,1)*h;
-          const trail=52+118*rnd(i,3),q=Math.sin(i*31);
-          ctx.save();ctx.globalAlpha*=.55;
-          stamp('tide',x+q*17, y-95*Math.min(1,a*4),trail,trail*.6,a+i*.11,.9-a,-q*.12);
-          const s=fraction(a*1.5+rnd(i,4));
-          ellipse(x,crest-56-s*70+q*52,1.7*(1-s),4*(1-s),'#f1ffff');ctx.restore();
-        }
-        break;
-      }
       case 'frost':{
-        const x=cx+.07*w*Math.cos(a*1.22),y=cy+28*Math.sin(a);
+        const spin=a*1.22,front=calm?1:ease(a/.83);
+        const x=cx+.07*w*Math.cos(spin),y=cy+28*Math.sin(a);
+        // A continuous eye. Slower outer snow settles as the core dissipates.
+        const width=.23+.77*front;
+        ctx.save();ctx.translate(x,y);ctx.scale(width,.42+.58*front);
+        ctx.translate(-x,-y);
         stamp('frost',x,y,w*1.09,h*1.42,a,.52);
+        if(!calm)for(let j=0;j<3;j++){
+          const drift=spin*.86+j*TAU/3;
+          const r=h*(.19+.08*pulse);
+          mist(2,x+Math.cos(drift)*w*.29,y+Math.sin(drift)*h*.28,r*1.68,a+.26*j,24*pulse);
+        }
         detail(11,x,y,h*.76,a%1,-a*.67,.62,true);
         for(let i=0;i<count;i++){
           const angle=rnd(i)*TAU+a*1.9,rad=rnd(i,1)*.5;
           const u=x+w*rad*Math.cos(angle),v=y+h*rad*Math.sin(angle);
           const k=fraction(a*1.26+rnd(i,2)),height=(1-k)*128;
-          ctx.save();ctx.globalAlpha*=.69;
+          ctx.save();ctx.globalAlpha*=.69*Math.sin(Math.PI*k);
           if(i%3===0)crystal(2,u,v,height,4.8,18+10*pulse,angle,-9);
           else ellipse(u-height*.39,v-height,1.4,2.3,'#e4ffff');
           ctx.restore();
         }
+        ctx.restore();
         for(let i=0;i<7;i++){
           const x=LEFT+w*rnd(i,8),y=24+h*rnd(i,9);
           mist(2,x,y,52+104*pulse,a+i*.19);
@@ -615,7 +614,7 @@ const magicVolume=(()=>{
           const k=fraction(a*.21+i*.2+seed);
           const x=LEFT+(1.3*k-.15)*w,y=cy+h*.24*Math.sin(4*i+seed);
           detail(12,x-110,y+23,h*.79,a%1,.47,.58);
-          const r=h*(.65+rnd(i)*.53);
+          const r=h*(.65+rnd(i)*.53)*(.23+.77*ease(grow*.77+.23*rnd(i)));
           stamp('sand',x,y,r*.91,r,a+i*.27,.83,.22);
           mist(12,x-54,y+r*.27,r*.6,a+i*.42);
         }
@@ -665,8 +664,10 @@ const magicVolume=(()=>{
       case 'quake':{
         for(let i=0;i<8;i++){
           const x=LEFT+((i%4)+.5)*w*.25+54*(rnd(i,5)-.5),y=24+(i<4?.25:.75)*h+62*(rnd(i,7)-.5);
-          stamp('quake',x,y,w*(.42+.16*rnd(i,2)),h*.88,a,.63,1.7*Math.sin(i*7.9));
-          if(i%3!==0)detail(4,x,y,102+113*rnd(i,6),a,(rnd(i,3)-.5)*1.9,.72);
+          const wave=calm?1:ease((a-.026*(i%4))/.34);
+          if(!wave)continue;
+          stamp('quake',x,y,w*(.42+.16*rnd(i,2))*wave,h*.88*wave,a,.63,1.7*Math.sin(i*7.9));
+          if(i%3!==0)detail(4,x,y,(102+113*rnd(i,6))*wave,a,(rnd(i,3)-.5)*1.9,.72);
         }
         for(let i=0;i<count;i++){
           const x=LEFT+w*rnd(i),y=24+h*rnd(i,2);
@@ -681,7 +682,7 @@ const magicVolume=(()=>{
     }
     ctx.restore();
   }
-  return {bloom,spell,weather,mist,light,crystal,eruption};
+  return {bloom,spell,weather,mist,light,crystal,eruption,aerial};
   }
 
   // Draw atmospheric layers only at their native motion cadence. The
@@ -691,7 +692,7 @@ const magicVolume=(()=>{
   const sky=painter(air);
   let previous=null,frame=-1,calm=false,overlap=0;
   function weather(f,time){
-    const w=RIGHT-LEFT+210,h=WALL_TOP+22,at=LEFT-105;
+    const w=RIGHT-LEFT+210,h=MAP_FX_EDGE,at=LEFT-105;
     const rate=Math.min(game.siege.spellShows.length>=3?.44:.84,canvas.width/viewSpan);
     const width=Math.round(w*rate),height=Math.round(h*rate);
     const index=tick(time-f.start);

@@ -124,6 +124,13 @@ const checkpoint=(()=>{
       const state=unpack(save.nodes);
       if(!Number.isFinite(save.elapsed)||!Number.isFinite(save.extension))throw Error('clock');
       restoreRivalGuard(state);
+      // The removed one-shot wave already paid its damage on cast in old runs.
+      for(const a of state.augments)if(a.name==='冰之書')a.effect=rewards.find(r=>r.name===a.name).describe();
+      state.siege.fields=state.siege.fields.filter(f=>f.kind!=='tide');
+      state.siege.contacts=(state.siege.contacts||[]).filter(c=>c.weather!=='tide');
+      for(const echo of state.followUps||[]){
+        for(const e of echo.echoes||[])if(echo.cards?.[0]?.element===1 && ['royal','flush'].includes(echo.type))e.weather='frost';
+      }
       game=state;begin();revision=save.rev;
       if(game.extraSkill){
         const skill=studies.find(s=>s.id===game.extraSkill.id)??game.extraSkill;
