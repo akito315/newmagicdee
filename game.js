@@ -15,7 +15,9 @@ conductorArt.src = 'assets/puppeteer-conduct.webp';
 const conductorHands = [[43,91,116,92],[44,86,122,89],[92,94,121,82],[62,92,122,86],[61,89,118,90],[37,86,97,92],[39,82,68,94],[38,89,116,86]];
 function conductorPose(player,time) {
   const dir=player.moving && time-(player.castAt??-1)>.36 ? player.walkFacing ?? player.facing : player.facing;
-  const phase=Math.floor(time*9)%12;
+  const age=time-(player.castAt??-1);
+  const accent=age>=0&&age<.36 ? 4*Math.sin(Math.PI*age/.36)**2:0;
+  const phase=Math.floor(time*9+accent)%12;
   return {dir,phase};
 }
 const heroStrides = [];
@@ -1274,6 +1276,8 @@ function castAt(point, cards = chosenCards()) {
   } else game.messageUntil = game.time;
   startCastRecovery(.23 / (1 + game.castSpeed + (siege.charm?.haste || 0)));
   game.player.castAt = game.time;
+  game.player.poseKind='card';
+  game.player.castMask=elementMask;
   game.handsPlayed++;
   soundscape.hero(game.handsPlayed%3===2?'draw':'cast');
   scoreTier(type);
@@ -2313,33 +2317,6 @@ function drawRift(time) {
   ctx.globalAlpha = 1;
 }
 
-// The row selects the original painted gesture. Lean and compression are keyed
-// around the hips in motion and around the soles when the caster is planted.
-const castPoses = [
-  {row:1, lean:-.5, height:.99}, {row:1, lean:-1.7, height:.97},
-  {row:2, lean:-2.7, height:.95}, {row:2, lean:-1.3, height:.985},
-  {row:3, lean:3.3, height:1.045}, {row:3, lean:4.5, height:1.025},
-  {row:3, lean:2.6, height:.993}, {row:3, lean:1.4, height:1.01},
-  {row:1, lean:.65, height:1.006}, {row:0, lean:.15, height:1.002}
-];
-
-function castGesture(sprite, player, pose, moving, bob=0) {
-  const cell=sprite.naturalWidth/8, heading=player.facing*Math.PI/4;
-  const base=moving ? -9.8 : 12;
-  const lean=pose.lean*Math.sin(heading);
-  const stretch=pose.height+pose.lean*Math.cos(heading)*.0025;
-  const height=moving ? .66 : 1;
-  // Use the upright preparation during a stride; the kneeling pose requires a planted foot.
-  const row=moving && pose.row===2 ? 1 : pose.row;
-  ctx.save();
-  ctx.translate(0,base);
-  ctx.transform(1,0,-lean/(56+base),stretch,0,0);
-  ctx.translate(0,-base);
-  ctx.drawImage(cleanSheet(sprite,8,4),player.facing*cell,row*cell,cell,cell*height,
-    -35,-56-bob,70,70*height+bob);
-  ctx.restore();
-}
-
 const heroRelease=loadModel('cast-directions');
 // Eye lines are located on the idle drawings, in source pixels. No face scaling.
 const lids=[
@@ -2360,87 +2337,146 @@ function blink(player,time,breath){
     ellipse(x*scale-35,y,1.62,1.06,'#e3ab8a');ellipse(x*scale-35,y+.38,1.56,.46,'#431e28');
   }
 }
-function drawHeroAction(sprite, player, time) {
-  const cell = sprite.naturalWidth / 8;
-  const age = time - (player.castAt ?? -1);
-  const acting = age < .36;
-  const pose = acting ? castPoses[clamp(Math.floor(age/.36*10),0,9)] : null;
-  const offset=(player.bornAt??0)+(player.idlePhase??0);
-  const breath = player.moving ? 0 : 1.35 * Math.sin(time * 3+offset);
-  if(!player.moving && !acting && !matchReducedMotion.matches){
-    const shift=Math.sin(time*1.65+offset+game.siege.role);
-    const cycle=(time+offset)%(6.75+game.siege.role*.64);
-    const gesture=cycle>4 && cycle<5.1 ? Math.sin((cycle-4)*Math.PI/1.1):0;
-    ctx.translate(1.45*shift,-Math.abs(shift));
-    if(gesture && game.siege.role!==1){
-      // Upper body comes from the character's own preparation pose.
-      const reach=game.siege.role===2?-1:1;
-      ctx.translate(reach*gesture*1.2,0);
-      // One silhouette at a time. Cross-fading two poses left ghost limbs.
-      ctx.rotate(reach*.04*gesture);
-      ctx.drawImage(cleanSheet(sprite,8,4),player.facing*cell,gesture>.58?cell:0,cell,cell,-35,-56-breath,70,70+breath);
-      return;
+// One planted lower body. Torso and head follow a separate support curve.
+// Idle breathing is taken up at the waist, leaving the face at native scale.
+function bodyMotion(p,time){
+  const role=game.siege.role, angle=p.facing*Math.PI/4;
+  const moving=p.moving, phase=(p.walkPhase||0)*TAU, quiet=matchReducedMotion.matches;
+  const t=time+(p.idlePhase??0)+(p.bornAt??0);
+  const summon=role===1&&(p.puppetPoseAt??-1)>(p.castAt??-1);
+  const age=time-((summon?p.puppetPoseAt:p.castAt)??-1),acting=age>=0&&age<.36;
+  const kind=summon?'fixed':p.poseKind||'card';
+  const cue=kind==='auto'?.043:kind==='fixed'&&role===2?.09:[.068,.084,.072,.081][role];
+  const reach=acting?Math.sin(Math.PI*clamp((age-cue+.018)/(.347-cue),0,1)):0;
+  const load=acting?Math.sin(Math.PI*clamp(age/cue,0,1)):0;
+  const pulse=acting?Math.sin(Math.PI*age/.36):0;
+  const swing=(reach*[4.6,2.2,3.9,3.1][role]-load*1.7)*(kind==='auto'?.55:1);
+  const foot=Math.cos(phase);
+  const rest=Math.sin(t*(1.42+role*.1)+role);
+  const shift=moving?foot*[1.55,1,1.32,1.85][role]:1.8*rest;
+  const lift=moving?Math.sin(phase)**2*[2.4,1.42,1.98,2.2][role]:1.16*Math.sin(t*2.95+role)+.46*rest;
+  const weight=quiet?.18:1;
+  const dx=weight*(shift+Math.sin(angle)*swing);
+  const dy=weight*(-lift-.58*Math.cos(angle)*swing+load*[2.4,1.1,3,2][role]-reach*.74);
+  return {role,t,moving,phase,angle,dx,dy,age,acting,kind,cue,load,reach,pulse,quiet};
+}
+
+// Tapered, double-sided silk following the shoulder. Control points respond
+// later towards the tip. Foot contacts and spell release never move the root.
+const costumeTrim=[
+  ['#60142a','#d43233','#ff9361'],['#3c1325','#952d4c','#efbc77'],
+  ['#231f52','#696bb8','#c8c6ff'],['#163537','#34736d','#ecb655']
+];
+function drawMantle(p,m){
+  const {role,t,angle,moving,dx,dy,phase,age,acting,quiet}=m;
+  const yaw=(moving?p.walkFacing??p.facing:p.facing)*Math.PI/4;
+  const [shadow,fabric,trim]=costumeTrim[role];
+  const side=Math.sin(yaw)>.1?-1:1;
+  const wind=quiet?0:(moving?1:.42);
+  const sway=wind*Math.sin(phase+4.1*t);
+  const rise=acting&&!quiet?Math.sin(Math.PI*clamp((age-.055)/.305,0,1)):0;
+  const rootY=[-34,-19,-28,-21][role]+dy;
+  const length=[34,25,31,21][role]*(.76+.24*wind);
+  for(let i=0;i<(role===3?1:2);i++){
+    const scale=i===0?1:.74,k=i?-1:1;
+    const width=[4.6,3.6,2.7,2.35][role]*scale;
+    const x0=dx+side*5*k,y0=rootY+i*3;
+    const x1=x0+side*k*(8+2*wind);
+    const y1=y0+5+sway*k;
+    const x2=x0+side*scale*(k*15+9*wind+3*rise);
+    const y2=y0+length*.27+Math.cos(yaw)*6-4*sway*k;
+    const x3=x0+scale*(-Math.sin(yaw)*length*.55+side*(k*13+7*wind+rise*7));
+    const y3=y0+scale*(14+Math.cos(yaw)*length*.3-12*rise+wind*6*Math.sin(t*5-1.4+i));
+    const g=ctx.createLinearGradient(x0,y0,x3,y3);
+    g.addColorStop(0,shadow);g.addColorStop(.42,fabric);g.addColorStop(.63,shadow);g.addColorStop(.97,fabric);
+    ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(x0,y0);
+    ctx.bezierCurveTo(x1,y1-width,x2,y2-width,x3,y3);
+    ctx.bezierCurveTo(x2,y2+width*.6,x1,y1+width,x0,y0+width);ctx.fill();
+    ctx.strokeStyle=trim;ctx.lineWidth=.67;
+    ctx.beginPath();ctx.moveTo(x0,y0+width*.74);
+    ctx.bezierCurveTo(x1,y1+width*.54,x2,y2+width*.29,x3,y3);ctx.stroke();
+  }
+}
+
+function drawHeroAction(sprite,p,time){
+  const m=bodyMotion(p,time);
+  const {role,t,moving,angle,dx,dy,age,acting,kind,cue,reach,pulse,quiet}=m;
+  const dir=p.facing,feet=moving?p.walkFacing??dir:dir;
+  const idle=(t+role*.51)%(6.75+.64*role);
+  const flourish=!moving&&!acting&&!quiet&&idle>4&&idle<5.18;
+  const step=Math.min(9,Math.floor((p.walkPhase||0)*10));
+  const stride=moving&&strideArt(role);
+  const walking=!!stride?.naturalWidth;
+  drawMantle(p,m);
+  const cloth=role===1&&conductorArt.naturalWidth;
+  const {dir:handDir,phase}=conductorPose(p,time);
+  const releasing=acting&&age>=cue&&age<(kind==='auto'?.183:.245);
+  const fixed=acting&&kind==='fixed';
+  // Kneeling frames have their own supporting leg. Use only while stationary.
+  const planted=acting&&!moving&&!quiet&&role!==1;
+  const prepare=acting&&age<cue;
+  const low=planted&&prepare&&kind!=='auto'&&age>=cue*.33;
+  const row=low?2:releasing?3:acting&&age<.318?1:flourish&&idle<4.84?1:0;
+  const frame=(image,cols,rows,x,y)=>({
+    image:cleanSheet(image,cols,rows),w:image.width/cols,h:image.height/rows,x,y
+  });
+  const action=frame(sprite,8,4,dir,row);
+  const gait=walking?frame(stride,8,10,feet,step):action;
+  const hands=cloth?frame(conductorArt,8,12,handDir,phase):null;
+  const legs=cloth?frame(conductorArt,8,12,feet,moving?Math.floor(p.walkPhase*12)%12:0):gait;
+  const upper=hands||(!acting&&walking&&dir===feet?gait:action);
+  const segment=(art,start,end,x,y,height=end-start)=>{
+    const {image,w,h}=art;
+    ctx.drawImage(image,art.x*w,art.y*h+start*h/70,w,h*(end-start)/70,x-35,y,70,height);
+  };
+  ctx.save();
+  if(fixed&&releasing&&!moving&&heroRelease.naturalWidth){
+    // A dedicated north/south/east/west and diagonal release for each role.
+    const pose=frame(heroRelease,8,4,(dir+4)%8,role);
+    const pivot=[.19,.08,.15,.105][role]*Math.sin(angle+.68)*reach;
+    ctx.translate(dx*.58,9);ctx.rotate(quiet?0:pivot);
+    segment(pose,0,70,0,-63,68);
+  }else{
+    const hip=cloth?47:45;
+    // Compress at the waist; the head is translated rigidly. Keep stance
+    // changes above the ankles so the soles do not skate during idle.
+    const hipX=dx*.46;
+    ctx.save();ctx.translate(hipX,hip-56);
+    ctx.transform(1,0,-hipX/(70-hip),1,0,0);
+    segment(legs,hip,70,0,0);
+    ctx.restore();
+    const offset=flourish?Math.sin((idle-4)*Math.PI/1.18):0;
+    const turn=(role===2?-1:1)*(offset*1.76+reach*[1.6,.68,2.27,1.37][role]);
+    const shoulder=24;
+    const shoulderX=dx+turn*Math.cos(angle);
+    const shoulderY=-56+shoulder+dy;
+    ctx.save();ctx.translate(hipX,hip-56);
+    ctx.transform(1,0,(hipX-shoulderX)/(hip-shoulder),1-dy/(hip-shoulder),0,0);
+    segment(upper,shoulder,hip,0,shoulder-hip);
+    ctx.restore();
+    segment(upper,0,shoulder,shoulderX,shoulderY-shoulder);
+    if(!acting&&!moving&&!row){
+      ctx.save();ctx.translate(shoulderX,dy);blink(p,time,0);ctx.restore();
     }
   }
-  if (acting && game.siege.role!==1) {
-    const role = game.siege.role;
-    const colors = ['#ffad65','#ffd486','#9dbbff','#80e8ce'];
-    ctx.save();
-    ctx.globalAlpha *= (1-age/.36)*.8;
-    ctx.strokeStyle=colors[role];
-    ctx.translate(0,5);
-    ctx.scale(1,.45);
-    ctx.rotate(age*(role===2 ? -4 : 4));
-    const radius = 16+age*30;
-    ctx.lineWidth=2;
-    ctx.beginPath();
-    if (role===2) {
-      for(let i=0;i<=4;i++){const a=i*Math.PI/2;ctx.lineTo(radius*Math.cos(a),radius*Math.sin(a));}
-    } else {
-      for(let i=0;i<3;i++){const a=i*TAU/3;ctx.moveTo(radius*Math.cos(a),radius*Math.sin(a));ctx.arc(0,0,radius,a,a+1.55);}
+  ctx.restore();
+  if(acting){
+    const mask=kind==='card'&&p.castMask?p.castMask:[1,5,11,8][role];
+    const x=dx+Math.sin(angle)*[21,15,21,19][role],y=-24+dy-12*Math.cos(angle);
+    magicVolume.light(mask,x,y,18+12*reach,pulse*(quiet?.22:.53));
+    if(role===1){
+      for(const side of [-1,1]){
+        const point=conductorGrip(p,time,side,m);
+        magicVolume.light(5,point.x,point.y,11+9*reach,pulse*.63);
+      }
     }
-    ctx.stroke();ctx.restore();
   }
-  if(acting && age>.06 && age<.27 && heroRelease.naturalWidth && !player.moving){
-    const w=heroRelease.width/8,h=heroRelease.height/4;
-    const col=(player.facing+4)%8;
-    const lunge=Math.sin(Math.PI*(age-.06)/.21);
-    ctx.drawImage(cleanSheet(heroRelease,8,4),col*w+4,game.siege.role*h+5,w-8,h-10,-32,-53-2*lunge,64,64);
-    return;
-  }
-  if (game.siege.role===1 && conductorArt.naturalWidth) {
-    const {dir,phase}=conductorPose(player,time);
-    const cell=conductorArt.naturalWidth/8;
-    const step=player.moving ? Math.floor(player.walkPhase*12)%12 : 0;
-    const seam=Math.round(cell*.68);
-    ctx.drawImage(cleanSheet(conductorArt,8,12),dir*cell,phase*cell,cell,seam,-35,-56,70,70*seam/cell);
-    const legs=player.moving?player.walkFacing??dir:dir;
-    if(!player.moving&&!acting)blink(player,time,0);
-    ctx.drawImage(cleanSheet(conductorArt,8,12),legs*cell,step*cell+seam,cell,cell-seam,-35,-56+70*seam/cell,70,70*(1-seam/cell));
-    return;
-  }
-  const stride = strideArt(game.siege.role);
-  if (player.moving && stride.naturalWidth) {
-    const step = Math.min(9, Math.floor(player.walkPhase * 10));
-    const direction = player.walkFacing ?? player.facing;
-    const size = stride.naturalWidth / 8;
-    const twisting = acting || direction !== player.facing;
-    const seam = twisting ? .62 : 0;
-    ctx.drawImage(cleanSheet(stride,8,10), direction*size, (step+seam)*size, size, size*(1-seam),
-      -35, -56+70*seam, 70, 70*(1-seam));
-    if (twisting) {
-      // Hips stay over the planted leg while the shoulders turn towards the target.
-      const bob = 1 - Math.cos(player.walkPhase * TAU * 2);
-      if (pose) { castGesture(sprite,player,pose,true,bob); return; }
-      ctx.drawImage(cleanSheet(sprite,8,4), player.facing*cell, 0, cell, cell*.66,
-        -35, -56-bob, 70, 70*.66+bob);
-    }
-    return;
-  }
-  if (pose) { castGesture(sprite,player,pose,false); return; }
-  ctx.drawImage(cleanSheet(sprite,8,4), player.facing * cell, 0, cell, cell,
-    -35, -56 - breath, 70, 70 + breath);
-  blink(player,time,breath);
+}
+function conductorGrip(p,time,side,m=bodyMotion(p,time)){
+  const {dir,phase}=conductorPose(p,time);
+  const anchors=conductorHands[dir],i=side<0?0:2,t=phase*Math.PI/6;
+  return {x:(-35+70*(anchors[i]/160+side*(.016+.016*Math.cos(t))))+m.dx*.62,
+          y:-56+70*(anchors[i+1]/160-.054-side*.038*Math.sin(t))+m.dy*.51};
 }
 
 function drawMage(player, time) {
@@ -2612,6 +2648,7 @@ function render(time) {
   drawRift(time);
   if (!game) return;
   drawGroundLight(time);
+  reflectedLight.draw(time);
   drawFields();
   drawSiege(time);
   drawAim();

@@ -15,7 +15,7 @@ const magicVolume=(()=>{
   const axes=[1,2,4,8];
   const blooms=images.map((_,m)=>{
     if(!m)return null;
-    const im=new Image();im.decoding='async';im.src='assets/bloom-'+m+'.webp';return im;
+    const im=new Image();im.decoding='async';im.src='assets/bloom-'+m+'.webp?v=0.5f';return im;
   });
   function ease(x){x=clamp(x,0,1);return x*x*(3-2*x);}
   const tempests={};
@@ -92,7 +92,7 @@ const magicVolume=(()=>{
     const R=r*(calm?.87:swell);
     ctx.save();ctx.globalAlpha*=opacity;
     light(m,x,y,r*1.24,.72*(1-.6*t));
-    if(r>32){
+    if(r>32&&!(m&(m-1))){
       mist(m,x,y,R*1.95,t*.71);
     }
     const count=calm?1:r<31?2:density+(crown?5:0);
@@ -128,7 +128,8 @@ const magicVolume=(()=>{
       }});
     }
     layers.push({depth:0,paint:()=>{
-      mist(m,x,y,R*1.86,t);
+      ctx.save();ctx.globalAlpha*=(m&(m-1)) ? .47 : .92;
+      mist(m,x,y,R*1.86,t);ctx.restore();
       bloom(m,x,y,r*2.22,t*.8,.94);
     }});
     layers.sort((a,b)=>a.depth-b.depth);
@@ -155,11 +156,17 @@ const magicVolume=(()=>{
   }
   // A transient material detail sits within each volumetric front. Its size,
   // position and orientation are driven by the projected gameplay geometry.
-  function detail(m,x,y,r,phase,rotation=0,opacity=1){
+  function detail(m,x,y,r,phase,rotation=0,opacity=1,frost=false){
     if(r<1||!materialArt.naturalWidth)return;
-    const tile=m===10?1:spellMaterials[m].tile,cell=materialArt.naturalWidth/4;
+    // The historic atlas has lightning and frost at 8 and 11. A spout
+    // takes its lip from water and the storm takes its fork from lightning.
+    const tile=frost?11:m===10?1:m===11?8:spellMaterials[m].tile,cell=materialArt.naturalWidth/4;
     ctx.save();ctx.translate(x,y);ctx.rotate(rotation);
     ctx.globalAlpha*=clamp(opacity,0,1);
+    if(m===12)ctx.scale(1.3,.58);
+    if(m===10)ctx.scale(.93,.56);
+    if(m===3)ctx.scale(1.18,.92);
+    if(m===9)ctx.scale(.79,1.16);
     const size=r*(1.05+.37*Math.sin(Math.PI*clamp(phase,0,1)));
     ctx.drawImage(cleanSheet(materialArt,4,4,true),(tile%4)*cell,Math.floor(tile/4)*cell,cell,cell,-size/2,-size/2,size,size);
     ctx.restore();
@@ -170,26 +177,48 @@ const magicVolume=(()=>{
       case 1:mist(m,x,y,r*1.9,u,r*.4);break;
       case 2:stamp('tide',x,y,r*2.7,r*1.25,t,.96,a+Math.PI*.5);break;
       case 3:for(let j=0;j<3;j++)mist(3,x+Math.sin(seed+j)*r*.49,y,r*(1.3+j*.43),t+.2*j,r*(j*.39+u));break;
-      case 4:case 5:case 7:
+      case 5:
+        for(let j=0;j<5;j++){
+          const b=seed+1.2566*j;
+          mist(1,x+r*.9*Math.cos(b),y+r*.44*Math.sin(b),r*.7,t+j*.083);
+        }
+        break;
+      case 4:case 7:
         stamp('quake',x,y,r*2.9,r*1.9,t,m===4?.63:.98,a);
         for(let j=-1;j<=1;j++){
           basalt(x+r*.57*j,y+Math.cos(seed+j)*r*.27,r*(1-.39*Math.abs(j)),r*.39,seed+j,ink(m));
         }
         if(m!==4)mist(1,x,y,r*1.8,t,r*(m===7?1.07:.39));break;
-      case 6:case 14:
-        stamp('tide',x,y,r*3,r*1.7,t,m===6?.35:.87,a+1.57);
+      case 6:
+        for(let i=-2;i<=2;i++){
+          const z=r*(.36+.29*Math.sin(u*7+i));
+          basalt(x+i*.43*r,y+r*.14*Math.sin(i),z,r*(.36-.055*Math.abs(i)),i+u,ink(m));
+        }break;
+      case 14:
+        stamp('tide',x,y,r*3,r*1.7,t,.68,a+1.57);
         for(let j=0;j<3;j++){
           const phase=seed+2.1*j+u*TAU;
           basalt(x+Math.cos(phase)*r*.84,y+Math.sin(phase)*r*.49,r*.27,r*.21,phase,ink(m));
         }break;
-      case 8:case 9:case 10:
-        stamp('gale',x,y-r*.49,r*2.3,r*2.8,t,m===9?.34:.92,.18*Math.sin(seed));
-        if(m===9||m===10)for(let i=0;i<4;i++){
-          const k=u+i*.25;
-          mist(m===9?1:2,x+r*Math.sin(k*TAU)*.63,y+.2*r*Math.cos(k*TAU),r*1.3,k,r*i*.44);
+      case 8:stamp('gale',x,y-r*.49,r*2.3,r*2.8,t,.92,.18*Math.sin(seed));break;
+      case 9:
+        for(let i=0;i<5;i++){
+          const k=TAU*(u*1.63-i*.12)+seed;
+          mist(1,x+Math.sin(k)*r*(.9-.12*i),y+.23*r*Math.cos(k),r*(1.44-i*.12),t+i*.1,r*i*.44);
         }break;
-      case 11:stamp('frost',x,y,r*3.1,r*1.7,t,.9,a);break;
-      case 12:stamp('sand',x,y-r*.36,r*2.5,r*2.5,t,.97,.4*Math.cos(seed));break;
+      case 10:
+        for(let i=0;i<6;i++){
+          const k=seed-TAU*u+i*1.12;
+          const h=(i+.65)*.32,spread=.16+.26*h*h;
+          mist(2,x+r*spread*Math.sin(k),y+r*.32*spread*Math.cos(k),r*(.66+h*.41),t+i*.13,r*h);
+        }
+        stamp('tide',x,y-r*1.46,r*2.54,r*.78,t,.83,.05*Math.sin(t*9));break;
+      case 11:
+        for(let i=-1;i<=1;i++)mist(3,x+r*i*.66,y,r*1.69,t+i*.19,r*(1.23-.28*Math.abs(i)));
+        break;
+      case 12:
+        stamp('sand',x,y-r*.22,r*3.62,r*1.63,t,.86,.08*Math.sin(seed));
+        break;
       case 13:stamp('fire',x+r*.22,y-r*.68,r*1.75,r*2.67,t,.99,.3);break;
       case 15:
         for(let j=0;j<4;j++){
@@ -271,6 +300,7 @@ const magicVolume=(()=>{
     light(m,x,y,size*2.22,.78);
     aerial(m,x,y,size,age,angle,seed);
     detail(m,x,y,size*2.03,t,angle+Math.PI*.5,.88);
+    if(m&(m-1))bloom(m,x,y,size*2.56,t*.8,.85);
     if(kind==='single'||kind==='triple'){
       const el=axes.indexOf(m);
       if(el>=0)drawMagicStamp(el,1,x,y,size*2.58,angle+2.58);
@@ -282,7 +312,8 @@ const magicVolume=(()=>{
     const duration=handLifetimes[f.type]||.7;
     if(elapsed<0||elapsed>=duration)return;
     const age=tick(elapsed)/30,t=age/duration,calm=matchReducedMotion.matches;
-    const count=f.scatter?.length||6,seed=f.turn||0;
+    const busy=game.siege.spellShows.length>=4;
+    const count=busy?Math.min(4,f.scatter?.length||6):f.scatter?.length||6,seed=f.turn||0;
     ctx.save();ctx.globalAlpha*=(f.echo?.53:.95)*Math.min(1,(1-t)*2.3);
     if(!g||g.spell.shape==='area'){
       const r=g?.size||f.blastRadius||38, royal=f.type==='royal';
@@ -296,7 +327,7 @@ const magicVolume=(()=>{
           if(royal)crystal(m,x,y,r*.25*(1-t),radius*.066,radius*(.38+k*.34),a,radius*.15*Math.cos(a));
           mist(m,x,y,radius*(.38+k*.65),age+.17*i);
         }
-        detail(m,f.x,f.y,radius*1.44,t,t*.23,.93);
+        detail(m,f.x,f.y,radius*1.44,t,t*.23,(m&(m-1))?.76:.93);
         aerial(m,f.x,f.y,radius*(royal?.51:.39),age,0,seed);
       }
     }else{
@@ -317,7 +348,7 @@ const magicVolume=(()=>{
           detail(m,x,y,r*1.32,t,b+Math.PI*.5,.88);
           if(i%2===1)aerial(m,x,y,r*.48,age,b,seed+i);
         }
-        for(let j=0;j<2;j++)for(let i=0;i<11;i++){
+        for(let j=0;j<(busy?1:2);j++)for(let i=0;i<11;i++){
           const angle=a+w*(i/5-1),r=d*(.21+.51*((t*1.6+j*.53)%1));
           mist(m,o.x+r*Math.cos(angle),o.y+r*Math.sin(angle),r*.31*Math.sin(Math.PI*((t*1.6+j*.53)%1)),age+i*.03);
         }
@@ -397,7 +428,7 @@ const magicVolume=(()=>{
     const fraction=n=>n-Math.floor(n);
     const rnd=(i,n=0)=>fraction(Math.sin(21.73*i+33.31*seed+74.71*n)*25732.214);
     const grow=calm?1:ease(a/(f.kind==='tide'||f.kind==='quake'?.23:.43));
-    const count=calm?9:game?.siege.fields.length>2?22:42;
+    const count=calm?9:game.siege.spellShows.length>=3||game.siege.fields.length>2?22:42;
     const cx=LEFT+w*.5,cy=24+h*.5;
     // Let weather spill past the side edges without cutting hard vertical seams.
     ctx.save();
@@ -423,7 +454,7 @@ const magicVolume=(()=>{
       case 'frost':{
         const x=cx+.07*w*Math.cos(a*1.22),y=cy+28*Math.sin(a);
         stamp('frost',x,y,w*1.09,h*1.42,a,.52);
-        detail(11,x,y,h*.76,a%1,-a*.67,.62);
+        detail(11,x,y,h*.76,a%1,-a*.67,.62,true);
         for(let i=0;i<count;i++){
           const angle=rnd(i)*TAU+a*1.9,rad=rnd(i,1)*.5;
           const u=x+w*rad*Math.cos(angle),v=y+h*rad*Math.sin(angle);
@@ -526,7 +557,7 @@ const magicVolume=(()=>{
   let previous=null,frame=-1,calm=false,overlap=0;
   function weather(f,time){
     const w=RIGHT-LEFT+210,h=WALL_TOP+22,at=LEFT-105;
-    const rate=Math.min(game.siege.spellShows.length>=3?.54:.84,canvas.width/viewSpan);
+    const rate=Math.min(game.siege.spellShows.length>=3?.44:.84,canvas.width/viewSpan);
     const width=Math.round(w*rate),height=Math.round(h*rate);
     const index=tick(time-f.start);
     if(width!==layer.width||height!==layer.height){

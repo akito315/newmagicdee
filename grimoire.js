@@ -101,6 +101,7 @@ function fusionPlate(mask, material, suits){
     const faces=bookNode('span','','recipe-cards');
     for(const {rank,element} of cards){
       const face=bookNode('span',elements[element].name+rank,'recipe-card');
+      face.dataset.element=element;
       face.style.setProperty('--card-ink',elements[element].ink);
       face.style.backgroundPosition=((rank-3)*100/12)+'% '+(element*100/3)+'%';
       faces.append(face);

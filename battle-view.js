@@ -60,6 +60,7 @@ function drawTerrain() {
   strip(leftSeam,rightSeam-leftSeam,leftSeam);
   extension(rightSeam,rightSeam,1,127);
   strip(rightSeam,W-rightSeam,rightSeam+extra);
+  reflectedLight.rebuild();
 }
 
 let viewSpan=1280, viewLeft=0, fieldExtension=0, modelScale=1;

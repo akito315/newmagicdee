@@ -1107,3 +1107,18 @@ html.touch-device, #training:not(:empty) {
 .touch-device #clone:is([data-role="2"],[data-role="3"])::before {
   content:'';position:absolute;inset:-3px;pointer-events:auto;
 }
+
+/* Ochre paper stays visible in the centre. The first wash follows the
+   exposed shoulder of the fan. Blend only the paper, below pips and hints. */
+:is(.card,.recipe-card)[data-element="0"] { --wash: 229,78,38; }
+:is(.card,.recipe-card)[data-element="1"] { --wash: 49,141,218; }
+:is(.card,.recipe-card)[data-element="2"] { --wash: 161,99,39; }
+:is(.card,.recipe-card)[data-element="3"] { --wash: 33,171,124; }
+.card-face, .recipe-card {
+  background-image:
+    linear-gradient(113deg,rgba(var(--wash),.24),rgba(var(--wash),.06) 43%,rgba(var(--wash),.02) 69%,rgba(var(--wash),.19)),
+    radial-gradient(ellipse at 42% 50%,rgba(var(--wash),.08),rgba(var(--wash),.36) 66%,rgba(var(--wash),.56)),
+    url("assets/grimoire-deck.webp");
+  background-size: 100% 100%,100% 100%,1300% 400%;
+  background-blend-mode: multiply,color,normal;
+}

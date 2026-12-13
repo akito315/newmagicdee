@@ -480,3 +480,12 @@
   font-variant-numeric:tabular-nums; text-shadow:0 1px #271117;
 }
 .book-grid .hand-plate .book-rank {color:#efc481; margin-top:.28em}
+
+/* Tint only the backing. Keep lettering, icons and highlight strokes opaque. */
+#hud #battle-messages :is(#training,#notice,#selection):not(:empty),
+#hud #field-state:not(:empty), #combo #tier-alert, #hud-guide {
+  background: rgb(12 18 32 / 30%);
+  text-shadow: 0 1px 2px #060914, 0 -1px 2px #060914, 0 0 4px #030813;
+}
+#hud #battle-messages #notice:not(:empty) { padding:.18em .6em; border-radius:.3em; }
+#selection .rank-bonus { background:transparent; text-shadow:inherit; }

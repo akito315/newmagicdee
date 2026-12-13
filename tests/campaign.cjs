@@ -10,7 +10,7 @@ page.on('console',m=>{if(m.type()==='warning')console.log(m.text().slice(0,130))
 await page.addInitScript(()=>{
  window.samples=[];
  const fn=AudioBufferSourceNode.prototype.start;
- AudioBufferSourceNode.prototype.start=function(...args){samples.push(args[1]);return fn.apply(this,args)};
+ AudioBufferSourceNode.prototype.start=function(...args){window.sampleClock=this.context;samples.push(args[1]);return fn.apply(this,args)};
 });
 await page.goto(process.env.GAME_URL||'http://127.0.0.1:8160/');
 
@@ -82,7 +82,14 @@ console.log(await page.evaluate(async()=>{
  fresh();const before=samples.length;
  // Element impacts share a polyphony limit. Send them on distinct audio ticks.
  for(const name of Object.keys(cues)){
-   if(name.startsWith('element'))await new Promise(done=>setTimeout(done,145));
+   if(name.startsWith('element')){
+     // The mixer limits voices on the audio clock, which can lag a busy main thread.
+     const until=sampleClock.currentTime+.145,timeout=performance.now()+2000;
+     while(sampleClock.currentTime<until){
+       assert(performance.now()<timeout,'audio clock stalled at '+name);
+       await new Promise(done=>setTimeout(done,16));
+     }
+   }
    soundscape.play(name);
  }
  summary.audio=Object.entries(cues).filter(([k,vs])=>!vs.some(v=>samples.includes(v[0]))).map(([k])=>k);

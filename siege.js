@@ -297,7 +297,7 @@ function beginClone() {
     soundscape.play('field',0);soundscape.hero('skill',3);
     addClones(clonesPerCast(s));
     if(trained('mirror-mana'))game.player.mana=Math.min(game.player.maxMana,game.player.mana+1);
-    game.player.castAt=game.time;
+    game.player.castAt=game.time;game.player.poseKind='fixed';
     startFixedCooldown(cloneDuration(s) + Math.max(3, 6-s.tier));
     return;
   }
@@ -381,7 +381,7 @@ function summon(point) {
     s.deployCharges--;
   } else startFixedCooldown(3);
   startCastRecovery();
-  game.player.castAt=game.time;
+  game.player.castAt=game.time;game.player.poseKind='fixed';
   faceDirection(game.player,0,-1);
   soundscape.hero('skill',3);
   for(const site of sites) {
@@ -572,7 +572,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   if(echoes.length) cast.fusedTargets=new Set();
   for (const {clone,rates,weather} of echoes) {
     if(clone.hp<=0 || game.time>=clone.end || !s.clones.includes(clone)) continue;
-    clone.castAt=game.time;
+    clone.castAt=game.time;clone.poseKind='card';clone.castMask=cast.elementMask;
     if(weather) {
       const power=clone.power*clone.hitMultiplier*rates.damageRate*cloneOutput;
       weatherPower.set(weather,(weatherPower.get(weather) || 0)+power);
@@ -647,12 +647,12 @@ function fireAutoAttacks(actor, stats, enemy) {
     bolt(actor,enemy,4*power(),7,null,echo ? '分身' : '普通攻擊');
     stats.nextAuto=game.time+3.4/speed;
     faceDirection(actor,enemy.x-actor.x,enemy.y-actor.y);
-    actor.castAt=game.time;
+    actor.castAt=game.time;actor.poseKind='auto';
   }
   if(stats.weapon && game.time>=stats.nextWeapon) {
     weaponFire(stats.weapon,actor,enemy,power(),echo ? '分身' : stats.weapon.name);
     stats.nextWeapon=game.time+(stats.weapon.interval ?? (stats.weapon.element===3 ? 1.9 : 2.6))/speed;
-    if(echo) actor.castAt=game.time;
+    if(echo){actor.castAt=game.time;actor.poseKind='auto';}
   }
 }
 
@@ -892,10 +892,9 @@ function isOrdinaryPuppet(u) {
 
 function drawPuppetWire(u,time){
   const p=game.player,side=u.x>=p.x?1:-1;
-  const {dir,phase}=conductorPose(p,time);
-  const anchors=conductorHands[dir],i=side<0?0:2,t=phase*Math.PI/6;
-  const x=p.x+(-35+70*(anchors[i]/160+side*(.016+.016*Math.cos(t))))*modelScale;
-  const y=p.y+12+(-68+70*(anchors[i+1]/160-.054-side*.038*Math.sin(t)))*modelScale;
+  const grip=conductorGrip(p,time,side);
+  const x=p.x+grip.x*modelScale;
+  const y=p.y+12+(grip.y-12)*modelScale;
   const castAge=time-(p.castAt ?? -1);
   if(castAge>=0 && castAge<.36){
     ctx.save();ctx.globalAlpha*=1-castAge/.36;ctx.strokeStyle='#ffe1a5';ctx.lineWidth=1;
@@ -1453,6 +1452,7 @@ function musterPuppets(){
     const i=s.units.length;
     const x=game.player.x+(i%4<2 ? -1 : 1)*(puppetHeroGap+6+Math.floor(i/4)*58);
     const y=i%2 ? walkableWall.bottom : walkableWall.top;
+    game.player.puppetPoseAt=game.time;
     deployReserve(nearestPuppetSpace(null,x,y) || wallLeashPoint(x,y));
     settlePuppets();
     const unit=s.units.at(-1);

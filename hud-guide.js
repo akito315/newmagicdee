@@ -39,7 +39,20 @@ function positionGuide() {
   const left=anchor>=panel.width+16? anchor-panel.width-9 : clamp(anchor+(box.width-panel.width)/2,6,area.width-panel.width-6);
   const top=anchor>=panel.width+16 ? box.top-area.top+(box.height-panel.height)/2 : box.top-area.top-panel.height-8;
   guidePanel.style.left=left+'px';
-  guidePanel.style.top=clamp(top,6,area.height-panel.height-6)+'px';
+  let y=clamp(top,6,area.height-panel.height-6);
+  // Keep translucent instructions away from other letters, especially when
+  // a right-hand skill is inspected with a legal hand already selected.
+  const prompts=['wave','field-state','selection','training','notice'];
+  for(const id of prompts){
+    const node=byId(id);
+    if(!node?.textContent)continue;
+    const r=node.getBoundingClientRect();
+    if(r.right<=area.left+left||r.left>=area.left+left+panel.width)continue;
+    if(r.bottom<=area.top+y||r.top>=area.top+y+panel.height)continue;
+    const below=r.bottom-area.top+6;
+    if(below+panel.height<=area.height-6)y=below;
+  }
+  guidePanel.style.top=y+'px';
 }
 function refreshGuide() {
   if(!guideOwner)return;
