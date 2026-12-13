@@ -733,9 +733,9 @@ function refreshHud() {
   stat('notice', notice);
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
   const tip = touchDevice && !padActive ? '砌牌後喺手牌上滑動瞄準，放手施法；快推向上自動揀敵' : padActive ? '右搖桿左右移、上揀下取消，按住 R2 瞄準' : '拖一張牌向敵人，準星變青色就放手';
-  const suggestTower=towerHintActive(s);
+  const suggestTower=towerHintActive(s) && !s.unitsPlaced && game.wave===0 && playClockMs()<12000;
   fixedSkillButton.classList.toggle('tower-hint',suggestTower);
-  const deployHint=padActive ? '按 X／□／Y，右搖桿選位，扳機架塔' : touchDevice ? '按住右側箭塔圖示，左右滑動，放手架塔' : '按 Q，再點城牆前緣架塔';
+  const deployHint=padActive ? '按 X／□／Y 在正前方架塔' : touchDevice ? '點按右側箭塔圖示，在正前方架塔' : '按 Q 在正前方架塔';
   stat('training', game.wave === 0 && suggestTower && !notice ? deployHint+' · 箭塔可追擊多個敵人' : training ? tip : '');
   comboHud(game, multiplier(), matchReducedMotion.matches);
   stat('hp', player.hp > 0 && player.hp < 1 ? '<1' : Math.floor(player.hp + 1e-9));
