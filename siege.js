@@ -125,12 +125,16 @@ legendaryWeapon.slot = 'weapon';
 
 // Index of the one main arrival carrying equipment in each wave after the tutorial.
 function equipmentCarriers() {
+  // Keep ordinary gear comparisons within the original full-run budget.
+  const optional=waves.map((_,i)=>i).filter(i=>i>0 && waves[i].kind==='normal' && (i+1)%5!==3);
+  shuffle(optional);
+  const bonus=new Set(optional.slice(0,Math.floor(Math.random()*4)));
   return waves.map((wave, index) => {
     const number = index + 1;
     if (number === 1) return -1;
     if (wave.kind !== 'normal') return wave.count - 1;
     if (number % 5 === 3) return wave.rareAt;
-    if (number % 5 === 4 && Math.random() < .5) return -1;
+    if (!bonus.has(index)) return -1;
     return Math.floor(Math.random() * wave.count);
   });
 }
@@ -199,9 +203,7 @@ function towerEdgePoint(x) {
 }
 
 function towerHintActive(s) {
-  if(s.role!==3 || s.unitsPlaced || s.placing || game.wave!==0) return false;
-  const elapsed=playClockMs();
-  return elapsed>=1800 && elapsed<12000;
+  return s.role===3 && !s.placing && s.deployCharges>0 && !game.transition;
 }
 function onTowerEdge(point) {
   const edge=towerEdgePoint(point.x);
@@ -317,6 +319,7 @@ function skillSites(s,point) {
   const lo=LEFT+margin+half, hi=RIGHT-margin-half;
   const aim=clamp(point.x,lo,hi);
   const clearance=s.role===3 ? 44 : 36;
+  if(s.role===2)return [{x:aim-half,y:point.y},{x:aim+half,y:point.y}];
   // Ignore the oldest towers that these two new towers will replace.
   const kept=s.units.slice(Math.max(0,s.units.length+2-reserveLimit(s)));
   const blocked=[];
@@ -343,6 +346,10 @@ function skillSites(s,point) {
   return best===null ? [] : [{x:best-half,y:point.y},{x:best+half,y:point.y}];
 }
 
+function towerBlocked(s,sites){
+  const kept=s.units.slice(Math.max(0,s.units.length+sites.length-reserveLimit(s)));
+  return sites.some(p=>kept.some(u=>distance(p,u)<40));
+}
 function summon(point) {
   const s = game.siege;
   if(game.transition)return;
@@ -353,7 +360,7 @@ function summon(point) {
     point=towerEdgePoint(point.x);
   }
   const sites=skillSites(s,point);
-  if(s.role===3 && sites.some(p=>s.units.slice(Math.max(0,s.units.length+sites.length-reserveLimit(s))).some(u=>distance(p,u)<40)))return reject('前方已有戰塔，請橫移');
+  if(s.role===3 && towerBlocked(s,sites))return reject('前方已有戰塔，請橫移');
   if (!sites.length) return reject('這段位置放不下兩個召喚物');
   if (castStillCooling()) return;
   if (s.role >= 2) {
@@ -1024,11 +1031,10 @@ function drawSiege(time) {
     atlasStamp(magicArt,shot.art,x,y,(u<1?22:35)*(shot.scale ?? 1));ctx.restore();
   }
   if (towerHintActive(s)) {
-    const edge=towerEdgePoint(game.player.x);
+    const edge=towerEdgePoint(game.player.x),sites=skillSites(s,edge);
     ctx.save();
-    ctx.strokeStyle='#b5f1ce'; ctx.globalAlpha=.55; ctx.lineWidth=2;
-    for (const x of [-80,0,80]) {
-      const site=towerEdgePoint(edge.x+x);
+    ctx.strokeStyle=(!sites.length || towerBlocked(s,sites))?'#ff7771':'#b5f1ce';ctx.globalAlpha=.82;ctx.lineWidth=2;
+    for(const site of sites.length?sites:[edge]) {
       ctx.beginPath(); ctx.moveTo(site.x-7,site.y-5); ctx.lineTo(site.x,site.y);
       ctx.lineTo(site.x+7,site.y-5); ctx.stroke();
     }
@@ -1056,7 +1062,10 @@ function drawSiege(time) {
         drawTurret({...site,element:s.unitsPlaced%4},false,time);
       }else{
         const next=bouncePoint(site);
-        if(next){ctx.beginPath();ctx.arc(next.x,next.y,20,0,TAU);ctx.stroke();}
+        if(next){
+          ctx.beginPath();ctx.arc(next.x,next.y,blastRadius({placed:time}),0,TAU);ctx.stroke();
+          ctx.setLineDash([4,6]);ctx.beginPath();ctx.moveTo(site.x,site.y);ctx.lineTo(next.x,next.y);ctx.stroke();ctx.setLineDash([]);
+        }
         const f=mineFlight(site),radius=blastRadius({placed:time});
         ctx.strokeStyle='#d6b5ff';ctx.fillStyle='#bc8aff16';ctx.lineWidth=1.6;
         ctx.beginPath();ctx.arc(site.x,site.y,radius,0,TAU);ctx.fill();ctx.stroke();

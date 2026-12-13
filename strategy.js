@@ -163,7 +163,7 @@ function drawFields(){
   }
 }
 function mineCursor(){
-  const p=game.player,t=clamp((performance.now()-game.siege.holdAt)/1100,0,1);
+  const p=game.player,t=clamp((performance.now()-game.siege.holdAt-130)/1100,0,1);
   return {x:p.x,y:Math.max(24,(WALL_TOP-23)*(1-t)+(p.y-400)*t)};
 }
 function releaseMine(){

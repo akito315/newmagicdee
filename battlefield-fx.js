@@ -276,6 +276,7 @@ function drawBattleSpell(f,time) {
   if(!m || !f.geometry)return;
   const g=f.geometry, u=clamp(age/handLifetimes[f.type],0,1);
   const frame=celIndex(u), area=g.spell.shape==='area';
+  if(u>=1)return;
   ctx.save();ctx.globalAlpha*=Math.sin(Math.PI*u)*(f.echo?.48:.82);
   if(area){
     for(const [angle,r] of f.scatter){

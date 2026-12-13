@@ -732,7 +732,7 @@ function refreshHud() {
   if (playClockMs() < game.castFeedbackUntilMs) notice = '施法冷卻中';
   stat('notice', notice);
   const training = game.wave === 0 && !game.firstCast && game.time < 24 && !notice;
-  const tip = touchDevice && !padActive ? '砌牌後喺手牌上滑動瞄準，放手施法；快推向上自動揀敵' : padActive ? 'L3 選一張牌，按住扳機瞄準，放開施法' : '拖一張牌向敵人，準星變青色就放手';
+  const tip = touchDevice && !padActive ? '砌牌後喺手牌上滑動瞄準，放手施法；快推向上自動揀敵' : padActive ? '右搖桿左右移、上揀下取消，按住 R2 瞄準' : '拖一張牌向敵人，準星變青色就放手';
   const suggestTower=towerHintActive(s);
   fixedSkillButton.classList.toggle('tower-hint',suggestTower);
   const deployHint=padActive ? '按 X／□／Y，右搖桿選位，扳機架塔' : touchDevice ? '按住右側箭塔圖示，左右滑動，放手架塔' : '按 Q，再點城牆前緣架塔';
@@ -1925,7 +1925,7 @@ function displayReward() {
       if(option.conduit)return chooseConduit();
       if (game.rewards.length) displayReward();
       else {
-        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '自動巡守' : (game.siege.role===3?'，沿牆架塔後出牌指揮':'，點戰場部署')) : '已獲得 · ' + option.name);
+        showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '自動巡守' : (game.siege.role===3?'，沿牆架塔後出牌指揮':'，按住蓄力，放手朝正北拋雷')) : '已獲得 · ' + option.name);
         if(evolved.length) showNotice('進化 · '+evolved.map(r=>r.name).join('、'),2.5);
         setMode('playing');
       }
