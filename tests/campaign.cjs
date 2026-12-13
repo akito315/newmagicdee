@@ -57,7 +57,7 @@ console.log(await page.evaluate(async()=>{
  }
  fresh();game.wave=20;spawnBatch();assert(new Set(game.enemies.map(e=>e.element)).size>=3,'21');
  summary.waves=[];
- for(let i=0;i<40;i++){
+ for(let i=0;i<waves.length;i++){
    fresh();game.wave=i;game.spawned=waves[i].count-1;update(.01);assert(game.spawned===waves[i].count,'clear spawn');
    const end=game.enemies[0];
    if((i+1)%10===0)assert(end.boss,'boss missing');
@@ -95,7 +95,7 @@ console.log(await page.evaluate(async()=>{
  summary.audio=Object.entries(cues).filter(([k,vs])=>!vs.some(v=>samples.includes(v[0]))).map(([k])=>k);
  summary.samples=samples.length-before;
  assert(!summary.audio.length,'missing sounds '+summary.audio);
- for(let i=0;i<14;i++)displaySpecies(i);
+ for(let i=0;i<enemySpecies.length;i++)displaySpecies(i);
  for(let i=0;i<4;i++){
   fresh();game.augments=elementalSets[i].slice(0,2).map(name=>({name}));
   const target={hp:200,y:300};baseEffect(target,i);
@@ -135,7 +135,7 @@ console.log(await page.evaluate(async()=>{
  assert(game.siege.clones.length && game.casts.length===2 && game.tier.points===8,'echo credited twice');
  castAt(game.player,[]);clearSelection();assert(game.tier.points===8,'invalid cast scored');
  fresh();
- game.wave=39;game.spawned=waves[39].count;game.intermission=0;update(.01);assert(mode==='win','wave 40');
+ game.campaignLimit=40;game.wave=39;game.spawned=waves[39].count;game.intermission=0;update(.01);assert(mode==='win','wave 40');
  fresh();game.gate=0;update(.01);assert(mode==='lose','defeat');
  summary.extra='base resonance 4/4, boss slow/push, snake, sweep order, echo, end states';
  for(const type of ['pair','triple','straight','four','royal']){

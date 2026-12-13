@@ -80,6 +80,7 @@ function invaderPose(enemy,size,time,cycle,windup,recoil,attackAge){
 }
 
 function drawEnemyBody(enemy,time) {
+  if(enemy.skin>=14 || isWinged(enemy.skin))return frontierBody(enemy,time);
   const phase = enemy.phase || 0;
   const stride = enemy.stride ?? phase;
   const attackAge = time-(enemy.attackedAt ?? -10);
@@ -101,7 +102,7 @@ function drawEnemyBody(enemy,time) {
   const radius=enemy.radius;
   ctx.save();
   ctx.translate(enemy.x,enemy.y);
-  ctx.scale(modelScale,modelScale);
+  ctx.scale(modelScale*enemyZoom(enemy),modelScale*enemyZoom(enemy));
   ellipse(0,radius*.7,radius*(hovering ? .78 : 1.05),radius*.36,'#09071198');
   ctx.translate(0,radius*.7);
   if (!reduced) {
@@ -151,8 +152,9 @@ function drawFalls(time) {
     ctx.globalAlpha=1-Math.pow(t,2);
     if(fall.kind==='enemy') {
       const frame=t<.18 ? 6 : 7;
-      if(u.skin>=6)stampInvader(u.skin-6,u.x,u.y-u.radius,u.radius*3.5*modelScale,t*.9);
-      else atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*1.25*modelScale+t*3,u.radius*4.15*modelScale,t*.06);
+      if(u.skin>=14 || isWinged(u.skin))frontierBody(u,time,t);
+      else if(u.skin>=6)stampInvader(u.skin-6,u.x,u.y-u.radius,u.radius*3.5*modelScale*enemyZoom(u),t*.9);
+      else atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*1.25*modelScale+t*3,u.radius*4.15*modelScale*enemyZoom(u),t*.06);
     } else if(fall.kind==='trap') {
       atlasStamp(trapModel,t<.32?6:7,u.x,u.y,45+t*24);
     } else if(fall.kind==='tower') {

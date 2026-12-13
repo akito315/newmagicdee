@@ -2,7 +2,7 @@
 
 // The two mirrored inserts extend open ground and masonry between the gate and
 // the outer corners. Both ends of each insert meet the original artwork.
-const chapterScenes=['ruined-pass','chapter-2','chapter-3','chapter-4'].map(loadModel);
+const chapterScenes=['ruined-pass','chapter-2','chapter-3','chapter-4','chapter-5','chapter-6'].map(loadModel);
 let scenery=chapterScenes[0];
 const terrain = document.getElementById('terrain');
 let terrainLayout=null;

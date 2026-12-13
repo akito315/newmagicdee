@@ -1,6 +1,6 @@
 'use strict';
 
-const chapters=['黑岩前線','潮痕裂谷','熔灰荒原','虛空王座'];
+const chapters=['黑岩前線','潮痕裂谷','熔灰荒原','虛空王座','迴音晶窟','日蝕樹冠'];
 const invaders=loadModel('invaders');
 const incantations=loadModel('incantations');
 const invasion=[
@@ -39,6 +39,7 @@ function campaignSkin(base,elite,ranged) {
   return base;
 }
 function spawnBatch(){
+  if(game.wave>=40)return frontierBatch();
   const opening=game.wave>=20 && game.spawned===0;
   if(opening){
     const gap=random(.39,.61);
@@ -132,7 +133,7 @@ function planVolley(e,angle){
   if(e.skin===7 || e.skin===13){
     const n=e.skin===7?2:e.hp<e.maxHp*.5?4:3;
     for(let i=0;i<n;i++)game.mortars.push({
-      origin:{x:e.x,y:e.y},start:game.time,delay:.26*i,
+      source:e,origin:{x:e.x,y:e.y},start:game.time,delay:.26*i,
       x:clamp(game.player.x+(i%2?-1:1)*Math.ceil(i/2)*85,LEFT,RIGHT),
       y:game.player.y,damage:e.boss?16:9,r:e.boss?39:32,element:e.element
     });
@@ -148,7 +149,7 @@ function planVolley(e,angle){
 }
 function updateVolleys(){
   for(const v of game.volley){
-    if(v.due>game.time || v.e.hp<=0 || v.e.fusionBlindUntil>game.time || game.siege.fields.some(f=>f.kind==='sand'))continue;
+    if(v.due>game.time || v.e.hp<=0 || blinded(v.e) || stunned(v.e))continue;
     attack(v.e,v.angle,v.e.boss ? (v.e.hp<v.e.maxHp*.5?[-.39,-.26,-.13,.13,.26,.39]:[-.22,-.08,.08,.22]):[0]);
   }
   game.volley=game.volley.filter(v=>v.due>game.time && v.e.hp>0);
@@ -159,7 +160,7 @@ function updateVolleys(){
     queueBattleSpell(b,b,'pair',b.element,1<<b.element,false,b.r);
     const fort=nearestFort(b,b.r);
     if(fort){registerContact(fort,1<<b.element);damageFort(fort,b.damage);}
-    else for(const actor of [game.player,...game.siege.clones])if(distance(b,actor)<b.r+12 && hurtActor(actor,b.damage))registerContact(actor,1<<b.element);
+    else for(const actor of [game.player,...game.siege.clones])if(distance(b,actor)<b.r+12 && hurtActor(actor,b.damage,b.source))registerContact(actor,1<<b.element);
     return false;
   });
 }
@@ -174,6 +175,7 @@ function drawMortars(t){
   }
 }
 function enterChapter(){
+  wallAim=null;
   game.transition={elapsed:0,chapter:game.wave/10};
   byId('skip-chapter').hidden=false;
   clearPointer();clearThumbAim();padAim=null;game.siege.placing=false;
@@ -184,8 +186,8 @@ function advanceChapter(dt){
   const cut=game.transition;
   cut.elapsed+=dt;
   if(cut.elapsed>.78 && !cut.channelled && !cut.skip){
-    cut.channelled=true;soundscape.play('charge',[0,1,0,3][cut.chapter]);
-    soundscape.creature({skin:[0,8,12,13][cut.chapter],boss:true},'charge');
+    cut.channelled=true;soundscape.play('charge',[0,1,0,3,2,1][cut.chapter]);
+    soundscape.creature({skin:[0,8,12,13,25,37][cut.chapter],boss:true},'charge');
   }
   if(cut.elapsed>=2.55 && !cut.revealed){
     cut.revealed=true;
@@ -200,7 +202,7 @@ function advanceChapter(dt){
     game.nextSpawn=game.time;
     checkpoint.write();
     soundscape.quiet(false);
-    showNotice(chapters[cut.chapter]+' · '+['','側翼裂口','多線夾攻','交錯彈陣'][cut.chapter],2);
+    showNotice(chapters[cut.chapter]+' · '+['','側翼裂口','多線夾攻','交錯彈陣','循晶脈截斷折射','看落影攔截滑翔隊'][cut.chapter],2);
   }
 }
 function drawChapter(){
@@ -215,12 +217,12 @@ function drawChapter(){
     for(let n=0;n<22;n++){
       const q=(n+.5)/22,delta=q-.5;
       ctx.save();ctx.globalAlpha=strength*.73;
-      if(i===1){
+      if(i===1 || i===5){
         const wave=Math.sin(6*q-t*3);
         ctx.translate(inward*wave*94,(H*q-260)*(1-inward*.74));
         ctx.rotate(inward*.14*wave);
         ctx.drawImage(terrain,0,n*terrain.height/22,terrain.width,terrain.height/22,-viewSpan/2,-H/44,viewSpan,H/22+2);
-      }else if(i===2){
+      }else if(i===2 || i===4){
         const sign=n%2?1:-1;
         ctx.translate(delta*viewSpan*(1-inward*.76),inward*(118*sign+38*Math.sin(n*8+t)));
         ctx.rotate(inward*sign*.57);
@@ -237,8 +239,9 @@ function drawChapter(){
   }
   const pulse=quiet?1:Math.min(1,t/.9)*(1+.17*Math.sin(Math.min(1,t/2.55)*Math.PI));
   ctx.globalAlpha=Math.min(1,(4.8-t)*2,t*2);
-  stampInvader([0,2,6,7][i],0,0,220*pulse,quiet?0:-.08*Math.sin(t*3));
-  if(!quiet)magicVolume.eruption([0,10,7,15][i],0,0,254,clamp((t-.95)/3.3,0,1),i,9,true);
+  if(i>=4)frontierStamp(i===4?25:37,0,0,240*pulse);
+  else stampInvader([0,2,6,7][i],0,0,220*pulse,quiet?0:-.08*Math.sin(t*3));
+  if(!quiet)magicVolume.eruption([0,10,7,15,4,10][i],0,0,254,clamp((t-.95)/3.3,0,1),i,9,true);
   ctx.textAlign='center';ctx.fillStyle='#ffe0a0';ctx.font='bold 35px serif';
   if(t>2.45)ctx.fillText(chapters[i],0,170);
   ctx.restore();

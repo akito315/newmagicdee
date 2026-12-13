@@ -26,11 +26,11 @@ function updateSignatureRites(){
       for(const enemy of game.enemies){
         if(enemy.hp<=0 || distance(rite,enemy)>rite.radius+enemy.radius)continue;
         markImpact(enemy,rite.mask);
-        strike(enemy,power*spellAffinity(rite.weights,enemy.element),rite.color,.35,rite.node.name);
+        strike(enemy,power*spellAffinity(rite.weights,enemy),rite.color,.35,rite.node.name);
         if(enemy.hp<=0)continue;
-        if(role===1)enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+.6);
-        if(role===2){enemy.shot=Math.max(enemy.shot || 0,1.2);enemy.aimAngle=null;}
-        if(role===3)enemy.y=Math.max(24,enemy.y-(enemy.boss ? 5 : 18));
+        if(role===1)enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+.6*controlScale(enemy));
+        if(role===2){enemy.shot=Math.max(enemy.shot || 0,1.2*controlScale(enemy));enemy.aimAngle=null;}
+        if(role===3)enemy.y=Math.max(24,enemy.y-controlScale(enemy)*(enemy.boss ? 5 : 18));
       }
     }
   }

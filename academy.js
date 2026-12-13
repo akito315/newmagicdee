@@ -38,20 +38,21 @@ function roleAvailable(index) {
 }
 
 const puppetTechniqueNotes = {
-  ward:'操偶師無敵 3.5 秒。',
-  frost:'操偶師定身 340 單位內敵人 3 秒。',
-  surge:'操偶師護住前方 165 單位、左右各 260 單位，擊退 120，領主 30。',
-  arc:'操偶師可連擊五敵，跳距 220，基礎傷害依次為 40、34、28、22、16。'
+  ward:'操偶師無敵 3.5 秒，首次擋下反擊 45%。',
+  frost:'操偶師定身 340 單位內敵人 3 秒，冰環衝擊 25%。',
+  surge:'操偶師護住前方 165 單位、左右各 260 單位，擊退 120，領主 30，衝擊 35%。',
+  arc:'操偶師電擊七敵，跳距 220，首擊 95% 波次基準威力，後續 85／70／55／40／30／20%。擊落飛行怪暈眩 1.5 秒。'
 };
 const studies = [
   {id:'stride',name:'輕步',cost:80,detail:'四名角色移速 +7%。',tactic:'遠攻波橫移避彈時，更快穿過兩輪射擊之間的空隙。'},
   {id:'mana',name:'魔力儲備',cost:150,detail:'開局 MP 與上限各 +1。',tactic:'同花順消耗 5 MP。留多一點魔力，可以接出一手對子。'},
   {id:'masonry',name:'城牆修繕',cost:200,detail:'每守完一波，城門回復 2 點耐久，最多回復至 100。',tactic:'適合守得住攻勢、但每波都有零星敵人摸到城門的打法。'},
-  {id:'ward',name:'星紋護盾',cost:300,cd:18,detail:'技 2 · 自身無敵 2 秒。冷卻 18 秒。',tactic:'敵彈交疊、退路被封時啟動。護盾只保護施術者。'},
-  {id:'frost',name:'霜鎖結界',cost:400,cd:16,detail:'技 2 · 定身身邊 250 單位內的敵人 2 秒。冷卻 16 秒。',tactic:'靠近正蓄力破門的敵人再開結界，可以打斷蓄力。'},
+  {id:'ward',name:'星紋護盾',cost:300,cd:12,detail:'技 2 · 自身無敵 2 秒。首次擋下攻擊反擊 45% 波次基準威力。冷卻 12 秒。',tactic:'敵彈交疊、退路被封時啟動。護盾只保護施術者。'},
+  {id:'frost',name:'霜鎖結界',cost:400,cd:10,detail:'技 2 · 定身身邊 250 單位內的敵人 2 秒。冰環衝擊 25% 波次基準威力。冷卻 10 秒。',tactic:'靠近正蓄力破門的敵人再開結界，可以打斷蓄力。'},
   {id:'resonance',name:'異色共鳴',cost:240,detail:'連續兩手打出不同主元素，第二手回復 1 MP。每 8 秒可觸發一次。',tactic:'主元素取張數最多的元素，同數依火、水、土、風排序。第一手建立共鳴，免費追擊不會消耗共鳴。'},
-  {id:'surge',name:'退軍號角',cost:350,cd:22,detail:'技 2 · 城牆前方 120 單位、你左右各 180 單位內，敵軍被推後 80 單位，領主被推後 20。冷卻 22 秒。',tactic:'走到被包圍的城段吹響號角，替下一手牌爭取時間。'},
-  {id:'arc',name:'連星引雷',cost:420,cd:20,detail:'技 2 · 擊中最接近城牆的敵人，再跳向 160 單位內的敵人，最多共三擊。基礎傷害依次為 32、24、16。冷卻 20 秒。',tactic:'敵人排成隊時出手。閃電會跳向最近的新目標，每個目標最多受擊一次。'},
+  {id:'surge',name:'退軍號角',cost:350,cd:11,detail:'技 2 · 城牆前方 120 單位、你左右各 180 單位內，敵軍被推後 80 單位，領主被推後 20。衝擊 35% 波次基準威力。冷卻 11 秒。',tactic:'走到被包圍的城段吹響號角，替下一手牌爭取時間。'},
+  {id:'rampart',name:'地脈長垣',cost:380,cd:12,detail:'技 2 · 在近城半場築起闊 400 的岩牆。耐久 48，維持 6 秒。攔住陸地怪，空中怪和飛彈可越過。冷卻 12 秒。',tactic:'拖動圖示選址，放手築牆。手柄按住下方鍵用右搖桿，鍵盤按住 E 配方向鍵，Esc 取消。'},
+  {id:'arc',name:'連星引雷',cost:420,cd:8,detail:'技 2 · 擊中最接近城牆的敵人，再跳向 160 單位內的敵人，最多五敵。首擊 80% 波次基準威力，後續 85／70／55／40%。電擊令飛行怪墜地暈眩 1.5 秒，首領另計抗性。冷卻 8 秒。',tactic:'敵人排成隊時出手。閃電會跳向最近的新目標，每個目標最多受擊一次。'},
 ];
 
 let academyProfile={gold:0,owned:[],equipped:null,best:[0,0,0,0]};
@@ -81,7 +82,7 @@ function initialProfile() {
   try {
     for(let i=0;!authorAccess() && i<best.length;i++){
       const old=JSON.parse(localStorage.getItem('newmagicdee.honours.'+i));
-      if(Number.isInteger(old?.best)) best[i]=Math.max(0,Math.min(40,old.best));
+      if(Number.isInteger(old?.best)) best[i]=Math.max(0,Math.min(60,old.best));
     }
   } catch {}
   return {gold:0,owned:[],equipped:null,best};
@@ -439,7 +440,7 @@ function applyStudies() {
   if(owned.includes('mana')){game.player.maxMana++;game.player.mana++;}
   if(owned.includes('masonry')) game.gateRepair+=2;
   game.extraSkill=studies.find(item=>item.cd && item.id===academyProfile.equipped);
-  if(game.siege.role===1 && game.extraSkill){
+  if(game.siege.role===1 && puppetTechniqueNotes[game.extraSkill?.id]){
     const skill=game.extraSkill;
     game.extraSkill={...skill,detail:'技 2 · '+puppetTechniqueNotes[skill.id]+' 冷卻 '+skill.cd+' 秒。'};
   }
@@ -449,13 +450,15 @@ function applyStudies() {
   game.resonanceReady=0;
 }
 
-function useExtraSkill() {
+function useExtraSkill(site) {
   if(mode!=='playing' || game.transition || orientationBlocked || !game.extraSkill || game.extraReady>game.time) return;
   if (castStillCooling()) return;
   const {player,extraSkill}=game;
   const conductor=game.siege.role===1;
   const depth=conductor ? 165 : 120, width=conductor ? 260 : 180;
-  const arcPower=conductor ? [40,34,28,22,16] : [32,24,16];
+  if(extraSkill.id==='rampart' && !legalRampart(site))return reject('拖動技 2 在近城半場選址');
+  const arcPower=conductor?[1,.85,.70,.55,.40,.30,.20]:[1,.85,.70,.55,.40];
+  const arcBase=Math.max(conductor?60:48,ordinaryHealth()*(conductor?.95:.80))*game.power;
   let targets;
   if(extraSkill.id==='surge'){
     targets=game.enemies.filter(e=>e.hp>0 && e.y>=WALL_TOP-depth && e.y<=WALL_TOP && Math.abs(e.x-player.x)<=width);
@@ -470,15 +473,20 @@ function useExtraSkill() {
   }
   if(targets && !targets.length)return reject(extraSkill.id==='surge' ? '這段城牆前方沒有敵人' : '場上沒有敵人');
   startCastRecovery();
-  if(extraSkill.id==='ward'){
+  if(extraSkill.id==='rampart'){
+    game.rampart={x:site.x,y:site.y,start:game.time,end:game.time+6,hp:48};
+    soundscape.play('land',2);
+  } else if(extraSkill.id==='ward'){
+    game.reflectWard=true;
     game.wardDuration=conductor ? 3.5 : 2;
     player.invulnerable=Math.max(player.invulnerable,game.wardDuration);
     game.wardUntil=game.time+game.wardDuration;
     addSparks(player.x,player.y,'#ffdfa0',18,'star');
   } else if(extraSkill.id==='surge'){
     for(const enemy of targets){
-      enemy.y=Math.max(24,enemy.y-(enemy.boss ? 20 : 80)*(conductor ? 1.5 : 1));
+      enemy.y=Math.max(24,enemy.y-controlScale(enemy)*(enemy.boss ? 20 : 80)*(conductor ? 1.5 : 1));
       if(enemy.breachStart!=null) interruptBreach(enemy);
+      sharedHit(enemy,.35,8,extraSkill.name);
       addSparks(enemy.x,enemy.y,'#91e7d6',6,'shard');
     }
     game.techEffect={kind:'surge',depth,width,start:game.time,x:player.x,y:WALL_TOP};
@@ -486,13 +494,15 @@ function useExtraSkill() {
     const points=[{x:player.x,y:player.y-18}];
     for(const [i,enemy] of targets.entries()){
       points.push({x:enemy.x,y:enemy.y-10});
-      strike(enemy,arcPower[i]*game.power,'#dac1ff',1,extraSkill.name);
+      downEnemy(enemy,1.5*(enemy.boss?.35:1));
+      strike(enemy,arcPower[i]*arcBase,'#dac1ff',1,extraSkill.name);
     }
     game.techEffect={kind:'arc',start:game.time,points};
   } else if(extraSkill.id==='frost'){
     for(const enemy of game.enemies){
       if(enemy.hp<=0 || distance(player,enemy)>(conductor ? 340 : 250))continue;
-      enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+(conductor ? 3 : 2));
+      enemy.rootUntil=Math.max(enemy.rootUntil || 0,game.time+controlScale(enemy)*(conductor ? 3 : 2));
+      sharedHit(enemy,.25,2,extraSkill.name);
       addSparks(enemy.x,enemy.y,'#a8e4ff',6,'shard');
     }
     game.frostPulse=game.time;

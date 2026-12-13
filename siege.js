@@ -126,14 +126,14 @@ legendaryWeapon.slot = 'weapon';
 // Index of the one main arrival carrying equipment in each wave after the tutorial.
 function equipmentCarriers() {
   // Keep ordinary gear comparisons within the original full-run budget.
-  const optional=waves.map((_,i)=>i).filter(i=>i>0 && waves[i].kind==='normal' && (i+1)%5!==3);
+  const optional=waves.map((_,i)=>i).filter(i=>i<40 && (i+1)%5===3);
   shuffle(optional);
   const bonus=new Set(optional.slice(0,Math.floor(runRandom()*4)));
   return waves.map((wave, index) => {
     const number = index + 1;
     if (number === 1) return -1;
     if (wave.kind !== 'normal') return wave.count - 1;
-    if (number % 5 === 3) return wave.rareAt;
+    if (number % 5 === 3 && (index>=40 || bonus.has(index))) return wave.rareAt;
     if (!bonus.has(index)) return -1;
     return Math.floor(runRandom() * wave.count);
   });
@@ -429,6 +429,7 @@ function strike(enemy, amount, color, hit = 1, source = '普通攻擊') {
   if (enemy.hp <= 0) return;
   applyEnemyDamage(enemy,amount,source);
   enemy.flash = .12;
+  if(enemy.part){if(enemy.hp<=0)defeat(enemy);return;}
   game.hit += hit;
   game.missTimer = 0;
   addSparks(enemy.x,enemy.y,color,4);
@@ -448,10 +449,13 @@ function maskAffinity(mask,targetElement,weights) {
 function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊', mask = 0, weights = null, beam = null) {
   const shot={mask:mask||(element===null?0:1<<element),from:{x:origin.x,y:origin.y},to:{x:enemy.x,y:enemy.y},start:game.time,art};
   soundscape.play('bolt',element??0);
-  if(beam)beam.links.push({target:enemy,at:game.time});
+  if(beam){
+    beam.links.push({target:enemy,at:game.time});
+    (game.beamTraces??=[]).push({a:shot.from,b:shot.to,mask:beam.mask,at:game.time,jump:beam.links.length>1});
+  }
   else game.siege.shots.push(shot);
   if(mask || element!==null)markImpact(enemy,mask || 1<<element);
-  const factor = mask ? 1+maskAffinity(mask,enemy.element,weights) : element === null ? 1 : 1+affinityFor(element,enemy.element);
+  const factor = mask ? 1+maskAffinity(mask,enemy,weights) : element === null ? 1 : 1+affinityFor(element,enemy);
   strike(enemy, damage * factor, elements[element]?.light || '#c9deef',.35,source);
   return shot;
 }
@@ -484,12 +488,13 @@ function towerBurst(tower,target,element,mask,weights,power){
   const nearby=game.enemies.filter(e=>e!==target && e.hp>0 && distance(target,e)<=radius+e.radius);
   nearby.sort((a,b)=>distance(target,a)-distance(target,b));
   for(const e of nearby.slice(0,3)){
-    const factor=mask?1+maskAffinity(mask,e.element,weights):1+affinityFor(element,e.element);
+    const factor=mask?1+maskAffinity(mask,e,weights):1+affinityFor(element,e);
     markImpact(e,mask||1<<element);
     strike(e,power*spread/100*factor,tower.burst.ink,0,kitNames[3]);
   }
 }
-const towerShotInterval = 2/1.3;
+const towerShotInterval = 1.45;
+function towerInterval(s){return [towerShotInterval,1.35,1.25,1.15][s.tier]-(trained("gears")?.13:0);}
 function towerJumpTime(){return trained('relay') ? .075 : .10;}
 
 function advanceTowerChains(s) {
@@ -525,7 +530,7 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange, source,
     for (const other of game.enemies) {
       if (other === target || other.hp <= 0 || distance(target,other) >= weapon.splash) continue;
       if(mask||element!=null)registerContact(other,mask||1<<element);
-      strike(other,damage*(1+(mask ? maskAffinity(mask,other.element,weights) : affinityFor(element,other.element))),elements[element]?.light || "#c9deef",1,source);
+      strike(other,damage*(1+(mask ? maskAffinity(mask,other,weights) : affinityFor(element,other))),elements[element]?.light || "#c9deef",1,source);
     }
   }
   if (!weapon?.pierce) return;
@@ -552,8 +557,8 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange, source,
 
 function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source=weapon.name) {
   bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element,source);
-  if (weapon.element === 1) enemy.rootUntil = Math.max(enemy.rootUntil || 0,game.time+(weapon.root ?? .6));
-  if (weapon.push) enemy.y=Math.max(24,enemy.y-weapon.push);
+  if (weapon.element === 1) enemy.rootUntil = Math.max(enemy.rootUntil || 0,game.time+controlScale(enemy)*(weapon.root ?? .6));
+  if (weapon.push) enemy.y=Math.max(24,enemy.y-weapon.push*controlScale(enemy));
   if (weapon.burst) {
     for(let i=0;i<2;i++) { const next=nearest(origin,game.enemies,autoRange); if(next) bolt(origin,next,4*power,7,null,source); }
   } else if (weapon.element === 3) {
@@ -572,12 +577,14 @@ function pulseField(field) {
   }
   for (const enemy of game.enemies) {
     if (enemy.hp <= 0) continue;
-    if (field.kind === 'tide') enemy.y = Math.max(24,enemy.y-95);
-    if (field.kind === 'quake') { enemy.shot = Math.max(enemy.shot,1.5); enemy.siegeTime = game.time+2; }
+    if (field.kind === 'tide') enemy.y = Math.max(24,enemy.y-95*controlScale(enemy));
+    if (field.kind === 'quake') { enemy.shot = Math.max(enemy.shot,1.5*controlScale(enemy)); enemy.siegeTime = game.time+2*controlScale(enemy); }
     const contactMask={frost:2,sand:12,fire:1,tide:2,gale:8,quake:4}[field.kind];
     registerContact(enemy,contactMask,false,field.kind);
     const ramp = field.kind === 'fire' ? 1 + .2*(game.time-field.start) : 1;
-    strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy.element), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0]);
+    const hp=enemy.hp;
+    strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0]);
+    for(const gill of enemy.telegraph?.gills||[])if(!gill.done)gill.charge+=hp-enemy.hp;
   }
 }
 function prepareEchoes(type,cards,weights) {
@@ -650,7 +657,7 @@ function addTower(kind) {
 function nearestFort(enemy, reach) {
   const s = game.siege;
   const targets = s.role === 3 ? s.towers.concat(s.units) : s.towers.slice();
-  if (s.fence > 0) targets.push({kind:'fence',hp:s.fence,x:enemy.x,y:WALL_TOP-47});
+  if (s.fence > 0 && !airborne(enemy)) targets.push({kind:'fence',hp:s.fence,x:enemy.x,y:WALL_TOP-47});
   return nearest(enemy,targets,reach);
 }
 
@@ -1383,24 +1390,24 @@ function triggerTrap(unit) {
   for(const e of game.enemies) {
     if(e.hp<=0 || distance(unit,e)>radius+e.radius) continue;
     const power=((trained('mine-core') ? 29 : 26)+6*game.siege.tier+(unit.castPower || 0))*unit.boost*game.power*multiplier();
-    strike(e,(1+maskAffinity(unit.spellMask,e.element,unit.elementCounts))*power*(charged ? (trained('full-charge') ? 1.65 : 1.5) : 1)*((e.boss || e.captain) && trained('siege-mine') ? 1.12 : 1),elements[unit.element].light,1,'陷阱');
+    strike(e,(1+maskAffinity(unit.spellMask,e,unit.elementCounts))*power*(charged ? (trained('full-charge') ? 1.65 : 1.5) : 1)*((e.boss || e.captain) && trained('siege-mine') ? 1.12 : 1),elements[unit.element].light,1,'陷阱');
     if(e.hp<=0) continue;
     const mask=unit.spellMask || 0;
     if(mask)markImpact(e,mask);
     applyFusion(mask,e,unit,undefined,unit.elementCounts);
-    const control=e.boss?.35:1;
+    const control=controlScale(e)*(e.boss?.35:1);
     if(!(mask & (mask-1))){
       if(mask & 1) {
         if(!e.mineBurn || e.mineBurn.end<=game.time) e.mineBurn={next:game.time+1};
         e.mineBurn.end=game.time+(trained('cinder') ? 4 : 3);
-        e.mineBurn.damage=4*game.power*(1+affinityFor(0,e.element));
+        e.mineBurn.damage=4*game.power*(1+affinityFor(0,e));
       }
-      if(mask & 2) e.mineSlowUntil=game.time+(trained('brine') ? 4 : 3)*control;
+      if((mask & 2)&&!airborne(e)) e.mineSlowUntil=game.time+(trained('brine') ? 4 : 3)*control;
       if(charged || (mask & 4)) e.rootUntil=Math.max(e.rootUntil || 0,game.time+control*(mask & 4 ? (charged ? 3 : 1.5)+(trained('anchor') ? .5 : 0) : 2));
       if(mask & 8) e.y=Math.max(24,e.y-control*(trained('wind-shear') ? 60 : 48));
     }
-    e.siegeTime=game.time+2.7;
-    e.shot=Math.max(e.shot,charged ? 3.5 : 1.8);
+    e.siegeTime=game.time+2.7*controlScale(e);
+    e.shot=Math.max(e.shot,(charged ? 3.5 : 1.8)*controlScale(e));
     e.aimAngle=null;
   }
   unit.blastsUsed++;
@@ -1614,7 +1621,7 @@ function tryPuppetFusion(leader,target,power) {
   effect.target=target;
   effect.contributors=team.map(u=>({x:u.x,y:u.y-10,element:u.element,aspect:u.aspect}));
   const source='傀儡合擊・'+spellMaterials[mask].name;
-  const affinity=maskAffinity(mask,target.element);
+  const affinity=maskAffinity(mask,target);
   registerContact(target,mask);
   strike(target,power*(.4+.12*team.length)*(trained('chord') ? 1.15 : 1)*(1+affinity),spellMaterials[mask].ink,.35,source);
   applyFusion(mask,target,{x:center.x,y:target.y-32});
@@ -1698,7 +1705,7 @@ function tickReserve(dt) {
       const interval=u.rapidShots>0 ? (trained('accelerator') ? .26 : .32) : (trained('rhythm') ? 1.85 : 2);
       u.next=game.time+interval/puppetAttackRate(game.level);
     }else{
-      u.next=game.time+towerShotInterval-(trained('gears') ? .13 : 0);
+      u.next=game.time+towerInterval(s);
     }
   }
 }

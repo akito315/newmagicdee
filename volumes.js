@@ -350,6 +350,16 @@ const magicVolume=(()=>{
         else ellipse(px,py,1.5,2,ink(m));
       }
     }
+    if(!echo&&!calm){
+      const shift=Math.min(.47,age);
+      crown(m,x,y,size*2.35,shift,.78);
+      if(m===1){
+        const hot=ctx.createRadialGradient(x,y,0,x,y,size*.7);
+        hot.addColorStop(0,'#ffffed');hot.addColorStop(.26,'#ffe65c');hot.addColorStop(.58,'#ff551d88');hot.addColorStop(1,'#f3310000');
+        ellipse(x,y,size*.7,size*.7,hot);
+        afterglow(m,x,y,size*1.2,age,seed,true);
+      }
+    }
     light(m,x,y,size*2.22,.78);
     aerial(m,x,y,size,age,angle,seed);
     detail(m,x,y,size*2.03,t,angle+Math.PI*.5,.88);
@@ -379,6 +389,7 @@ const magicVolume=(()=>{
         const phase=seed+wave*2.4+j*8.9;
         const x=LEFT+w*((j+.5+.24*Math.sin(phase))/3);
         const y=24+h*(.17+.207*((wave+j*3)%4)+.058*Math.cos(phase));
+        crown(m,x,y,192,Math.max(0,a-.1),.79,j%2?1:-1);
         if(m===1){
           const fall=ease(t/.36),z=1-fall;
           stamp('fire',x+67*z,y-145*z,163,215,a+.08*j,.75,.41);
@@ -420,6 +431,10 @@ const magicVolume=(()=>{
       const radius=r*(calm?1:1-(1-t)**5);
       eruption(m,f.x,f.y,r,t,seed,count,royal);
       if(g){
+        crown(m,f.x,f.y,r*2.33,age,.92);
+        afterglow(m,f.x,f.y,r,age,seed,busy||f.echo);
+      }
+      if(g){
         const n=royal?9:5;
         for(let i=0;i<n;i++){
           const a=i*TAU/n+seed+(royal?t*1.06:0),k=f.scatter?.[i%count]?.[1]??.5;
@@ -454,6 +469,7 @@ const magicVolume=(()=>{
         }
         detail(m,o.x+Math.cos(a)*d*.39,o.y+Math.sin(a)*d*.39,d*.52*ease(t*4),t,a+1.57);
         ctx.restore();
+        fanLip(m,o,a,w,d,age,seed,busy||f.echo);
       }else if(g.spell===spells.four){
         if(g.sweepTimes?g.sweepTimes[0]==null:elapsed<.14)mist(m,o.x,o.y-300*Math.min(1,elapsed/.14),53,age);
         pathBands(g).forEach((b,i)=>{
@@ -462,6 +478,8 @@ const magicVolume=(()=>{
           const u=(elapsed-onset)/.31;
           if(u<0||u>=1)return;
           ctx.save();ctx.globalAlpha*=Math.min(1,(1-u)*2);
+          if(!busy && !f.echo)for(let k=-1;k<=1;k++)
+            crown(m,o.x+k*b.width*.66,o.y-b.x-24,Math.min(148,b.width*.86),u*.45,.78);
           const y=o.y-b.x-24,end=calm?1:1-(1-u)**5;
           if(u<.4){
             ctx.save();ctx.globalAlpha*=.65*(1-u/.4);

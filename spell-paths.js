@@ -59,11 +59,11 @@ function markImpact(e,mask){
 }
 function baseEffect(e,element,strength=1) {
   if(e.hp<=0)return;
-  const t=game.time,control=e.boss?.35:1;
+  const t=game.time,control=controlScale(e)*(e.boss?.35:1);
   const boosted=elementResonance(element)>=2;
   markImpact(e,1<<element);
-  if(element===0 && !e.ember)e.ember={at:t+.45,damage:(boosted?10:6)*strength*(1+affinityFor(0,e.element))};
-  if(element===1){
+  if(element===0 && !e.ember)e.ember={at:t+.45,damage:(boosted?10:6)*strength*(1+affinityFor(0,e))};
+  if(element===1 && !airborne(e)){
     e.chillUntil=t+1.4*control;
     e.chill=1-(boosted?.36:.25)*control;
   }
@@ -103,6 +103,12 @@ function impactArtAt(contact,time){
     magicVolume.mist(mask,x,y,r*(2.8+elapsed*2),elapsed);
     ctx.globalAlpha=1;
     ctx.globalCompositeOperation='source-over';
+  }
+  if(!weak){
+    crown(mask,x,y+r*.46,r*4.1,elapsed,.74);
+    const busy=game.siege.contacts.length>10;
+    if(!busy||e.boss||e.captain)afterglow(mask,x,y+r*.55,r*2.4,elapsed,e.phase||0,busy);
+    if(mask===1 && elapsed>.42 && flash<.19)crown(1,x,y+r*.41,r*3.1,flash+.05,.61);
   }
   magicVolume.bloom(mask,x,y+r*.27,r*4.5,elapsed,.94,e.phase%2>1?-1:1);
   // Rime grows from the impact, not a complete ice crown on the first frame.

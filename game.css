@@ -1138,3 +1138,5 @@ html.touch-device, #training:not(:empty) {
   --paper-art:url("assets/wind-white-tiger.webp");
   --paper-size:100% 100%;
 }
+#extra-skill[data-skill-id="rampart"] .skill-face { background-image:url("assets/academy-rampart.webp"); }
+#extra-skill[data-skill-id="rampart"] { touch-action:none; }

@@ -49,9 +49,11 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright');
    startGame(i);byId('actions').firstChild.click();game.gold=249;
    if(mode==='reward')byId('actions').firstChild.click();
    if(i!==1)beginClone();
-   game.handLimit=13;drawHand();game.wave=10;enterChapter();advanceChapter(2.7);
+   game.handLimit=13;drawHand();game.wave=[10,20,40,50][i];enterChapter();advanceChapter(2.7);
+   if(!i)delete game.campaignLimit; // pre-0.6a suspended battle
    const id=game.runId;pause();byId('save-exit').click();byId('resume-run').click();
    if(game.runId!==id||game.hand.length!==13||game.siege.role!==i||!game.transition.revealed||mode!=='paused')throw Error('bad chapter '+i);
+   if(campaignLimit()!==(i?60:40)||scenery!==chapterScenes[game.wave/10])throw Error('wrong campaign '+i);
    pause();game.transition.skip=true;advanceChapter(.01);
    if(game.transition||byId('cards').inert)throw Error('skip');
    out.push(game.siege.role);checkpoint.close();game=null;returnToTitle();

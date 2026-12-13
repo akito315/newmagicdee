@@ -57,6 +57,8 @@ const checkpoint=(()=>{
     const g=objects[0];
     if(!g?.runId||!waves[g.wave]||!roster[g.siege?.role]||!(g.damageTotals instanceof Map)||
       !g.player?.hp||g.gate<=0||!Array.isArray(g.hand)||!Array.isArray(g.enemies))throw Error('invalid battle');
+    g.campaignLimit??=40;
+    if(![40,60].includes(g.campaignLimit)||g.wave>=g.campaignLimit)throw Error("invalid campaign");
     return g;
   }
   function read(){
@@ -122,6 +124,11 @@ const checkpoint=(()=>{
       const state=unpack(save.nodes);
       if(!Number.isFinite(save.elapsed)||!Number.isFinite(save.extension))throw Error('clock');
       game=state;begin();revision=save.rev;
+      if(game.extraSkill){
+        const skill=studies.find(s=>s.id===game.extraSkill.id)??game.extraSkill;
+        game.extraSkill=game.siege.role===1 && puppetTechniqueNotes[skill.id]?
+          {...skill,detail:'技 2 · '+puppetTechniqueNotes[skill.id]+' 冷卻 '+skill.cd+' 秒。'}:skill;
+      }
       game.playStartedMs=null;game.playElapsedMs=save.elapsed;
       game.siege.placing=false;game.siege.cursor=null;
       selected=new Set(save.selected.filter(id=>game.hand.some(c=>c.id===id)));

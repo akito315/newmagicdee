@@ -92,7 +92,7 @@ function improvedPuppet(u,e,power){
     if((a.lastBasicSummon??-5)+1<=game.time){baseEffect(a,element);a.lastBasicSummon=game.time;}
   };
   if(element===0)others.filter(a=>distance(a,e)<=72).forEach(a=>hit(a,.7));
-  if(element===1){e.chillUntil=game.time+(e.boss?.49:1.4);e.chill=e.boss?.79:.4;}
+  if(element===1&&!airborne(e)){e.chillUntil=game.time+(e.boss?.49:1.4);e.chill=e.boss?.79:.4;}
   if(element===2){
     const near=others.filter(a=>distance(a,e)<165);shuffle(near);
     near.slice(0,3).forEach(a=>hit(a,random(.4,.7)));

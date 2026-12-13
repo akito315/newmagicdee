@@ -61,6 +61,10 @@ const strongAgainst = [3, 0, 1, 2];
 const weaknessOf = element => strongAgainst.indexOf(element);
 const affinityStep=.5;
 function affinityFor(attack, target) {
+  if(target && typeof target==='object'){
+    const scale=attack===2 && airborne(target)?2:1;
+    return scale*(1+affinityFor(attack,target.element))-1;
+  }
   if (strongAgainst[attack] === target) return affinityStep;
   if (strongAgainst[target] === attack) return -affinityStep;
   return 0;
@@ -68,6 +72,7 @@ function affinityFor(attack, target) {
 
 function spellAffinity(weights, target) {
   const total=weights.reduce((sum,w)=>sum+w,0);
+  if(total && target && typeof target==="object")return weights.reduce((sum,w,i)=>sum+w*(1+affinityFor(i,target)),0)/total;
   return total ? 1 + affinityStep*(weights[weaknessOf(target)]-weights[strongAgainst[target]])/total : 1;
 }
 
@@ -82,8 +87,9 @@ const spells = {
   four:     { name: '四條',   cost: 4, shape: 'sweep', reach: 465, size: 128, power: 52, pulses: 3 },
   royal:    { name: '同花順', cost: 5, shape: 'global', reach: 500, size: 0, power: 63, pulses: 4 },
 };
-const waves = Array.from({ length: 40 }, (_, index) => {
+const waves = Array.from({ length: 60 }, (_, index) => {
   const number = index + 1;
+  if(number>40)return frontierWave(number);
   return {
     count: 16 + index * 3, rareAt: index === 0 ? 6 : 7,
     delay: index === 0 ? 1.7 : Math.max(.52, 1.47 - index * .055),
@@ -286,8 +292,10 @@ function displaySpecies(index) {
   byId('enemy-resist').style.color=resist.light;
   byId('enemy-weakness').style.color = weak.light;
   const portrait=byId('enemy-portrait');
+  portrait.style.backgroundSize=speciesIndex>=14?'400% 300%':'';
+  if(isWinged(speciesIndex))byId('enemy-tactics').textContent+=' 飛行中越障、免緩速、其餘控制減半。土傷先加倍，電擊可擊落暈眩。';
   portrait.style.animation=speciesIndex>=6?'none':'';
-  portrait.style.backgroundPosition=speciesIndex>=6?((speciesIndex-6)%4*100/3)+'% '+(speciesIndex>=10?100:0)+'%':'';
+  portrait.style.backgroundPosition=speciesIndex>=14?((speciesIndex-14)%4*100/3)+'% '+(Math.floor((speciesIndex-14)%12/4)*50)+'%':speciesIndex>=6?((speciesIndex-6)%4*100/3)+'% '+(speciesIndex>=10?100:0)+'%':'';
   byId('enemy-portrait').style.backgroundImage = 'url("' + enemyModels[speciesIndex].src + '")';
   bestiary.style.setProperty('--enemy-color', own.light);
   byId('enemy-page').textContent = (speciesIndex + 1) + ' / ' + enemySpecies.length;
@@ -470,6 +478,7 @@ function pollGamepad(dt) {
   }
   padMove = { x: 0, y: 0 };
   if (!pad) {
+    if(wallAim?.input==="pad")wallAim=null;
     if(padActive)resetHudGuide();
     useGamepad(false);
     return;
@@ -485,6 +494,14 @@ function pollGamepad(dt) {
   const right = stick(pad.axes[2], pad.axes[3]);
   if (buttons.some((down, index) => down && !wasPressed[index]) || left.x || left.y || right.x || right.y) useGamepad(true);
 
+  if(mode==='playing' && (wallAim?.input==='pad' || pressed(0) && game.extraSkill?.id==='rampart')){
+    padMove=left;
+    if(pressed(0))beginWall('pad');
+    if(pressed(1)||pressed(9))wallAim=null;
+    if(wallAim)shiftWall(right.x,right.y,dt);
+    if(released(0))releaseWall();
+    return;
+  }
   readHandStick(right, mode==='playing' && !guideOwner && !game.siege.placing && !pointer && !thumbAim && !padAim && !buttons[7] && !buttons[2] && !buttons[3]);
   if(towerHold?.input==='pad-skill'){
     padMove=left;
@@ -572,7 +589,7 @@ function pollGamepad(dt) {
   if(game.transition){if(pressed(0)||pressed(2))game.transition.skip=true;return;}
   if (pointer || thumbAim) return;
   if(pressed(12) && buttons[4]){padMove.y=left.y;return toggleBattleSpeed();}
-  if (pressed(0)) useExtraSkill();
+  if (pressed(0) && game.extraSkill?.id!=='rampart') useExtraSkill();
   if(pressed(13) && buttons[4]){padMove.y=left.y;return deployField();}
   if (pressed(2)) game.siege.role===3 ? holdTower('pad-skill') : beginClone();
   if (game.siege.placing) {
@@ -705,7 +722,7 @@ function startGame(role = 0) {
     siege: freshSiege(role), gate: 100, gateFront: [], hand: [], handLimit: 9, deck: freshDeck(), discard: [],
     hit: 0, fatigue: [0, 0, 0, 0], missTimer: 0, hurtPenalty: 0, manaTimer: 0,
     speedFactor:1, playElapsedMs:0, playStartedMs:null, castReadyMs:0, handReadyMs:0, castFeedbackUntilMs:0,
-    manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
+    manaRegen:0, castSpeed:0, ward:0, waveHeal:0, gateRepair:0, pickupHeal:0, time: 0, campaignLimit:waves.length, wave: 0, spawned: 0, nextSpawn: 1.4, intermission: null, defeated: 0, handsPlayed:0, damageTotals:new Map(), runId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
     devices:{levels:{},evolved:new Set(),travel:0,bountyKills:0},
     enemies: [], bullets: [], particles: [], casts: [], spellCombo: false, followUps: [], drops: [],
     xp: 0, level: 1, xpNeeded: 120, levelsSinceHandGrowth: 0,
@@ -829,7 +846,7 @@ function refreshHud() {
   stat('loot-toast',s.lootUntil > game.time ? s.lootName : '');
   stat('field-state', s.fields.map(f => fieldStyles[f.kind][0] + ' ' + Math.ceil(f.end-game.time) + 's').join('　'));
   const elapsed = Math.floor(game.time);
-  const wave = '第 ' + (game.wave + 1) + '／' + waves.length + ' 波';
+  const wave = '第 ' + (game.wave + 1) + '／' + campaignLimit() + ' 波';
   const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
   byId('wave').innerHTML = wave + '<small>' + time + '</small>';
   let notice = game.messageUntil > game.time ? game.message : '';
@@ -1460,7 +1477,9 @@ function advanceCasts() {
     }
     let connected=false;
     for (const enemy of game.enemies) {
-      if (enemy.hp <= 0 || !spellOverlaps(cast, enemy)) continue;
+      if (enemy.hp <= 0)continue;
+      const gills=enemy.telegraph?.gills?.filter(g=>!g.done && spellOverlaps(cast,g));
+      if(!gills?.length && !spellOverlaps(cast, enemy))continue;
       if(sweep){
         cast.swept??=new Set();
         if(cast.swept.has(enemy))continue;
@@ -1468,9 +1487,12 @@ function advanceCasts() {
       }
       connected=true;
       const power=cast.echo ? cast.echoPower*cast.echoMultiplier : game.power*multiplier();
-      const damage=rankedPower(cast,Math.round(cast.spell.power*power*cast.damageRate*enemyPower(enemy,cast)*spellAffinity(cast.weights,enemy.element)));
+      const damage=rankedPower(cast,Math.round(cast.spell.power*power*cast.damageRate*enemyPower(enemy,cast)*spellAffinity(cast.weights,enemy)));
+      const before=enemy.hp;
       applyEnemyDamage(enemy,cast.echo ? damage*cloneOutput : damage,cast.echo ? '分身' : '手牌法術');
+      if(gills)for(const g of gills)g.charge+=before-enemy.hp;
       markImpact(enemy,cast.elementMask);
+      if(enemy.part){if(enemy.hp<=0)defeat(enemy);continue;}
       snakeBounce(cast,enemy,cast.echo ? damage*cloneOutput : damage);
       if (cast.elementMask & (cast.elementMask-1)) {
         cast.fusedTargets ??= new Set();
@@ -1504,6 +1526,7 @@ function isRangedWave() {
 }
 
 function spawnEnemy(laneX) {
+  if(game.wave>=40)return spawnFrontier(laneX);
   const wave = waves[game.wave];
   const last = game.spawned === wave.count - 1;
   const boss = last && wave.kind === 'boss';
@@ -1570,7 +1593,7 @@ function attack(enemy,lockedAngle,burst) {
   for (const offset of angles) {
     const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
     game.bullets.push({
-      birth:game.time,skin:enemy.skin,element:enemy.element, x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
+      source:enemy,birth:game.time,skin:enemy.skin,element:enemy.element, x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
       r: enemy.boss ? 5 : 4, damage: (enemy.boss ? 16 : enemy.pack ? 5 : game.wave < 3 ? 6 : 10) + (enemy.siegeTier || 0),
     });
   }
@@ -1590,6 +1613,8 @@ function enemyGold(enemy) {
 }
 
 function defeat(enemy) {
+  frontierDefeat(enemy);
+  if(enemy.part)return;
   soundscape.creature(enemy,'death');
   soundscape.play('death',enemy.skin);
   rememberFall('enemy',enemy);
@@ -1672,7 +1697,10 @@ function collect(drop) {
   soundscape.play('drop');
 }
 
-function hurtActor(actor,amount) {
+function hurtActor(actor,amount,source=null) {
+  if(actor===game.player && game.wardUntil>game.time && game.reflectWard && source?.hp>0){
+    game.reflectWard=false; sharedHit(source,.45,4,"星紋護盾");
+  }
   if(actor.hp<=0)return false;
   if(actor.invulnerable>0){if(game.wardUntil>game.time)soundscape.play('block');return false;}
   const echo=actor!==game.player;
@@ -1695,8 +1723,8 @@ function hurtActor(actor,amount) {
   return true;
 }
 
-function damagePlayer(amount) {
-  if(!hurtActor(game.player,amount))return;
+function damagePlayer(amount,source) {
+  if(!hurtActor(game.player,amount,source))return;
   if (game.hurtPenalty <= 0) {
     game.hit *= .9;
     game.hurtPenalty = 2;
@@ -1707,8 +1735,9 @@ function damagePlayer(amount) {
 
 function movePlayer(dt) {
   const player = game.player;
-  const keyboardX = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
-  const keyboardY = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
+  const arrow=code=>wallAim?.input!=='key' && keys.has(code);
+  const keyboardX = Number(keys.has('KeyD') || arrow('ArrowRight')) - Number(keys.has('KeyA') || arrow('ArrowLeft'));
+  const keyboardY = Number(keys.has('KeyS') || arrow('ArrowDown')) - Number(keys.has('KeyW') || arrow('ArrowUp'));
   const x = keyboardX + touchMove.x + padMove.x;
   const y = keyboardY + touchMove.y + padMove.y;
   const length = Math.max(Math.hypot(x, y), 1);
@@ -1752,7 +1781,7 @@ function interruptBreach(enemy) {
 function recoverActor(actor,stats,gear,dt) {
   if(actor.hp<=0)return;
   const resting=actor===game.player && !actor.moving;
-  actor.hp=Math.min(actor.maxHp,actor.hp+(resting?8:.4)*dt);
+  actor.hp=Math.min(actor.maxHp,actor.hp+(resting?3:.4)*dt);
   actor.invulnerable-=dt;
   if(actor.mana>=actor.maxMana) { stats.manaTimer=0; return; }
   stats.manaTimer+=dt*(resting?2:1)*(1+stats.manaRegen+(gear.charm?.regen || 0));
@@ -1775,6 +1804,7 @@ function update(dt) {
     spawnBatch();
   }
   tickSiege(dt);
+  updateFrontier(dt);
   const storm = kind => game.siege.fields.some(f=>f.kind===kind);
   const sandstorm = storm('sand');
   const fieldMoveScale = storm('frost') ? .5 : sandstorm ? .8 : 1;
@@ -1794,18 +1824,39 @@ function update(dt) {
       if (burn.next>burn.end) enemy.fusionBurn=null;
       if (enemy.hp<=0) continue;
     }
-    const blind = sandstorm || enemy.fusionBlindUntil>game.time;
-    const moveScale = Math.min(fieldMoveScale,enemy.chillUntil>game.time?enemy.chill:1, enemy.mineSlowUntil > game.time ? .55 : 1);
-    const barrier = s.fence>0 ? WALL_TOP-47 : WALL_TOP-9;
-    if (enemy.y < barrier && !(enemy.rootUntil > game.time) && !nearestFort(enemy,enemy.radius+30)) {
-      const inward = clamp((W/2-enemy.x)*.037,-15,15);
-      enemy.x=clamp(enemy.x+(inward+12*Math.sin(game.time*2+enemy.phase))*dt*moveScale,LEFT+enemy.radius,RIGHT-enemy.radius);
+    const blind = blinded(enemy);
+    if(stunned(enemy)){
+      enemy.aimAngle=null;enemy.lockedFan=null;enemy.siegeTime=null;enemy.siegingGate=false;
+      enemy.flash-=dt;continue;
+    }
+    const moveScale = airborne(enemy)?1:Math.min(fieldMoveScale,enemy.chillUntil>game.time?enemy.chill:1, enemy.mineSlowUntil > game.time ? .55 : 1);
+    const barrier = s.fence>0 && !airborne(enemy) ? WALL_TOP-47 : WALL_TOP-9;
+    const beforeX=enemy.x,beforeY=enemy.y;
+    const wall=blockingWall(enemy);
+    if(wall && !blind && (enemy.nextWall??0)<=game.time){
+      enemy.nextWall=game.time+1.35;enemy.attackedAt=game.time;
+      wall.hp-=enemy.boss?12:enemy.pack?1:4;wall.hit=game.time;soundscape.play('armor');
+    }
+    const special=enemy.skin>=14 && frontierStep(enemy,dt*moveScale,blind,!!wall);
+    if(special==='hold' || (wall && !enemy.shooter)){
+      enemy.flash-=dt;
+      if(enemy.skin===36 && Math.abs(beforeX-enemy.x)>.02)enemy.direction=2*Math.sign(enemy.x-beforeX);
+      continue;
+    }
+    if (!wall && !special && enemy.y < barrier && !(enemy.rootUntil > game.time) && !nearestFort(enemy,enemy.radius+30)) {
+      const inward = enemy.skin>=14?0:clamp((W/2-enemy.x)*.037,-15,15);
+      enemy.x=clamp(enemy.x+(inward+(enemy.skin>=14?0:12)*Math.sin(game.time*2+enemy.phase))*dt*moveScale,LEFT+enemy.radius,RIGHT-enemy.radius);
       const previousY=enemy.y;
       enemy.y=Math.min(barrier,enemy.y+enemy.speed*dt*moveScale);
       const stride=enemy.stride??enemy.phase;
       enemy.stride=stride+(enemy.y-previousY)/(enemy.radius*2);
-      if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play(enemy.skin===12?'flap':enemy.skin===2?'wing':enemy.boss||enemy.captain?'tread':enemy.pack?'scurry':'stone',enemy.skin);
+      if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play(enemy.skin===12?'flap':airborne(enemy)?'wing':enemy.boss||enemy.captain?'tread':enemy.pack?'scurry':'stone',enemy.skin);
       enemy.siegeTime=null;
+    }
+    if(isWinged(enemy.skin)){
+      const dx=enemy.x-beforeX,dy=enemy.y-beforeY;
+      if(Math.abs(dx)+Math.abs(dy)>.005)enemy.direction=Math.round(Math.atan2(dx,dy)*4/Math.PI);
+      if(enemy.aimAngle!=null)enemy.direction=Math.round(Math.atan2(Math.cos(enemy.aimAngle),Math.sin(enemy.aimAngle))*4/Math.PI);
     }
     enemy.flash -= dt;
     if (blind && enemy.shooter) {
@@ -1827,7 +1878,7 @@ function update(dt) {
         enemy.shot = enemy.boss ? 1.2 : enemy.pack ? random(3.0,4.2) : game.wave < 3 ? random(2.5,3.3) : random(1.6,2.4);
       }
     }
-    if(siegeBehavior(enemy,blind,barrier,dt))continue;
+    if(wall || siegeBehavior(enemy,blind,barrier,dt))continue;
     const fort = nearestFort(enemy,enemy.radius+30);
     const decoy = !fort && nearest(enemy,s.clones,enemy.radius+30);
     if (decoy && !blind && (enemy.nextMelee ?? 0)<=game.time) {
@@ -1908,7 +1959,7 @@ function update(dt) {
     else if (distance(bullet, player) < bullet.r + 12) {
       bullet.spent = true;
       if(player.invulnerable<=0)registerContact(player,1<<bullet.element);
-      damagePlayer(bullet.damage);
+      damagePlayer(bullet.damage,bullet.source);
     }
   }
   game.bullets = game.bullets.filter(bullet => !bullet.spent && bullet.y < WALL_BOTTOM + 20 && bullet.y > 0 && bullet.x > LEFT && bullet.x < RIGHT);
@@ -1932,28 +1983,30 @@ function update(dt) {
   if (game.rewards.length) return displayReward();
   if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length && !game.bullets.length && !game.mortars.length) {
     if (game.intermission === null) {
-      const quick=game.wave>=20 && game.wave+1<waves.length && (game.wave+1)%10!==0 && waves[game.wave+1].kind!=='boss';
+      const quick=game.wave>=20 && game.wave+1<campaignLimit() && (game.wave+1)%10!==0 && waves[game.wave+1].kind!=='boss';
       game.intermission = game.time + (quick ? .7 : 1.15);
       const nextWave=game.wave+2;
-      const scout=[5,15].includes(nextWave) ? '繁殖潮將至 · 留 MP，用圓陣守密集敵群' :
+      const scout=nextWave>40 && nextWave<=60 ? frontierScout(nextWave) : [5,15].includes(nextWave) ? '繁殖潮將至 · 留 MP，用圓陣守密集敵群' :
         [7,12,17].includes(nextWave) ? '下一波全員遠攻 · 留出橫移避彈的空間' :
         nextWave%10===0 ? '領主將至 · 留意兩翼的破城兵' : '敵軍重整 · 準備下一手牌';
-      showNotice(nextWave>waves.length ? '裂縫正在閉合' : scout,2.4);
+      showNotice(nextWave>campaignLimit() ? '裂縫正在閉合' : scout,2.4);
     }
     if (game.time >= game.intermission) {
-      if (game.wave === waves.length - 1) return finish(true);
+      if (game.wave === campaignLimit() - 1) return finish(true);
       for(const actor of [player,...game.siege.clones]) {
         if(actor.hp>0) actor.hp=Math.min(actor.maxHp,actor.hp+(actor===player ? game.waveHeal : actor.waveHeal)+(game.wave<4 ? 12 : 0));
       }
       game.gate = Math.min(100,game.gate+game.gateRepair+(game.gate<50 ? game.devices.levels.supply || 0 : 0));
       game.wave++;
+      game.frontier=null;
       if(game.wave%10===0)enterChapter();
       if(waves[game.wave].kind==='boss')soundscape.alert('boss');
       else soundscape.play("wave");
       if (isRangedWave()) showNotice('遠攻軍團 · 全員發射飛行道具',4);
+      if(game.wave>=40 && !game.transition)showNotice(frontierScout(game.wave+1),2.2);
       if (game.wave===4 || game.wave===14) showNotice('超大量繁殖 · 敵群湧入', 4);
       if (game.wave===3) showNotice('側翼破城兵 · 橙圈蓄力時集中攻擊或定身',4);
-      if ((game.wave+1)%3===0 && game.wave!==14 && !isRangedWave()) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
+      if (game.wave<40 && (game.wave+1)%3===0 && game.wave!==14 && !isRangedWave()) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
       game.nextSpawn = game.time + .4;
       game.intermission = null;
       game.spawned = 0;
@@ -2052,6 +2105,7 @@ function rollRarity(source) {
 }
 
 function setMode(next) {
+  if(next!=='playing')wallAim=null;
   const previous=mode;
   mode = next;
   if(next==='title'||next==='roster')soundscape.hush(true);
@@ -2250,7 +2304,8 @@ academyButton.onclick=()=>showAcademy();
 byId('academy').addEventListener('close',()=>{
   if(mode==='roster') renderRoster(academyReturnRole);
 });
-bindActionTap(byId('extra-skill'), useExtraSkill);
+bindActionTap(byId('extra-skill'), useExtraSkill,()=>game.extraSkill?.id!=='rampart');
+bindRampart(byId('extra-skill'));
 byId('roster-home').onclick=returnToTitle;
 function returnToTitle() {
   setMode('title');byId('hud').hidden=true;
@@ -2278,10 +2333,10 @@ function finish(won) {
   checkpoint.close();
   setMode(won ? 'win' : 'lose');
   soundscape.play(won ? 'win' : 'lose');soundscape.hero(won?'win':'lose',5);
-  const role=game.siege.role, cleared=won ? waves.length : game.wave;
+  const role=game.siege.role, cleared=won ? campaignLimit() : game.wave;
   const detail=won ? '成功守住城門' : game.gate ? '守城法師已倒下' : '城門失守';
   const clock=Math.floor(game.time/60)+':'+String(Math.floor(game.time)%60).padStart(2,'0');
-  showPanel(won ? '裂縫已封閉' : '守城失敗',roster[role][0]+' · '+detail+' · 第 '+(game.wave+1)+'／'+waves.length+' 波',
+  showPanel(won ? '裂縫已封閉' : '守城失敗',roster[role][0]+' · '+detail+' · 第 '+(game.wave+1)+'／'+campaignLimit()+' 波',
     'Lv '+game.level+'　·　城門 '+game.gate+'%　·　剩餘金幣 '+game.gold);
   stat('result-stats',clock+' 戰鬥時間　·　擊倒 '+game.defeated+'　·　出牌 '+game.handsPlayed+' 次');
   void bankResult(game,cleared);
@@ -2338,7 +2393,8 @@ window.addEventListener('keydown', event => {
   if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Escape'].includes(code)) event.preventDefault();
   if (code === 'KeyM' && !event.repeat) toggleSound();
   if (code === 'Escape' && !event.repeat) {
-    if(mode==='roster'||mode==='overwrite')returnToTitle();
+    if(wallAim)wallAim=null;
+    else if(mode==='roster'||mode==='overwrite')returnToTitle();
     else if(mode==='leave') showPauseMenu();
     else if(mode === 'shop') shopBack();
     else if(thumbAim) clearThumbAim();
@@ -2355,7 +2411,7 @@ window.addEventListener('keydown', event => {
     if(code==='KeyF') useHandShortcut();
     if(code==='KeyR')deployField();
     if(code==='KeyQ') game.siege.role===3 ? holdTower('key') : beginClone();
-    if(code==='KeyE') useExtraSkill();
+    if(code==='KeyE')game.extraSkill?.id==='rampart'?beginWall('key'):useExtraSkill();
     if(code==='Space') { event.preventDefault(); if (!game.siege.placing) autoCast(); }
   }
   if (mode === 'playing' && !game.transition) keys.add(code);
@@ -2657,7 +2713,10 @@ function drawEnemy(enemy, time) {
   drawEnemyBody(enemy,time);
 
   drawEnemyIntent(enemy,time);
-  const headHeight=radius*3.5*modelScale;
+  if(isWinged(enemy.skin))drawShock(enemy,time);
+  const ground=enemy.skin>=14 && !airborne(enemy);
+  const sizeRatio=ground?(isWinged(enemy.skin)?1.98:2.63):3.5;
+  const headHeight=Math.min(y-11,radius*sizeRatio*modelScale*enemyZoom(enemy));
   if (enemy.breacher && !enemy.breachSpent) {
     const charging=enemy.breachStart!=null;
     ctx.save();
@@ -2691,10 +2750,19 @@ function drawEnemy(enemy, time) {
     ctx.restore();
   }
   if (boss || captain || rare || enemy.hp < enemy.maxHp) {
+    const half=radius*(boss?1.78:captain?1.38:1),height=boss?6:4;
+    // On entry, keep the gauge below a clipped silhouette and outside the wave clock.
+    const entering=(boss||captain) && y-headHeight<59;
+    const barX=clamp(x,viewLeft+half+3,viewLeft+viewSpan-half-3);
+    const barY=entering?Math.max(131,y+radius*modelScale*enemyZoom(enemy)*1.12):y-headHeight-height;
+    if(boss||captain){
+      ctx.fillStyle=boss?'#a78461':'#594b4b';
+      ctx.fillRect(barX-half-2,barY-1,half*2+4,height+2);
+    }
     ctx.fillStyle = '#090e17';
-    ctx.fillRect(x - radius, y - headHeight - 3, radius * 2, 4);
+    ctx.fillRect(barX-half,barY,half*2,height);
     ctx.fillStyle = boss ? '#da90fa' : color;
-    ctx.fillRect(x - radius, y - headHeight - 3, radius * 2 * clamp(enemy.hp / enemy.maxHp, 0, 1), 4);
+    ctx.fillRect(barX-half,barY,half*2*clamp(enemy.hp/enemy.maxHp,0,1),height);
   }
 }
 
@@ -2777,6 +2845,7 @@ function render(time) {
   drawGroundLight(time);
   reflectedLight.draw(time);
   drawFields();
+  drawFrontierGround(time);
   drawTowerRanges();
   drawSiege(time);
   drawAim();
@@ -2800,6 +2869,7 @@ function render(time) {
     ctx.restore();
   }
   drawAcademyTechnique(time);
+  drawFrontierWarnings(time);
   for(const contact of game.siege.contacts||[])impactArtAt(contact,time);
   for(const enemy of game.enemies)drawHazards(enemy,time);
   drawMortars(time);
@@ -2916,8 +2986,9 @@ function frame(now) {
   lastTime = now;
   pollGamepad(dt);
   if (!orientationBlocked && mode === 'playing') {
+    if(wallAim?.input==="key")shiftWall(+keys.has("ArrowRight")-keys.has("ArrowLeft"),+keys.has("ArrowDown")-keys.has("ArrowUp"),dt);
     const focused=focusSetting.checked && assistPointer===null && !game.transition &&
-      (selected.size>0 || (thumbAim?.placing && !thumbAim.cancel) || game.siege.placing);
+      (wallAim || selected.size>0 || (thumbAim?.placing && !thumbAim.cancel) || game.siege.placing);
     stage.classList.toggle('card-focus',focused);
     // Use two normal steps at 2× so fast shots retain collision precision.
     // Never run the second step through a reward, defeat or chapter transition.

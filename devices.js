@@ -88,9 +88,9 @@ function triggerSeals(cast,cards) {
     if(!e) continue;
     if(card.element===0) {
       const now=game.time, burn=e.fusionBurn;
-      e.fusionBurn={next:burn?.next ?? now+1,end:Math.max(burn?.end || 0,now+2+level),source:'焰芯火漆',affinity:1+affinityFor(0,e.element)};
-    } else if(card.element===2) e.rootUntil=Math.max(e.rootUntil || 0,game.time+(5+level)/5);
-    else e.y=Math.max(24,e.y-22-5*level);
+      e.fusionBurn={next:burn?.next ?? now+1,end:Math.max(burn?.end || 0,now+2+level),source:'焰芯火漆',affinity:1+affinityFor(0,e)};
+    } else if(card.element===2) e.rootUntil=Math.max(e.rootUntil || 0,game.time+controlScale(e)*(5+level)/5);
+    else e.y=Math.max(24,e.y-controlScale(e)*(22+5*level));
     queueBattleSpell(cast.origin,e,'single',card.element,1<<card.element,true,32);
   }
 }
@@ -104,7 +104,7 @@ function triggerHandDevices(cast,type,cards) {
   }
   if(lv.lens && distance(p,cast.point)>=300){
     const e=nearest(cast.point,game.enemies,90);
-    if(e){e.shot=Math.max(e.shot,1);e.aimAngle=null;addSparks(e.x,e.y,'#c4a1ef',6,'star');}
+    if(e){e.shot=Math.max(e.shot,controlScale(e));e.aimAngle=null;addSparks(e.x,e.y,'#c4a1ef',6,'star');}
   }
   triggerSeals(cast,cards);
   if(lv.twin && type==='pair'){
@@ -121,8 +121,8 @@ function triggerHandDevices(cast,type,cards) {
   if(lv.ruler && (type==='straight'||type==='royal')){
     const line={...cast,spell:spells.straight,size:38};
     for(const e of game.enemies) if(e.hp>0 && spellOverlaps(line,e)){
-      e.mineSlowUntil=Math.max(e.mineSlowUntil || 0,game.time+(6+lv.ruler)/5);
-      if(d.evolved.has('glacier')) e.rootUntil=Math.max(e.rootUntil || 0,game.time+.8);
+      if(!airborne(e))e.mineSlowUntil=Math.max(e.mineSlowUntil || 0,game.time+(6+lv.ruler)/5);
+      if(d.evolved.has('glacier')) e.rootUntil=Math.max(e.rootUntil || 0,game.time+.8*controlScale(e));
       addSparks(e.x,e.y,d.evolved.has('glacier')?'#b1f2ff':'#d6b27d',4,'shard');
     }
   }
@@ -133,7 +133,7 @@ function triggerHandDevices(cast,type,cards) {
       fireDeviceShot(p,e,power,0,'棄火風箱');
       if(d.evolved.has('meteor')){
         queueBattleSpell(e,e,'pair',0,5,true,64);
-        for(const other of game.enemies) if(other!==e && other.hp>0 && distance(e,other)<=64) strike(other,power*.5*(1+maskAffinity(5,other.element)),'#ffc690',0,'熔爐流星');
+        for(const other of game.enemies) if(other!==e && other.hp>0 && distance(e,other)<=64) strike(other,power*.5*(1+maskAffinity(5,other)),'#ffc690',0,'熔爐流星');
       }
     }
   }

@@ -120,7 +120,7 @@ const soundscape=(()=>{
     try{
       await context.resume();
       loadSpeech(selector.value);
-      if(!loading)loading=fetch('assets/score.mp3?v=0.5e').then(r=>r.arrayBuffer()).then(data=>context.decodeAudioData(data)).then(decoded=>{
+      if(!loading)loading=fetch('assets/score.mp3?v=0.6a').then(r=>r.arrayBuffer()).then(data=>context.decodeAudioData(data)).then(decoded=>{
         bank=decoded;setInterval(schedule,55);schedule();
       });
       await loading;
@@ -189,7 +189,7 @@ const soundscape=(()=>{
     if(now-(last.get(group)??-1)<gap)return;
     last.set(group,now);
     const major=action==='arrive'||action==='phase';
-    if(action!=='charge'||enemy.skin===8)say('e'+enemy.skin,action==='charge'?'attack':action,major?4:enemy.boss?2:1);
+    if(enemy.skin<14 && (action!=='charge'||enemy.skin===8))say('e'+enemy.skin,action==='charge'?'attack':action,major?4:enemy.boss?2:1);
     const pitch={arrive:.82,phase:.7,charge:1.15,attack:1,siege:.92,hurt:1.34,death:.68}[action];
     sample('beast'+enemy.skin,now,pitch*(.96+Math.random()*.08),enemy.boss?.22:action==='hurt'?.038:.072);
   }

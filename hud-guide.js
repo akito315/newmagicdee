@@ -35,7 +35,7 @@ function towerReadout(s){
   const span=Number(towerRange().toFixed(2));
   const status=s.units.length?'場上 '+s.units.length+'／'+reserveLimit(s)+' 座':'架塔位置預覽';
   return ['固有技能 · Lv '+(s.tier+1),signatureNames[3],
-    '射程 '+span+'　折射 '+refractionRange()+'　耐久 '+spec.hp+
+    '射程 '+span+'　每 '+towerInterval(s).toFixed(2)+' 秒照射　折射 '+refractionRange()+'　耐久 '+spec.hp+
     (s.tier?'。主擊擴散 '+spec.spread+'%（半徑 '+spec.radius+'），每座塔常駐減傷 60–80%。':'。短按架塔，向敵人出牌指揮照射。Lv.2 開啟常駐力場。'),
     status+'　·　最多折射 11 次，150% 至 50%'];
 }
@@ -55,7 +55,7 @@ function guideDetails(button) {
   if(button.id==='extra-skill'){
     const skill=game.extraSkill;
     return skill ? ['固定技能二',skill.name,skill.detail.replace(/^技 2 · /,''),button.dataset.cooldown==='ready'?'就緒':'冷卻 '+button.querySelector('.skill-timer').textContent+' 秒'] :
-      ['固定技能二','技能槽未裝備','到主畫面「天賦與技能」學習技能並裝備到技 2，可選護盾、定身、擊退或連鎖攻擊。',''];
+      ['固定技能二','技能槽未裝備','到主畫面「天賦與技能」學習技能並裝備到技 2，可選護盾、定身、擊退、電擊或築牆。',''];
   }
   if(button.id==='third-skill' && game.projector)return ['跟班 · 技 3','元素力場','單元素牌注入，兩個不同力場交集形成進階區。','R／L1＋方向下 · 最多兩座 · 冷卻 6 秒'];
   if(button.id==='third-skill')return ['固定技能三','技能槽未開放','目前可以使用角色固有技，以及天賦學院提供嘅技 2。',''];
@@ -156,7 +156,7 @@ document.addEventListener('pointermove',event=>{
   }
   if(event.pointerType==='touch'){
     if(guidePress?.id!==event.pointerId)return;
-    if(guidePress.inspecting && thumbAim?.placing && thumbAim.id===event.pointerId &&
+    if(guidePress.inspecting && (wallAim?.pointer===event.pointerId || thumbAim?.placing && thumbAim.id===event.pointerId) &&
         Math.hypot(event.clientX-guidePress.x,event.clientY-guidePress.y)>=(thumbAim?.placing ? 10 : 5)){
       closeGuide();guidePress=null;return;
     }
@@ -191,6 +191,7 @@ for(const type of ['pointerup','pointercancel']){
     clearTimeout(guideTimer);
     if(guidePress.inspecting){
       swallowClick=guidePress.button;
+      if(wallAim?.pointer===event.pointerId)wallAim=null;
       if(thumbAim?.placing && thumbAim.id===event.pointerId)clearThumbAim();
       event.preventDefault();event.stopImmediatePropagation();closeGuide();
     }

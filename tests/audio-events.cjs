@@ -36,7 +36,7 @@ const {chromium}=require('playwright');
   soundscape.alert=key=>{warnings.push([key,game.wave+1]);alert(key)};
   trialActive=true;
   function fresh(i=0){checkpoint.close();startGame(i);delete game.offer;setMode('playing');game.rewards=[];game.nextSpawn=999;game.siege.nextAuto=999}
-  for(let w=0;w<40;w++){
+  for(let w=0;w<waves.length;w++){
    fresh(w%4);game.wave=w;
    for(let i=0;i<waves[w].count;i++){
     game.spawned=i;game.enemies=[];spawnEnemy();
@@ -45,13 +45,13 @@ const {chromium}=require('playwright');
     e.hp=0;defeat(e);
    }
    game.bullets=[];game.drops=[];game.enemies=[];game.mortars=[];game.volley=[];game.intermission=0;update(.01);
-   if(w<39)assert(game.wave===w+1,'advance');
+   if(w<waves.length-1)assert(game.wave===w+1,'advance');
    else assert(mode==='win','win');
    if(game.transition){game.transition.skip=true;advanceChapter(.02)}
    if(w%10===9)await wait(180);
   }
   const bossWaves=warnings.filter(([key])=>key==='boss').map(([,w])=>w);
-  assert(bossWaves.join(',')==='10,20,30,40','boss waves '+bossWaves);
+  assert(bossWaves.join(',')==='10,20,30,40,50,60','boss waves '+bossWaves);
   await wait(720);
   fresh();
   game.gate=25;spawnEnemy();const enemy=game.enemies[0];enemy.y=WALL_TOP-9;enemy.siegeTime=0;update(.01);
@@ -82,7 +82,7 @@ const {chromium}=require('playwright');
    for(let tick=0;tick<12;tick++)update(.04);
    simulated.push([type,game.handsPlayed,game.time,!!priest.prayer,priest.hp]);
   }
-  assert(!bad.length && species.size===14,'missing cue or species');
+  assert(!bad.length && species.size===enemySpecies.length,'missing cue or species');
   return {sequence,bossWaves,simulated,events:[...eventNames],species:[...species],unknown:bad,heard:[...played]};
  }));
  if(errors.length)throw Error(errors.join(' '));

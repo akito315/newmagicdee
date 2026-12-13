@@ -34,11 +34,11 @@ function cardElementMask(cards) {
 function applyFusion(mask,enemy,center,burnDamage,weights) {
   if (!(mask & (mask-1)) || enemy.hp<=0) return;
   markImpact(enemy,mask);
-  const m=spellMaterials[mask], now=game.time, control=enemy.boss?.35:1;
+  const m=spellMaterials[mask], now=game.time, control=controlScale(enemy)*(enemy.boss?.35:1);
   if (m.blind) enemy.fusionBlindUntil=Math.max(enemy.fusionBlindUntil || 0,now+m.blind*control);
-  if (m.slow) enemy.mineSlowUntil=Math.max(enemy.mineSlowUntil || 0,now+m.slow*control);
+  if (m.slow && !airborne(enemy)) enemy.mineSlowUntil=Math.max(enemy.mineSlowUntil || 0,now+m.slow*control);
   if (m.root) enemy.rootUntil=Math.max(enemy.rootUntil || 0,now+m.root*control);
-  if (m.delay) { enemy.shot=Math.max(enemy.shot,m.delay); enemy.aimAngle=null; }
+  if (m.delay) { enemy.shot=Math.max(enemy.shot,m.delay*controlScale(enemy)); enemy.aimAngle=null; }
   if (m.push) enemy.y=Math.max(24,enemy.y-m.push*control);
   if (m.pull) {
     const step=Math.min(1,m.pull*control/(distance(center,enemy)||1));
@@ -47,7 +47,7 @@ function applyFusion(mask,enemy,center,burnDamage,weights) {
   }
   if (m.scorch) {
     const old=enemy.fusionBurn;
-    enemy.fusionBurn={mask,next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name,damage:burnDamage,affinity:1+maskAffinity(mask,enemy.element,weights)};
+    enemy.fusionBurn={mask,next:old?.next ?? now+1,end:Math.max(old?.end || 0,now+m.scorch),source:m.name,damage:burnDamage,affinity:1+maskAffinity(mask,enemy,weights)};
   }
 }
 
@@ -130,7 +130,7 @@ function drawAcademyTechnique(time){
     }
   } else {
     for(let j=1;j<fx.points.length;j++){
-      if(t<(j-1)*.10)continue;
+      if(t<(j-1)*.10)ctx.globalAlpha=.24;else ctx.globalAlpha=Math.min(1,(1-t)*2);
       const a=fx.points[j-1],b=fx.points[j],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)||1;
       magicVolume.mist(11,b.x,b.y,56,time+j*.14);
       ctx.beginPath();ctx.moveTo(a.x,a.y);
