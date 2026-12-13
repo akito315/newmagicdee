@@ -307,6 +307,52 @@ const magicVolume=(()=>{
       else mist(m,x,y,size*1.75,age,size*.54);
     }
   }
+  // Four overlapping fronts share the cast's random seed. Contacts are
+  // drawn separately on the real victims, including both flanks.
+  function royalFronts(f,m,age){
+    const quiet=matchReducedMotion.matches,seed=f.turn||0;
+    const w=RIGHT-LEFT,h=WALL_TOP-24;
+    if(f.echo || quiet){
+      light(m,f.ox,f.oy-18,105,.55);
+      if(quiet&&!f.echo)stamp(m===1?'fire':m===4?'quake':'gale',LEFT+w*.5,24+h*.5,w,h,.32,.52);
+      return;
+    }
+    for(let wave=0;wave<4;wave++){
+      const a=age-.14*wave;
+      if(a<0 || a>=.52)continue;
+      const t=a/.52,energy=Math.sin(Math.PI*t);
+      ctx.save();ctx.globalAlpha*=Math.min(1,(1-t)*2.4);
+      for(let j=0;j<3;j++){
+        const phase=seed+wave*2.4+j*8.9;
+        const x=LEFT+w*((j+.5+.24*Math.sin(phase))/3);
+        const y=24+h*(.17+.207*((wave+j*3)%4)+.058*Math.cos(phase));
+        if(m===1){
+          const fall=ease(t/.36),z=1-fall;
+          stamp('fire',x+67*z,y-145*z,163,215,a+.08*j,.75,.41);
+          mist(1,x+67*z,y-145*z,75,a);
+          if(t>.32)eruption(1,x,y,81,(t-.32)/.68,phase,4);
+        }else if(m===4){
+          stamp('quake',x,y,415*ease(t*4),167,a,.98,.18*Math.sin(phase));
+          for(let k=-2;k<=2;k++){
+            const rise=Math.max(0,energy-.126*Math.abs(k));
+            if(rise)basalt(x+k*44,y+11*Math.sin(k+phase),rise*(57+14*Math.cos(phase+k)),rise*17,phase+k,ink(m));
+          }
+        }else{
+          const cx=x+(t-.5)*231,cy=y+48*Math.cos(t*3+phase);
+          stamp('gale',cx,cy,239,273,a+.11*j,.85,-.78);
+          for(let k=-1;k<=1;k++){
+            const r=82+k*16;
+            ctx.save();ctx.translate(cx,cy);ctx.rotate(-.67);ctx.scale(1,.56);
+            const blade=ctx.createLinearGradient(-r,0,r,0);
+            blade.addColorStop(0,'#bdffea00');blade.addColorStop(.67,'#d5ffeca3');blade.addColorStop(1,'#ffffff');
+            ctx.fillStyle=blade;ctx.beginPath();ctx.moveTo(-r,0);
+            ctx.quadraticCurveTo(0,-r,r,0);ctx.quadraticCurveTo(0,-r+19*energy,-r,0);ctx.fill();ctx.restore();
+          }
+        }
+      }
+      ctx.restore();
+    }
+  }
   function spell(f,elapsed){
     const g=f.geometry,m=f.mask||1<<f.element;
     const duration=handLifetimes[f.type]||.7;
@@ -315,7 +361,8 @@ const magicVolume=(()=>{
     const busy=game.siege.spellShows.length>=4;
     const count=busy?Math.min(4,f.scatter?.length||6):f.scatter?.length||6,seed=f.turn||0;
     ctx.save();ctx.globalAlpha*=(f.echo?.53:.95)*Math.min(1,(1-t)*2.3);
-    if(!g||g.spell.shape==='area'){
+    if(g?.spell.shape==='global')royalFronts(f,m,age);
+    else if(!g||g.spell.shape==='area'){
       const r=g?.size||f.blastRadius||38, royal=f.type==='royal';
       const radius=r*(calm?1:1-(1-t)**5);
       eruption(m,f.x,f.y,r,t,seed,count,royal);

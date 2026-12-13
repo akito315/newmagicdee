@@ -4,7 +4,7 @@ const roster = [
   ['主角', '元素法師 · 普通操作', '手動選擇開分身的時機，讓幻影與你同步出牌。'],
   ['女主角', '傀儡召喚師 · 簡易操作', '傀儡自動巡守及救城。普通傀儡可互相合擊；倍化召來的進階傀儡獨立攻敵。'],
   ['宿敵', '陷阱法師 · 高手向', '充能佈陣，場上不限數量。技 Lv 2／3 每枚可爆兩／三次。以元素牌掃過陷阱，製成灼燒、緩速、定身、擊退或混合地雷。蓄滿或注入元素後，爆風可消除敵彈。'],
-  ['跟班', '魔導器工匠 · 炮台指揮', '可直接用魔導器出牌。先在城牆前緣架塔，再向敵人出牌，可指揮箭塔連射，最多彈跳十一下。'],
+  ['跟班', '魔導器工匠 · 炮台指揮', '可直接用魔導器出牌。先在城牆前緣架塔，再向敵人出牌，可指揮塔芯照射，最多再折射十一敵。'],
 ];
 
 function rolePortrait(index) {
@@ -17,7 +17,7 @@ function rolePortrait(index) {
   return portrait;
 }
 
-const rosterActions=['分身同步施法','傀儡自動迎敵','佈雷連環引爆','架塔指揮連射'];
+const rosterActions=['分身同步施法','傀儡自動迎敵','佈雷連環引爆','架塔連鎖照射'];
 let academyReturnRole=0;
 async function chooseCharacter() {
   setMode('roster');
@@ -392,6 +392,7 @@ function summon(point) {
   s.placing=false;
 }
 
+const royalNames=['焚天星雨','退潮巨浪','地脈崩裂','白虎風暴'];
 const fieldStyles = {
   frost:['暴風雪',4,8,3], sand:['沙塵暴',6,8,3], fire:['天火雨',0,6,7],
   tide:['退潮巨浪',1,1,28], gale:['逆風嘯',3,4,6], quake:['裂地震波',2,1,34],
@@ -444,10 +445,11 @@ function maskAffinity(mask,targetElement,weights) {
   return sum/(count || 1);
 }
 
-function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊', mask = 0, weights = null) {
+function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊', mask = 0, weights = null, beam = null) {
   const shot={mask:mask||(element===null?0:1<<element),from:{x:origin.x,y:origin.y},to:{x:enemy.x,y:enemy.y},start:game.time,art};
   soundscape.play('bolt',element??0);
-  game.siege.shots.push(shot);
+  if(beam)beam.links.push({target:enemy,at:game.time});
+  else game.siege.shots.push(shot);
   if(mask || element!==null)markImpact(enemy,mask || 1<<element);
   const factor = mask ? 1+maskAffinity(mask,enemy.element,weights) : element === null ? 1 : 1+affinityFor(element,enemy.element);
   strike(enemy, damage * factor, elements[element]?.light || '#c9deef',.35,source);
@@ -462,13 +464,16 @@ function towerJumpTime(){return trained('relay') ? .075 : .10;}
 
 function advanceTowerChains(s) {
   for(const chain of s.chains){
+    if(chain.tower && (!s.units.includes(chain.tower) || chain.tower.hp<=0 || game.time>=chain.tower.commandUntil)){
+      chain.percent=0;continue;
+    }
     while(chain.percent>=50 && chain.due<=game.time){
       const next=nearest(chain.last,game.enemies.filter(e=>!chain.struck.has(e)),towerJumpRange+(trained('bridge') ? 20 : 0));
       if(!next){chain.percent=0;break;}
       const strength=chain.percent/100;
       const damage=(chain.power*strength+(chain.percent<=70 && trained('endcap') ? 4 : 0))*
         (next.shooter && trained('overcoil') ? 1.12 : 1)*((next.boss || next.captain) && trained('breaker') ? 1.12 : 1);
-      const shot=bolt(chain.last,next,damage,chain.element,chain.element,'箭塔',chain.mask,chain.weights);
+      const shot=bolt(chain.last,next,damage,chain.element,chain.element,'箭塔',chain.mask,chain.weights,chain.beam);
       shot.flight=towerJumpTime();
       shot.scale=Math.sqrt(strength);
       if(chain.mask){
@@ -558,17 +563,22 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   const s = game.siege;
   if(type==='four'){cast.next=game.time+.14;cast.sweepTimes=[];}
   chargeFields(cast,kind);
-  const directTool = s.role===3 && !nearest(cast.point,s.units,30);
+  const global=type==='royal';
+  const directTool = s.role===3 && (global || !nearest(cast.point,s.units,30));
   if (!kind && (s.role!==3 || directTool)) {
     const event=queueBattleSpell(cast.origin,cast.point,type,cast.element,cast.elementMask);
     event.geometry=cast;
   }
-  if (s.role===1 || (s.role===2 && type!=='four') || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind);
+  if (s.role===1 || (s.role===2 && type!=='four') || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind || (global && s.role!==3));
   const weatherPower=new Map();
   if (kind) weatherPower.set(kind,game.power*cast.damageRate*multiplier());
   else if (directTool) game.casts.push({...cast,damageRate:cast.damageRate*.65});
-  else if (s.role===0 || s.role===2) game.casts.push(cast);
+  else if (global || s.role===0 || s.role===2) game.casts.push(cast);
 
+  if(global && !kind){
+    soundscape.play('drum',2);
+    showNotice(royalNames[cast.element]+' · 全場四段');
+  }
   if(echoes.length) cast.fusedTargets=new Set();
   for (const {clone,rates,weather} of echoes) {
     if(clone.hp<=0 || game.time>=clone.end || !s.clones.includes(clone)) continue;
@@ -991,6 +1001,41 @@ function drawClonePhase(c,time,leaving){
   }
   ctx.restore();
 }
+// Damage is clocked exclusively by tickReserve and advanceTowerChains.
+function illuminateTower(unit,time){
+  const beam=unit.beam;
+  if(!beam || unit.hp<=0 || time>=unit.commandUntil || time>=unit.next)return;
+  const mask=beam.mask,ink=spellMaterials[mask].ink;
+  const quiet=matchReducedMotion.matches;
+  let from={x:unit.x,y:unit.y-9};
+  ctx.save();ctx.globalCompositeOperation='screen';ctx.lineCap='round';
+  for(const [i,link] of beam.links.entries()){
+    const to=link.target,age=time-link.at;
+    const connected=i ? distance(from,to)<=towerJumpRange+(trained('bridge')?20:0) : distance(unit,to)<=towerRange();
+    if(connected && to.hp>0 && (i===0 || from.hp>0)){
+      const spark=quiet?0:Math.max(0,1-age*4);
+      const width=(i?2.4-i*.09:3.1)+spark*1.8;
+      ctx.save();ctx.translate(from.x,from.y);
+      ctx.rotate(Math.atan2(to.y-from.y,to.x-from.x));
+      const span=distance(from,to);
+      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(span,0);
+      const fade=Math.min(1,(unit.next-time)*6,(unit.commandUntil-time)*8);
+      for(const [scale,alpha,tint] of [[5,.13,ink],[2.4,.43,ink],[1,.92,ink],[.44,.97,'#fffde7']]){
+        ctx.lineWidth=width*scale;ctx.strokeStyle=tint;ctx.globalAlpha=alpha*fade;ctx.stroke();
+      }
+      if(!quiet){
+        const d=((age*1.9)%1)*span;
+        magicVolume.light(mask,d,0,width*5,.73);
+        ellipse(d,0,Math.min(10,span*.07),width*.43,'#fffdec');
+      }
+      magicVolume.light(mask,span,0,12+spark*26,.82);
+      ctx.restore();
+    }
+    from=to;
+  }
+  ctx.restore();
+}
+
 function drawSiege(time) {
   const s=game.siege;
   for(const f of s.fields){
@@ -1011,7 +1056,7 @@ function drawSiege(time) {
         const x=toss.x+(unit.x-toss.x)*t,y=toss.y+(unit.y-toss.y)*t;
         ctx.save();ctx.translate(x,y-34*Math.sin(Math.PI*t));ctx.rotate(.35*(1-t));
         atlasStamp(emplacementModel,2,0,0,45+9*t);ctx.restore();
-      }else drawTurret(unit,false,time);
+      }else {drawTurret(unit,false,time);illuminateTower(unit,time);}
     }
     else if (s.role === 1) drawPuppet(unit,time);
     else if (!unit.flight) drawTrap(unit);
@@ -1340,7 +1385,7 @@ function reserveCast(cast,type,cards,field) {
         tower.castPower=charge*(trained('conductor') ? .8 : .65);
         tower.next=game.time;
       }
-      if (!field) queueBattleSpell(cast.origin,tower,type,cast.element,tower.spellMask,true);
+      if (!field && type!=='royal') queueBattleSpell(cast.origin,tower,type,cast.element,tower.spellMask,true);
     }
     if (mixed && !field) showNotice(spellMaterials[cast.elementMask].name+'附魔 · '+(aimedTower?'指定箭塔':'全體箭塔'));
 
@@ -1511,6 +1556,11 @@ function tickReserve(dt) {
       patrolPuppet(u,s.units.indexOf(u),dt);
       u.charging=u.next>game.time && u.next-game.time<.20 && game.enemies.length>0;
     }
+    if(s.role===3 && u.beam){
+      const target=u.beam.links[0]?.target;
+      if(game.time>=u.commandUntil || game.time>=u.next)delete u.beam;
+      else if(target?.hp>0 && distance(u,target)<=attackRange)u.bearing=Math.atan2(target.x-u.x,u.y-9-target.y);
+    }
     if(game.time<u.next || s.role===3 && game.time>=u.commandUntil) continue;
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
     const besieger = s.role === 1 && nearest(u,game.enemies.filter(enemy =>
@@ -1526,7 +1576,7 @@ function tickReserve(dt) {
     const rank=s.role===1 && u.chargedPattern ? u.chargedRank??1 : 1;
     const power=basePower*u.boost*game.power*hitMultiplier*rank;
     if(chargedShot || u.enchantment) {
-      queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
+      if(s.role!==3)queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
       u.castPower=0;
     }
     if(s.role===1) {u.firedAt=game.time;faceDirection(u,e.x-u.x,e.y-u.y);}
@@ -1534,7 +1584,8 @@ function tickReserve(dt) {
     const mask=s.role===1 ? u.aspect | (u.nextFusion || 0) : u.enchantment || u.spellMask;
     const weights=s.role===1 ? u.nextWeights : u.enchantWeights;
     const basicPower=power*(e.breachStart!=null && trained('vigil') ? 1.15 : 1)*(s.role===1 && game.talents.includes('silk-core') ? 1.1 : 1);
-    const shot=bolt(origin,e,basicPower,u.element,u.element,kitNames[s.role],mask,weights);
+    const beam=s.role===3 ? {mask:mask || 1<<u.element,links:[]} : null;
+    const shot=bolt(origin,e,basicPower,u.element,u.element,kitNames[s.role],mask,weights,beam);
     if(mask && !(mask & (mask-1)) && (e.lastBasicSummon??-5)+1<=game.time){
       baseEffect(e,Math.log2(mask));e.lastBasicSummon=game.time;
     }
@@ -1551,7 +1602,8 @@ function tickReserve(dt) {
     if(s.role===1) weaponImpact(s.weapon,origin,e,basicPower*(trained('thread-blade') ? 1.18 : 1)*(s.weapon?.pierce ? .65 : .5),u.element,attackRange,kitNames[s.role],mask,weights);
     if(s.role===3) {
       shot.flight=towerJumpTime();
-      s.chains.push({last:e,struck:new Set([e]),power,element:u.element,mask:u.enchantment,weights,
+      u.beam=beam;
+      s.chains.push({tower:u,beam,last:e,struck:new Set([e]),power,element:u.element,mask:u.enchantment,weights,
         focus:s.focusPoint,percent:150,due:game.time+towerJumpTime()});
     }
     if (s.role===1 && e.hp>0) tryPuppetFusion(u,e,power);

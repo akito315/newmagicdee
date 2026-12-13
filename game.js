@@ -80,7 +80,7 @@ const spells = {
   flush:    { name: '同花',   cost: 3, shape: 'area', reach: 425, size: 116, power: 31, pulses: 3 },
   house:    { name: '骷髏',   cost: 3, shape: 'cone', reach: 470, size: .56, power: 41, pulses: 3 },
   four:     { name: '四條',   cost: 4, shape: 'sweep', reach: 465, size: 128, power: 52, pulses: 3 },
-  royal:    { name: '同花順', cost: 5, shape: 'area', reach: 500, size: 169, power: 63, pulses: 4 },
+  royal:    { name: '同花順', cost: 5, shape: 'global', reach: 500, size: 0, power: 63, pulses: 4 },
 };
 const waves = Array.from({ length: 40 }, (_, index) => {
   const number = index + 1;
@@ -957,7 +957,7 @@ function refreshSelection() {
   if(!ready){label.textContent=faces+' · 未成型 · '+guide;return;}
   const weather=fieldStyles[fieldType(type,cards)];
   const range=aiming(ready,game.player);
-  const effect=weather ? weather[0]+' 全場 '+weather[2]+' 秒' :
+  const effect=type==='royal'&&!weather ? royalNames[cards[0].element]+' 全場 4 段' : weather ? weather[0]+' 全場 '+weather[2]+' 秒' :
     shapeMeasure({...ready,size:range.size})+(type==='four'?'':' · 射程 '+Math.round(range.reach));
   const badge=document.createElement('strong');
   badge.className='rank-bonus';badge.textContent=rankLabel(cards,type);
@@ -1241,7 +1241,7 @@ function aiming(spell, point, origin=game.player) {
   return {
     origin:{x:origin.x,y:origin.y}, point, reach, size: spell.size * (1 + stats.areaBonus + (gear.charm?.area || 0) + (gear.weapon?.name === weapons[2].name ? .15 : 0)), spell,
     angle: Math.atan2(point.y - origin.y, point.x - origin.x),
-    legal: insideCastArea(point) && distance(point, origin) <= reach,
+    legal: insideCastArea(point) && (spell.shape==='global' || distance(point, origin) <= reach),
   };
 }
 
@@ -1316,6 +1316,7 @@ function reject(message) {
 
 function spellOverlaps(cast, enemy) {
   const { origin, point, spell, size, angle, reach } = cast;
+  if (spell.shape === 'global') return true;
   if (spell.shape === 'area') return distance(point, enemy) <= size + enemy.radius;
   if (spell.shape!=='cone')return pathTouches(cast,enemy,cast.stage);
   const x = enemy.x - origin.x;
@@ -1636,10 +1637,11 @@ function interruptBreach(enemy) {
 
 function recoverActor(actor,stats,gear,dt) {
   if(actor.hp<=0)return;
-  actor.hp=Math.min(actor.maxHp,actor.hp+0.4*dt);
+  const resting=actor===game.player && !actor.moving;
+  actor.hp=Math.min(actor.maxHp,actor.hp+(resting?8:.4)*dt);
   actor.invulnerable-=dt;
   if(actor.mana>=actor.maxMana) { stats.manaTimer=0; return; }
-  stats.manaTimer+=dt*(1+stats.manaRegen+(gear.charm?.regen || 0));
+  stats.manaTimer+=dt*(resting?2:1)*(1+stats.manaRegen+(gear.charm?.regen || 0));
   if(stats.manaTimer>=.92) { actor.mana++; stats.manaTimer-=.92; }
 }
 
@@ -1649,10 +1651,10 @@ function update(dt) {
   game.time += dt;
   updateStrategy();
   updateSignatureRites();
-  recoverActor(player,game,game.siege,dt);
   game.impact = Math.max(0, game.impact - dt);
   game.hurtPenalty -= dt;
   movePlayer(dt);
+  recoverActor(player,game,game.siege,dt);
 
   updateVolleys();
   if (game.spawned < waves[game.wave].count && (game.time >= game.nextSpawn || (game.spawned && !game.enemies.length))) {
@@ -2606,13 +2608,13 @@ function drawAim() {
   ctx.rect(LEFT, 24, RIGHT - LEFT, WALL_BOTTOM - 24);
   ctx.clip();
   ctx.beginPath();
-  ctx.arc(aim.origin.x, aim.origin.y, aim.reach, 0, TAU);
+  if(type!=='royal')ctx.arc(aim.origin.x, aim.origin.y, aim.reach, 0, TAU);
   ctx.setLineDash([7, 5]);
   ctx.lineWidth = 1.7;
   ctx.strokeStyle = '#a3e1fa';
   ctx.stroke();
   ctx.setLineDash([]);
-  const weather=fieldType(type,cards);
+  const weather=type==='royal'||fieldType(type,cards);
   if(game.siege.role===3 && !weather){
     for(const tower of game.siege.units){
       if(distance(point,tower)>towerRange())continue;
@@ -2796,6 +2798,7 @@ function frame(now) {
   if (game && !byId('hud').hidden) comboHud(game, multiplier(), matchReducedMotion.matches);
   if(mode!=='title')render(game ? game.time : now / 1000);
   if(game?.transition)drawChapter();
+  if(game && ghosts.childElementCount) shieldRelease();
   if(mode==='playing' && !orientationBlocked && now>=handProbeAt){
     revealBattleObjects();handProbeAt=now+100;
   }

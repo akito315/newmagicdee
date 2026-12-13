@@ -151,7 +151,7 @@ console.log(await page.evaluate(async()=>{
      reserveCast(cast,type,[{element:0}],null);
      const infused=game.siege.units.map(u=>!!u.spellMask);
      const north=!side || type==='four';
-     assert(infused[0]===north && infused[1]!==north && !infused[2],'shape injection '+type+' '+side);
+     assert(type==='royal' ? infused.every(Boolean) : infused[0]===north && infused[1]!==north && !infused[2],'shape injection '+type+' '+side);
      reserveCast({...cast,infused:new WeakSet()},'flush',[{element:0}],'fire');
      assert(game.siege.units.every(u=>u.spellMask===1),'weather injection');
    }

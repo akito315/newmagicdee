@@ -23,10 +23,40 @@ function removeAfterEffect(node) {
   });
 }
 
+// Only the cosmetic layer is masked. HUD hit testing and the next hand stay live.
+function shieldRelease(){
+  const box=ghosts.getBoundingClientRect(),scale=box.width/viewSpan;
+  const rail=byId('action-rail').getBoundingClientRect();
+  const cutouts=[];
+  function clear(o,r,dy=0){
+    const x=(o.x-viewLeft)*scale,y=(o.y+dy)*box.height/H;
+    if(x+r*scale<box.width*.4 || y+r*scale<box.height*.52)return;
+    cutouts.push('radial-gradient(circle at '+Math.round(x)+'px '+Math.round(y)+'px, transparent '+Math.round(r*scale)+'px, black '+Math.round((r+14)*scale)+'px)');
+  }
+  clear(game.player,53*modelScale,-26*modelScale);
+  for(const b of game.bullets)clear(b,(b.r||6)+14);
+  for(const b of game.mortars)clear(b,b.r+12);
+  const aim=thumbAim?.point||padAim||pointer?.point;
+  if(aim)clear(aim,26);
+  ghosts.style.maskImage=cutouts.join(',')||'none';
+  ghosts.style.maskComposite='intersect';
+  const x=rail.left-box.left-5,y=rail.bottom-box.top+5;
+  ghosts.style.clipPath='polygon(0 0,'+x+'px 0,'+x+'px '+y+'px,100% '+y+'px,100% 100%,0 100%)';
+}
+
 function animateHandRelease(type, cards) {
   const bounds = ghosts.getBoundingClientRect();
   const played = new Map(cards.map((card, index) => [card.id, {card, index}]));
   const layer = document.createDocumentFragment();
+  const playerX=(game.player.x-viewLeft)*bounds.width/viewSpan+bounds.left;
+  const playerTop=(game.player.y-80*modelScale)*bounds.height/H+bounds.top;
+  let lift=Infinity;
+  for(const node of handElement.children){
+    if(!played.has(Number(node.dataset.card)))continue;
+    const r=node.querySelector('.card-face').getBoundingClientRect();
+    const close=playerX>=r.left-r.width && playerX<=r.right+r.width && r.top<playerTop+r.height*1.5;
+    lift=Math.min(lift,r.height*(close?.24:.52));
+  }
   for (const node of handElement.children) {
     const entry = played.get(Number(node.dataset.card));
     const rect = node.getBoundingClientRect();
@@ -38,6 +68,9 @@ function animateHandRelease(type, cards) {
     if (entry) {
       const {card, index} = entry;
       effect.className = 'card-cast';
+      effect.style.setProperty('--lift',-lift+'px');
+      const turn=parseFloat(getComputedStyle(node.querySelector('.card-face')).rotate)||0;
+      effect.style.setProperty('--angle',((parseFloat(node.style.getPropertyValue('--angle'))||0)+turn)+'deg');
       effect.style.setProperty('--fx-delay', index * (type === 'straight' ? 35 : 14) + 'ms');
       effect.style.setProperty('--flare', elements[card.element].light);
       if (index === Math.floor(cards.length / 2)) effect.dataset.pattern = type;
@@ -65,4 +98,5 @@ function animateHandRelease(type, cards) {
     removeAfterEffect(effect);
   }
   ghosts.append(layer);
+  shieldRelease();
 }

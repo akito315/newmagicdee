@@ -207,6 +207,7 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 }
 
 #ghosts { pointer-events: none; z-index: 2; font-size: 1.2cqw; }
+#ghosts * {pointer-events:none;}
 .card-cast, .card-cast .card, .ghost.card {
   width: var(--face);
   height: calc(var(--face) * 1.28);
@@ -228,10 +229,14 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
   z-index:1;
   transform:rotate(var(--angle));
   transform-origin:14% 16%;
-  animation:cast-window .68s linear both;
+  animation:cast-window .74s linear both;
 }
 .card-cast .card-face { transform:none; }
-@keyframes cast-window { 0%, 90% { opacity:1; } 100% { opacity:0; } }
+@keyframes cast-window {
+  0% { translate:0 0; opacity:1; animation-timing-function:cubic-bezier(.22,.68,.32,1); }
+  24%, 84% { translate:0 var(--lift); opacity:1; }
+  100% { translate:0 var(--lift); opacity:0; }
+}
 .cast-card { position:absolute; inset:0; }
 .card-cast[data-pattern="royal"]::before, .card-cast[data-pattern="flush"]::before {
   content: "";
@@ -251,7 +256,7 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 .cast-card > .card:first-child {
   display: block;
   animation-duration: .38s;
-  animation-delay: calc(var(--fx-delay) + .11s);
+  animation-delay: calc(var(--fx-delay) + .18s);
   animation-timing-function: ease-in;
   animation-fill-mode: both;
 }
@@ -294,7 +299,7 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
   position: absolute;
   inset: 0;
   filter: grayscale(.82) contrast(1.15);
-  animation: scatter .27s calc(var(--fx-delay) + .22s) ease-out both;
+  animation: scatter .27s calc(var(--fx-delay) + .29s) ease-out both;
 }
 .cast-card[data-material="3"] .fragment {
   filter: hue-rotate(68deg) brightness(1.17);
@@ -322,6 +327,7 @@ kbd { color: var(--gold); min-width: 5em; font: inherit; }
 #actions.choices strong, #actions.choices small { display: block; }
 #actions.choices small { color: var(--rarity); margin: .35em 0; }
 @media (prefers-reduced-motion: reduce) {
+  #ghosts .card-cast {--lift:0px !important;}
   .card.deal .card-face, .ghost.card, .card-cast, .cast-card, .cast-card > .card:first-child {
     animation-duration: .12s;
     animation-delay: 0s;

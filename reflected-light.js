@@ -60,7 +60,9 @@ const reflectedLight=(()=>{
       }
       const o=g.origin;
       add(m,o.x,o.y,108,power*Math.max(0,1-t*3));
-      if(g.spell===spells.four){
+      if(g.spell.shape==='global'){
+        for(let i=1;i<=3;i++)add(m,LEFT+(RIGHT-LEFT)*(i-.5)/3,WALL_TOP*.51,295,power*.64);
+      }else if(g.spell===spells.four){
         pathBands(g).forEach((b,i)=>{
           const onset=g.sweepTimes?g.sweepTimes[i]:.14*(i+1);
           if(onset==null)return;

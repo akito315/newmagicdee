@@ -11,18 +11,19 @@ const handNames={pair:'對子',house:'骷髏（葫蘆）'};
 const fieldRecipes={
   fire:['火同花','六秒火雨，愈落愈痛。'],frost:['水同花＋冰之書','持續低傷害，全軍移速減半。'],
   quake:['土同花','震擊全軍，推遲射擊及攻城。'],gale:['風同花','起風一刻及其後每秒，清除場上敵彈。'],
-  tide:['水同花順','一波巨浪，將全軍推後最多 95 單位。'],sand:['紫色增幅「沙塵暴」＋土風蛇（兩土三風或三土兩風）','減速 20% 並致盲，全軍暫停攻擊。']
+  tide:['水同花順 · 5 MP','一波巨浪，將全軍推後最多 95 單位。'],sand:['紫色增幅「沙塵暴」＋土風蛇（兩土三風或三土兩風）','減速 20% 並致盲，全軍暫停攻擊。']
 };
 const bookRoles=[
   '直接打出圖示的形狀。分身會各自朝目標跟牌施法。',
   '傀儡在你 18 個身位內沿牆巡守，同時普攻。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。元素牌替相應傀儡充能。射程 450。命中範圍與穿透取決於武器。四款專屬增幅只強化指定基礎傀儡。'+puppetEffects.join('。')+'。',
   '技 1 短按投到牆前，蓄力最遠 400。碰到舊雷向北再彈 112，直至空位或邊界。每格充能 1 枚，倍化 2 枚，陷阱升級 3 枚，兩者齊備 6 枚。手牌攻擊範圍內可注入元素。落地半徑 50%，每秒增 10 個百分點，5 秒到基礎上限，天賦可再提高上限。',
-  '對敵可按圖示直擊，威力為標準的 65%。對塔出牌則指揮該塔；朝敵人出牌亦可指揮射程內的箭塔。朝空地出牌可指揮射程內的塔封鎖路線。取得元素力場裝置後，可用技 3 放置兩座力場，注入不同單元素可在交集觸發融合。'
+  '對敵可按圖示直擊，威力為標準的 65%。對塔出牌則指揮該塔；朝敵人出牌亦可指揮元素塔照射，從主目標向 156 內最近的新敵人折射，最多 11 跳（150% 至 50%）。朝空地出牌可指揮射程內的塔封鎖路線。取得元素力場裝置後，可用技 3 放置兩座力場，注入不同單元素可在交集觸發融合。'
 ];
 function bookNode(tag,copy,cls=''){
   const n=document.createElement(tag);n.textContent=copy;if(cls)n.className=cls;return n;
 }
 function shapeMeasure(spell){
+  if(spell.shape==='global')return '地圖炮 · 全戰場';
   if(spell.shape==='rays')return '三線散射 · 每道闊 '+Math.round(spell.size*2);
   if(spell.shape==='snake')return 'S 形貫穿 · 闊 '+Math.round(spell.size*2)+' · 追擊 35%';
   if(spell.shape==='sweep')return '正北橫掃 300／350／400／450';
@@ -41,6 +42,16 @@ function drawRange(canvas,spell){
   c.strokeStyle='#31404a';c.lineWidth=.55;
   for(let x=ox;x<300;x+=32*scale){c.beginPath();c.moveTo(x,0);c.lineTo(x,144);c.stroke();}
   for(let y=oy% (32*scale);y<144;y+=32*scale){c.beginPath();c.moveTo(0,y);c.lineTo(300,y);c.stroke();}
+  if(spell.shape==='global'){
+    const glow=c.createLinearGradient(0,0,300,120);
+    for(const [i,col] of ['#f09a70','#6dcdfe','#ebbd73','#78e5ca'].entries())glow.addColorStop(i/3,col);
+    c.strokeStyle=c.fillStyle=glow;c.lineWidth=2;c.strokeRect(7,7,286,115);
+    c.globalAlpha=.33;c.fillRect(7,7,286,115);c.globalAlpha=1;
+    for(const [x,y] of [[17,19],[80,85],[162,34],[212,92],[278,47],[56,112]]){
+      c.beginPath();c.arc(x,y,5,0,Math.PI*2);c.fill();
+    }
+    c.fillStyle='#fff6da';c.beginPath();c.arc(150,132,5,0,Math.PI*2);c.fill();return;
+  }
   // The long dimension is horizontal. A uniform scale preserves the fan angle and circle diameter.
   c.setTransform(2*scale,0,0,2*scale,ox*2,oy*2);
   const aim=300,reach=spell.reach;
@@ -67,7 +78,7 @@ function handPlate([id,spell]){
   const diagram=document.createElement('canvas');diagram.setAttribute('aria-hidden','true');
   drawRange(diagram,spell);
   article.append(top,bookNode('p',handRecipes[id],'book-recipe'),diagram,bookNode('strong',shapeMeasure(spell)),
-    bookNode('small',spell===spells.four?'四帶依次爆破 · 起飛段無傷害':'射程 '+spell.reach+'　·　'+spell.pulses+' 段'));
+    bookNode('small',id==='royal'?'火、土、風各 4 段 · 水一浪擊退 95':spell===spells.four?'四帶依次爆破 · 起飛段無傷害':'射程 '+spell.reach+'　·　'+spell.pulses+' 段'));
   article.append(bookNode('small',rankRule[id],'book-rank'));
   return article;
 }
@@ -119,7 +130,8 @@ function showChapter(chapter){
     note='牌力按同一牌型的點數由 +0% 至 +30%。3 最小，2 最大。例：一對 3 原傷、一對 9 加 15%、一對 2 加 30%。元素克制、疲勞與連擊另計。白點是施術者，十字是瞄準點，亮色是命中範圍。四條圖向右代表正北。火餘燼 0.45 秒後 6 傷，水緩速 25% 1.4 秒，土增傷 14% 1.8 秒，風擊退 20。每 20 HIT 及每 10 Tier 各加 0.10。八牌依次加 0、1、2、4、5、6、8、12 分。四條後連出蛇或更低，滿隨機 4–7 手即 ×0.70，例第 5 手 ×2.00→×1.40。同花以上即解除。';
     grid.append(...Object.entries(spells).map(handPlate));
   } else if(chapter==='weather'){
-    note='四個角色都可引發全場法術。落點仍須在合法射程內，同一種天候再次施放會刷新。';
+    note='四人都可施放。同花順選戰場內任意位置，無射程上限。其餘天候須在射程內發動，同種刷新。';
+    for(const i of [0,2,3])grid.append(bookEntry(royalNames[i],elements[i].name+'同花順　·　5 MP','全場四段，按尾牌加傷。'+['餘燼延時引爆。','','短暫破甲。','小幅擊退。'][i],elements[i].light));
     for(const [id,[recipe,detail]] of Object.entries(fieldRecipes)){
       const f=fieldStyles[id];
       grid.append(bookEntry(f[0],recipe+'　·　'+f[2]+' 秒',detail,({fire:'#ed9970',frost:'#a1dff4',quake:'#d9b78d',gale:'#96d4b5',tide:'#90c7ed',sand:'#e9c488'})[id]));
@@ -143,14 +155,14 @@ function showChapter(chapter){
   const intro=bookNode('div','','book-intro');
   intro.append(bookNode('p',note,'book-legend'));
   if(chapter==='hands' || chapter==='fusion'){
-    const label=chapter==='fusion'?'0.5a 舊版 · 十一元素':'0.5a 舊版 · 施法示範';
+    const label=chapter==='fusion'?'0.5g 實機 · 十一元素':'0.5g 實機 · 施法示範';
     const play=bookNode('button',label,'book-preview');play.dataset.ui='play';
     play.type='button';
     play.onclick=()=>{
       const running=bookContents.querySelector('video');
       if(running){running.pause();running.remove();play.textContent=label;return;}
       const film=document.createElement('video');
-      film.src=chapter==='fusion'?'design/0.5a-elements.mp4':'design/0.5a-spells.mp4';film.controls=true;film.playsInline=true;
+      film.src=chapter==='fusion'?'design/0.5g-elements.mp4':'design/0.5g-spells.mp4';film.controls=true;film.playsInline=true;
       film.setAttribute('aria-label',label);
       intro.after(film);play.textContent='收起示範';film.play().catch(()=>{});
     };
