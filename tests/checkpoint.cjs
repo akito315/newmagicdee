@@ -9,7 +9,8 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright');
  const run=f=>p.evaluate(f);
  const snap=()=>run(()=>({wave:game.wave,coins:game.gold,player:game.player.hp,id:game.runId,hand:game.hand.map(c=>c.id),
    deck:game.deck.map(c=>c.id),xp:game.xp,gate:game.gate,units:game.siege.units.length,selected:[...selected],
-   time:game.time,rng:game.randomState,cast:game.casts.length, role:game.siege.role}));
+   time:game.time,rng:game.randomState,cast:game.casts.length, role:game.siege.role,
+   pressure:game.pressure,history:game.devices.gearHistory,recent:game.devices.recent,portal:game.devices.portal,staff:game.siege.weapon?.name}));
  await p.tap('#start');await p.tap('.hero-0');await p.tap('.hero-0');
  await p.waitForSelector('.choices button');
  const offer=await p.locator('.choices button').allTextContents();
@@ -23,6 +24,9 @@ const assert=require('node:assert/strict'),{chromium}=require('playwright');
    const e=game.enemies[0];Object.assign(e,{x:game.player.x,y:game.player.y-185,hp:999,maxHp:999});
    castAt(e,[game.hand[0]]);
    registerContact(e,1);game.casts[0].baseTargets.add(e);game.siege.focusEnemy=e;
+   performanceLog().delta=8;performanceLog().wounds=7;
+   game.siege.weapon=equipmentChoice([treasuryGear[0]],'weapon');
+   game.devices.levels.relay=3;game.devices.portal={x:e.x,y:e.y};
    game.damageTotals.set('試',149);game.inscribed.add(2);selected.add(game.hand[0].id);refreshSelection();pause();
  });
  const state=await snap();

@@ -118,6 +118,7 @@ function runRandom(){
   return (game.randomState=x>>>0)/4294967296;
 }
 let mode = 'title';
+watchIngress();
 new ResizeObserver(()=>resizeBattlefield()).observe(stage);
 window.addEventListener('resize',()=>resizeBattlefield());
 resizeBattlefield();
@@ -744,6 +745,7 @@ function startGame(role = 0) {
   soundscape.play('draw');
   showNotice('練習波 · 裂縫開啟', 2.6);
   refreshHud();
+  measureIngress();
   game.rewards.push('opening');
   displayReward();
 }
@@ -1367,10 +1369,15 @@ function castAssistedHand() {
 function aiming(spell, point, origin=game.player) {
   const stats=origin===game.player ? game : origin;
   const gear=origin===game.player ? game.siege : origin;
-  const reach = Math.min(CAST_LIMIT, spell.reach + stats.rangeBonus + (gear.charm?.reach || 0));
+  const relay=origin===game.player && spell===spells.triple && game.devices.portal;
+  if(relay)origin=game.devices.portal;
+  const north=gear.charm?.passive==='compass'&&[spells.single,spells.pair,spells.triple].includes(spell)&&
+    point.y<origin.y&&Math.abs(point.x-origin.x)<=(origin.y-point.y)*Math.tan(Math.PI/15);
+  const reach=Math.min(CAST_LIMIT,spell.reach+stats.rangeBonus+(gear.charm?.reach||0)+
+    (relay?25*game.devices.levels.relay:0)+(north?95:0));
   return {
-    origin:{x:origin.x,y:origin.y}, point, reach, size: spell.size * (1 + stats.areaBonus + (gear.charm?.area || 0) + (gear.weapon?.name === weapons[2].name ? .15 : 0)), spell,
-    angle: Math.atan2(point.y - origin.y, point.x - origin.x),
+    relayed:!!relay,origin:{x:origin.x,y:origin.y}, point, reach, size: spell.size * (1 + stats.areaBonus + (gear.charm?.area || 0) + (gear.weapon?.name === weapons[2].name ? .15 : 0)), spell,
+    angle: relay && distance(point,origin)<1 ? -Math.PI/2 : Math.atan2(point.y - origin.y, point.x - origin.x),
     legal: insideCastArea(point) && (spell.shape==='global' || distance(point, origin) <= reach),
   };
 }
@@ -1422,6 +1429,7 @@ function castAt(point, cards = chosenCards()) {
   triggerHandDevices(cast,type,cards);
   launchMagic(cast,type,cards,echoes);
   game.player.mana -= spell.cost;
+  treasureCast(cast,type,cards);
   if(game.hasResonance){
     if(game.lastHandElement!==null && game.lastHandElement!==element && game.time>=game.resonanceReady){
       game.player.mana=Math.min(game.player.maxMana,game.player.mana+1);
@@ -1526,7 +1534,11 @@ function isRangedWave() {
 }
 
 function spawnEnemy(laneX) {
-  if(game.wave>=40)return spawnFrontier(laneX);
+  const first=game.enemies.length;
+  if(game.wave>=40){
+    spawnFrontier(laneX);
+    return prepareArrival(first);
+  }
   const wave = waves[game.wave];
   const last = game.spawned === wave.count - 1;
   const boss = last && wave.kind === 'boss';
@@ -1573,6 +1585,7 @@ function spawnEnemy(laneX) {
         hp:bodyHp,maxHp:bodyHp,phase:random(0,TAU),shot:random(.9, 2.4),shooter:rangedWave,breacher:false,pack:true,radius:12});
     }
   }
+  prepareArrival(first);
   if (boss || captain) soundscape.creature(game.enemies.at(-1),'arrive');
   if (boss) showNotice(enemySpecies[skin].name+' · Boss', 3);
   else if (captain) showNotice('裂縫守衛 · 小王', 2);
@@ -1580,7 +1593,8 @@ function spawnEnemy(laneX) {
 }
 
 function enemyAim(enemy) {
-  const target = nearestFort(enemy,250) || nearest(enemy, game.siege.clones) || game.player;
+  const lure=game.devices.shade;
+  const target=nearestFort(enemy,250)||(!enemy.boss&&lure?.hp>0&&lure.end>game.time?lure:null)||nearest(enemy,game.siege.clones)||game.player;
   return Math.atan2(target.y - enemy.y, target.x - enemy.x);
 }
 
@@ -1707,7 +1721,9 @@ function hurtActor(actor,amount,source=null) {
   const armor=echo ? actor.armor : game.siege.armor;
   const ward=echo ? actor.ward : game.ward;
   const taken=Math.max(1,amount-(armor?.guard || 0))*(echo ? cloneVulnerability : 1);
+  if(!echo)performanceLog().wounds+=Math.min(taken,actor.hp);
   actor.hp=Math.max(0,actor.hp-taken);
+  if(!echo)relicHurt(taken);
   actor.hitAt=game.time;
   if(!echo && actor.hp>0 && actor.hp<=actor.maxHp*.3)soundscape.hero('warning',3);
   soundscape.play('hurt',echo?1:game.siege.role);
@@ -1749,6 +1765,7 @@ function movePlayer(dt) {
   const travelled = Math.hypot(player.x - previousX, player.y - previousY);
   if(game.devices.levels.wheel) game.devices.travel=Math.min(180,game.devices.travel+travelled);
   player.moving = travelled > 0;
+  if(travelled)relicMove(travelled,player.x-previousX);
   if (player.moving) advanceStride(player, player.x-previousX, player.y-previousY);
   const aim = thumbAim?.point || padAim || (pointer?.tray ? null : pointer?.point);
   if(game.siege.placing || (aim && handType(chosenCards())==='four'))faceDirection(player,0,-1);
@@ -1783,7 +1800,7 @@ function recoverActor(actor,stats,gear,dt) {
   const resting=actor===game.player && !actor.moving;
   actor.hp=Math.min(actor.maxHp,actor.hp+(resting?3:.4)*dt);
   actor.invulnerable-=dt;
-  if(actor.mana>=actor.maxMana) { stats.manaTimer=0; return; }
+  if(actor.mana>=actor.maxMana) { if(actor===game.player)overflowMana(dt);stats.manaTimer=0; return; }
   stats.manaTimer+=dt*(resting?2:1)*(1+stats.manaRegen+(gear.charm?.regen || 0));
   if(stats.manaTimer>=.92) { actor.mana++; stats.manaTimer-=.92; }
 }
@@ -1799,12 +1816,14 @@ function update(dt) {
   movePlayer(dt);
   recoverActor(player,game,game.siege,dt);
 
+  if(game.shotEnds)game.shotEnds=game.shotEnds.filter(f=>game.time-f.at<.42);
   updateVolleys();
   if (game.spawned < waves[game.wave].count && (game.time >= game.nextSpawn || (game.spawned && !game.enemies.length))) {
     spawnBatch();
   }
   tickSiege(dt);
   updateFrontier(dt);
+  tickRelics();
   const storm = kind => game.siege.fields.some(f=>f.kind===kind);
   const sandstorm = storm('sand');
   const fieldMoveScale = storm('frost') ? .5 : sandstorm ? .8 : 1;
@@ -1839,6 +1858,7 @@ function update(dt) {
     }
     const special=enemy.skin>=14 && frontierStep(enemy,dt*moveScale,blind,!!wall);
     if(special==='hold' || (wall && !enemy.shooter)){
+      constrainEntry(enemy);
       enemy.flash-=dt;
       if(enemy.skin===36 && Math.abs(beforeX-enemy.x)>.02)enemy.direction=2*Math.sign(enemy.x-beforeX);
       continue;
@@ -1853,6 +1873,7 @@ function update(dt) {
       if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play(enemy.skin===12?'flap':airborne(enemy)?'wing':enemy.boss||enemy.captain?'tread':enemy.pack?'scurry':'stone',enemy.skin);
       enemy.siegeTime=null;
     }
+    constrainEntry(enemy);
     if(isWinged(enemy.skin)){
       const dx=enemy.x-beforeX,dy=enemy.y-beforeY;
       if(Math.abs(dx)+Math.abs(dy)>.005)enemy.direction=Math.round(Math.atan2(dx,dy)*4/Math.PI);
@@ -1923,7 +1944,7 @@ function update(dt) {
         soundscape.creature(enemy,'siege');
         if(fort) damageFort(fort,damage);
         else {
-          game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
+          gateHit(damage);
           enemy.gateImpactAt=game.time;
           soundscape.play('gate');
           if(game.gate<=25 && !game.warnedGate){game.warnedGate=true;soundscape.play('warning');soundscape.hero('warning',3);}
@@ -1936,6 +1957,8 @@ function update(dt) {
   game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
   advanceCasts();
   game.enemies = game.enemies.filter(enemy => enemy.hp > 0);
+  if(!game.enemies.length && game.spawned>=waves[game.wave].count)
+    performanceLog().cleared??=game.time;
   if (game.enemies.length && player.mana >= 1) {
     game.missTimer += dt;
     if (game.missTimer >= game.hitDelay + (game.siege.charm?.linger || 0) + 1) {
@@ -1950,17 +1973,7 @@ function update(dt) {
     if(!bullet.rushing && game.time-bullet.birth>.12){
       bullet.rushing=true;soundscape.play('flyby',bullet.element);
     }
-    bullet.x += bullet.vx * dt;
-    bullet.y += bullet.vy * dt;
-    const fort = nearestFort(bullet,bullet.r+11);
-    if (fort) { registerContact(fort,1<<bullet.element);damageFort(fort,bullet.damage); bullet.spent=true; continue; }
-    const clone = nearest(bullet,game.siege.clones,bullet.r+12);
-    if (clone) { bullet.spent=true; if(hurtActor(clone,bullet.damage))registerContact(clone,1<<bullet.element); }
-    else if (distance(bullet, player) < bullet.r + 12) {
-      bullet.spent = true;
-      if(player.invulnerable<=0)registerContact(player,1<<bullet.element);
-      damagePlayer(bullet.damage,bullet.source);
-    }
+    if(!(bullet.freezeUntil>game.time))moveHostileShot(bullet,dt);
   }
   game.bullets = game.bullets.filter(bullet => !bullet.spent && bullet.y < WALL_BOTTOM + 20 && bullet.y > 0 && bullet.x > LEFT && bullet.x < RIGHT);
   for (const drop of game.drops) {
@@ -1993,11 +2006,12 @@ function update(dt) {
     }
     if (game.time >= game.intermission) {
       if (game.wave === campaignLimit() - 1) return finish(true);
+      const nextDelta=nextPressure();
       for(const actor of [player,...game.siege.clones]) {
         if(actor.hp>0) actor.hp=Math.min(actor.maxHp,actor.hp+(actor===player ? game.waveHeal : actor.waveHeal)+(game.wave<4 ? 12 : 0));
       }
       game.gate = Math.min(100,game.gate+game.gateRepair+(game.gate<50 ? game.devices.levels.supply || 0 : 0));
-      game.wave++;
+      beginNextWave(nextDelta);
       game.frontier=null;
       if(game.wave%10===0)enterChapter();
       if(waves[game.wave].kind==='boss')soundscape.alert('boss');
@@ -2097,6 +2111,7 @@ const rewards = [
   {name:'炮塔',icon:11,describe:()=>'部署範圍轟擊炮塔',apply:()=>addTower('cannon')},
   {name:'聚能',icon:17,describe:n=>'魔法傷害 +'+n*7+'%',apply:n=>game.power+=n*.07},
   ...deviceRewards,
+  ...treasuryRewards,
 ];
 
 function rollRarity(source) {
@@ -2152,7 +2167,7 @@ function displayReward(pending=null) {
     const rarity = pending ? pending.picks[slot].rarity : rollRarity(source);
     const eligible=option=>(!option.legendaryOnly || rarity===4) && (!option.purpleOnly || rarity===3);
     const partner=!pending && slot===1 && runRandom()<.5 ? options.findIndex(option=>eligible(option) && canFinish(option)) : -1;
-    const index=partner>=0 ? partner : options.findIndex(eligible);
+    const index=pending?-1:nextChoice(options,eligible,partner,picks);
     const option=pending ? rewards[pending.picks[slot].id] : options.splice(index,1)[0];
     picks.push({id:rewards.indexOf(option),rarity});
     const [label, color] = rarities[rarity];
@@ -2187,6 +2202,7 @@ function displayReward(pending=null) {
   });
   const actions = byId('actions');
   actions.className='choices';
+  if(!pending)game.devices.recent=[...(game.devices.recent||[]).slice(-3),...picks.map(p=>rewards[p.id].name)];
   game.offer={source,picks};checkpoint.write();
   actions.replaceChildren(...buttons);
   buttons[0].focus();
@@ -2220,6 +2236,7 @@ function augmentIcon(index,skillRole) {
     icon.dataset.role = skillRole;
     return icon;
   }
+  if(index>=32&&index<44){vaultImage(icon,index-32);return icon;}
   const isDevice=index>=20;
   if(isDevice) icon.classList.add('device-sigil');
   const cell=isDevice ? index-20 : index;
@@ -2846,6 +2863,7 @@ function render(time) {
   reflectedLight.draw(time);
   drawFields();
   drawFrontierGround(time);
+  paintRelics(time);
   drawTowerRanges();
   drawSiege(time);
   drawAim();
@@ -2897,7 +2915,11 @@ function render(time) {
     }
     ctx.restore();
   }
-  for (const bullet of game.bullets) drawHostileShot(bullet,time);
+  drawShotEnds(time);
+  for(const bullet of game.bullets){
+    if(bullet.freezeUntil>time)magicVolume.crystal(2,bullet.x,bullet.y,0,9,13,0,3);
+    drawHostileShot(bullet,time);
+  }
   if (game.impact > 0) {
     ctx.strokeStyle = 'rgba(236, 69, 62, ' + game.impact * 1.5 + ')';
     ctx.lineWidth = 11;

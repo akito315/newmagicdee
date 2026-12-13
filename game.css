@@ -1140,3 +1140,22 @@ html.touch-device, #training:not(:empty) {
 }
 #extra-skill[data-skill-id="rampart"] .skill-face { background-image:url("assets/academy-rampart.webp"); }
 #extra-skill[data-skill-id="rampart"] { touch-action:none; }
+
+/* The left buttons live in the two corners, outside the central camera cutout.
+   Keep the HUD container and its centre/right anchors independent. */
+#hud { --edge-gap:clamp(3px,.42cqw,7px); --corner-left:calc(var(--edge-gap) - env(safe-area-inset-left,0px)); }
+#hud :is(.top-controls,#loot) {left:var(--corner-left);}
+#hud #combo {left:var(--corner-left);top:max(14%,54px);}
+@container (max-height:520px) {
+  #hud .top-controls {top:4px;}
+  #hud #combo {top:51px;}
+}
+@container (max-height:350px) {
+  #hud #combo {left:var(--edge-gap);}
+}
+@container (max-width:680px) {
+  #hud #battle-messages {width:min(53%,34vw);}
+}
+
+#stage .treasury-art {background-image:url('assets/treasury.webp');background-size:600% 400%;background-repeat:no-repeat;border-radius:16%;background-color:#141324;}
+#stage .augment-sigil.treasury-art {box-shadow:0 0 0 1px #906439,0 0 0 3px #1d1525,0 0 0 4px #e7c483,0 3px 16px #140f24;}

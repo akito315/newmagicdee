@@ -90,7 +90,7 @@ function siegeBehavior(e,blind,barrier,dt) {
   if(t>=e.fuse){
     const fort=nearestFort(e,85);
     if(fort)damageFort(fort,12);
-    else game.gate=Math.max(0,game.gate-Math.max(1,9-game.siege.wallArmor));
+    else gateHit(9);
     queueBattleSpell(e,e,'pair',0,1,false,83);
     soundscape.creature(e,'death');soundscape.play('gate');e.hp=0;rememberFall('enemy',e);
   }
@@ -159,8 +159,13 @@ function updateVolleys(){
     soundscape.play(b.element===1?'splash':'collapse');
     queueBattleSpell(b,b,'pair',b.element,1<<b.element,false,b.r);
     const fort=nearestFort(b,b.r);
-    if(fort){registerContact(fort,1<<b.element);damageFort(fort,b.damage);}
-    else for(const actor of [game.player,...game.siege.clones])if(distance(b,actor)<b.r+12 && hurtActor(actor,b.damage,b.source))registerContact(actor,1<<b.element);
+    if(fort){
+      shotEnd(fort,b.element,b.x-b.origin.x,b.y-b.origin.y,84);
+      registerContact(fort,1<<b.element);damageFort(fort,b.damage);
+    }else for(const actor of [game.player,...game.siege.clones])if(distance(b,actor)<b.r+12){
+      shotEnd(actor,b.element,b.x-b.origin.x,b.y-b.origin.y,84);
+      if(hurtActor(actor,b.damage,b.source))registerContact(actor,1<<b.element);
+    }
     return false;
   });
 }

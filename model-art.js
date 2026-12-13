@@ -23,8 +23,9 @@ const emplacementModel = loadModel('emplacements');
 
 function gearCell(item) {
   item = item.base || item;
+  if(item.treasury!==undefined)return item.treasury;
   if (item.relicCell !== undefined) return item.relicCell;
-  return item===legendaryWeapon ? 13 : gearCatalog.indexOf(item);
+  return item.name===legendaryWeapon.name?13:gearCatalog.findIndex(o=>o.name===item.name);
 }
 
 function setGearArt(node,item) {
@@ -32,6 +33,8 @@ function setGearArt(node,item) {
   node.classList.toggle('gear-art',id>=0);
   const relic = item?.relicCell !== undefined;
   node.classList.toggle('relic-art',relic);
+  node.classList.remove('treasury-art');
+  if(item?.treasury!==undefined)return vaultImage(node,item.treasury);
   node.style.backgroundPosition=id>=0 ? (id%4*100/3)+'% '+(Math.floor(id/4)*100/(relic ? 5 : 3))+'%' : '';
 }
 
@@ -194,6 +197,10 @@ function drawLoot(drop,time) {
   if(drop.gear){
     ctx.strokeStyle=gearColors[drop.gear.rarity];
     ctx.beginPath();ctx.ellipse(x,y+3,12,4,0,0,Math.PI*2);ctx.stroke();
+  }
+  if(drop.gear?.treasury!==undefined){
+    if(vaultArt.naturalWidth)ctx.drawImage(vaultArt,id%6*256,Math.floor(id/6)*256,256,256,x-size/2,y-7-lift-size/2,size,size);
+    return;
   }
   atlasStamp(drop.gear?.relicCell !== undefined ? relicModel : lootModel,Math.max(0,id),x,y-7-lift,size,.065*Math.sin(time*4+x));
 }

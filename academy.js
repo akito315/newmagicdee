@@ -1,6 +1,6 @@
 'use strict';
 
-const carryPercent = 20;
+const carryPercent = 25;
 const roleCost = 150;
 const rolePurchases = ['','hero-puppeteer','hero-trapper','hero-engineer'];
 const trialSessionKey='newmagicdee.authorTrial';

@@ -165,7 +165,7 @@ function component(owner,part,x,y,ratio,to,life){
 function damageLine(p,amount){
   const fort=nearestFort(p,76);
   if(fort)damageFort(fort,amount);
-  else {game.gate=Math.max(0,game.gate-Math.max(1,amount-game.siege.wallArmor));soundscape.play('gate');}
+  else {gateHit(amount);soundscape.play('gate');}
 }
 // Use one return curve for the painted pod trail and the moving contact.
 function podPoint(e,u){
@@ -182,7 +182,7 @@ function partStep(e){
       Object.assign(e,podPoint(e,u));
       if(u<.16)return;
       for(const a of [game.player,...game.siege.clones])if(distance(e,a)<22 && !e.hit){
-        hurtActor(a,13,e.owner);e.hit=true;
+        hurtActor(a,13,e.owner);shotEnd(e,e.element,e.x-o.x,e.y-o.y,63);e.hit=true;
       }
     }
   }
@@ -190,6 +190,7 @@ function partStep(e){
   if(e.part==='hive' && !e.arrived){
     e.arrived=true;e.start=t;e.until=t+1.8;e.origin={x:e.x,y:e.y};e.to=null;return;
   }
+  if(e.part!=='pod')shotEnd(e,e.element,e.x-o.x,e.y-o.y,70);
   if(e.part!=='pod' && !(e.part==='coal' && e.owner.coalHit===e.batch)){
     damageLine(e,e.part==='hive'?13:e.part==='root'?10:6);
     if(e.part==='coal')e.owner.coalHit=e.batch;
@@ -301,7 +302,9 @@ function columnHit(e,x,r=32,column=e.telegraph?.column,source=e){
 function pointHit(e,x,y,r,damage){
   const p={x,y};
   queueBattleSpell(p,p,'pair',e.element,1<<e.element,false,r);
-  for(const actor of [game.player,...game.siege.clones])if(distance(actor,p)<r+10)hurtActor(actor,damage,e);
+  for(const actor of [game.player,...game.siege.clones])if(distance(actor,p)<r+10){
+    shotEnd(actor,e.element,x-e.x,y-e.y,61);hurtActor(actor,damage,e);
+  }
 }
 function bellPoint(a,t){
   const u=clamp((t-a.at)/1.12,0,1);

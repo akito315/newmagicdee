@@ -90,6 +90,7 @@ function resizeBattlefield(newRun=false) {
     canvas.width=pxWidth;canvas.height=pxHeight;
   }
   ctx.setTransform(pxWidth/viewSpan,0,0,pxHeight/H,-viewLeft*pxWidth/viewSpan,0);
+  if(game)measureIngress();
   const extra=Math.max(fieldExtension,-viewLeft);
   if(!terrainLayout || terrainLayout.span!==viewSpan || terrainLayout.extra!==extra || terrainLayout.pxWidth!==pxWidth || terrainLayout.pxHeight!==pxHeight){
     terrainLayout={span:viewSpan,offset:-viewLeft,extra,pxWidth,pxHeight};

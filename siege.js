@@ -150,7 +150,7 @@ function rollEquipment(enemy, defeats) {
   const rarity = rank < (elite ? .22 : .04) ? '史詩' : rank < (elite ? .68 : .20) ? '稀有'
     : rank < .86 ? '精良' : '普通';
   const pool = gearCatalog.filter(item => item.slot === slot && item.rarity === rarity);
-  return pool[Math.floor(runRandom()*pool.length)];
+  return equipmentChoice(pool,slot);
 }
 
 const baseDeployCharges = 3;
@@ -556,6 +556,7 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange, source,
 }
 
 function weaponFire(weapon, origin, enemy, power=game.power*multiplier(), source=weapon.name) {
+  if(weapon.passive)weaponTrick(weapon,origin,enemy,power,source);
   bolt(origin, enemy, (weapon.damage ?? (weapon.element === null ? 10 : 6))*power, weapon.element ?? 2, weapon.element,source);
   if (weapon.element === 1) enemy.rootUntil = Math.max(enemy.rootUntil || 0,game.time+controlScale(enemy)*(weapon.root ?? .6));
   if (weapon.push) enemy.y=Math.max(24,enemy.y-weapon.push*controlScale(enemy));
@@ -609,7 +610,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   if (s.role===1 || (s.role===2 && type!=='four') || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind || (global && s.role!==3));
   const weatherPower=new Map();
   if (kind) weatherPower.set(kind,game.power*cast.damageRate*multiplier());
-  else if (directTool) game.casts.push({...cast,damageRate:cast.damageRate*.65});
+  else if (directTool || s.role===1 && cast.relayed) game.casts.push({...cast,damageRate:cast.damageRate*.65});
   else if (global || s.role===0 || s.role===2) game.casts.push(cast);
 
   if(global && !kind){
@@ -787,7 +788,7 @@ function tickSiege(dt) {
     }
     if(burn.next>burn.end) enemy.mineBurn=null;
   }
-  fireAutoAttacks(game.player,s,nearest(game.player,game.enemies,autoRange));
+  fireAutoAttacks(game.player,s,relicEnemy(game.player,s,nearest(game.player,game.enemies,autoRange)));
   for (const c of s.clones) {
     recoverActor(c,c,c,dt);
     moveClone(c,dt);
