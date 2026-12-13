@@ -116,15 +116,32 @@ function burstDuets(s){
 }
 
 // Rival. Raw charge capacity is unchanged. A phase refill can temporarily exceed it.
+const rivalGuard=Object.freeze({
+  maxPercent:35,perSecond:14,perBlast:4,decayDelay:14,phaseSeconds:3,phaseCooldown:45
+});
 const phaseActive=()=>game.siege.role===2&&game.siege.phaseEnd>game.time;
-const feedbackCap=()=>game.player.maxHp*.44;
+const feedbackCap=(player=game.player)=>player.maxHp*rivalGuard.maxPercent/100;
 const trapRates=[1.5,1.35,1.2,1.05];
+
+function restoreRivalGuard(state){
+  const s=state.siege;
+  if(s.role!==2)return;
+  if(s.shield>0)s.shield=Math.min(s.shield,feedbackCap(state.player));
+  // 0.6c saved only timestamps. Count each as up to one full grant until it expires.
+  if(s.feedbackPulses)s.feedbackPulses=s.feedbackPulses.map(pulse=>
+    typeof pulse==='number'?{at:pulse,amount:4}:pulse);
+  // Recover the original activation time. Reloading must not restart the phase.
+  if(s.phaseEnd>state.time&&Number.isFinite(s.phaseReady)){
+    const started=s.phaseReady-rivalGuard.phaseCooldown;
+    s.phaseEnd=Math.min(s.phaseEnd,started+rivalGuard.phaseSeconds);
+  }
+}
 
 function checkPhase(){
   const s=game.siege,p=game.player;
   if(s.role!==2||p.hp<=0||p.hp>=p.maxHp*.25||s.phaseReady>game.time)return;
-  s.phaseEnd=game.time+5;
-  s.phaseReady=game.time+45;
+  s.phaseEnd=game.time+rivalGuard.phaseSeconds;
+  s.phaseReady=game.time+rivalGuard.phaseCooldown;
   s.deployCharges=6;
   s.cloneReady=s.skillStartedAt=0;
   soundscape.play('phase');
@@ -133,11 +150,15 @@ function checkPhase(){
 function feedback(){
   const s=game.siege,t=game.time;
   s.lastFeedback=t;
-  const pulses=(s.feedbackPulses||[]).filter(time=>t-time<1-1e-8);
+  // Count actual gains in a rolling second, even when a hit spends shield in between.
+  const pulses=(s.feedbackPulses||[]).filter(pulse=>t-pulse.at<1-1e-8);
   s.feedbackPulses=pulses;
-  if(pulses.length>=5||s.shield>=feedbackCap())return;
-  pulses.push(t);
-  s.shield=Math.min(feedbackCap(),(s.shield||0)+4);
+  const used=pulses.reduce((total,pulse)=>total+pulse.amount,0);
+  const current=s.shield||0;
+  const amount=Math.min(rivalGuard.perBlast,rivalGuard.perSecond-used,feedbackCap()-current);
+  if(amount<=0)return;
+  pulses.push({at:t,amount});
+  s.shield=current+amount;
 }
 function useFeedback(damage){
   const s=game.siege;
@@ -158,7 +179,7 @@ function tickDuo(dt){
   if(s.role===2){
     checkPhase();
     if(s.shield>0){
-      const decay=clamp(game.time-s.lastFeedback-14,0,dt);
+      const decay=clamp(game.time-s.lastFeedback-rivalGuard.decayDelay,0,dt);
       s.shield=Math.max(0,Math.min(s.shield,feedbackCap())-4*decay);
     }
   }
@@ -278,7 +299,7 @@ function paintRival(time){
       const a=i*TAU/6+drift;
       magicVolume.crystal(15,30*Math.sin(a),24+10*Math.cos(a),0,3,8+3*Math.cos(a),a);
     }
-    ctx.beginPath();ctx.ellipse(0,23,34,12,0,-Math.PI/2,-Math.PI/2+TAU*clamp((s.phaseEnd-time)/5,0,1));
+    ctx.beginPath();ctx.ellipse(0,23,34,12,0,-Math.PI/2,-Math.PI/2+TAU*clamp((s.phaseEnd-time)/rivalGuard.phaseSeconds,0,1));
     ctx.strokeStyle='#e7bfff';ctx.lineWidth=2;ctx.stroke();
   }
   if(s.shield||flash){

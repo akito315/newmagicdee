@@ -87,36 +87,64 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
      if(i){advance(.141);triggerTrap(bombs[i]);}
      near(10000-enemies[i].hp,26*1.5*(1.5-i*.15),'chain '+i);
      near(bombs[i].blastsUsed,1,'blast count');
+     near(s.shield,[4,8,12,14][i],'actual gain from link '+i);
    }
-   near(s.shield,16,'four detonations');
-   triggerTrap(bombs[0]);near(s.shield,16,'no reuse');
+   triggerTrap(bombs[0]);near(s.shield,14,'no reuse');
+   useFeedback(5);feedback();near(s.shield,9,'spending shield does not reset the budget');
+   advance(.577);feedback();feedback();near(s.shield,13,'only first grant expired at 1s');
+   advance(.14);feedback();near(s.shield,13,'second grant still inside window');
+   advance(.001);feedback();near(s.shield,17,'second grant expires independently');
    s=fresh(2);s.tier=2;
    const lone=mine(540,330);
    for(let i=0;i<7;i++)foe(540,330);
    triggerTrap(lone);near(s.shield,4,'one grant per blast');triggerTrap(lone);near(s.shield,4,'rearm');
    for(let i=0;i<9;i++)feedback();
-   near(s.shield,20,'1s cap');advance(.99);feedback();near(s.shield,20,'sliding window');
-   advance(.011);for(let j=0;j<8;j++)feedback();near(s.shield,40,'next second');
-   advance(1.1);feedback();feedback();near(s.shield,44,'max HP cap');
-   advance(13.9);near(s.shield,44,'hold');feedback();advance(14);near(s.shield,44,'reset delay');
-   advance(.5);near(s.shield,42,'4 per second');
-   hurtActor(game.player,10);near(s.shield,32,'block');near(game.player.hp,100,'no loss');
-   hurtActor(game.player,36);near(game.player.hp,96,'overflow');near(performanceLog().wounds,4,'actual wounds');
+   near(s.shield,14,'1s cap');advance(.99);feedback();near(s.shield,14,'sliding window');
+   advance(.011);for(let j=0;j<8;j++)feedback();near(s.shield,28,'next second');
+   advance(1.1);feedback();feedback();near(s.shield,35,'max HP cap');
+   advance(13.9);near(s.shield,35,'hold');feedback();advance(14);near(s.shield,35,'reset delay');
+   advance(.5);near(s.shield,33,'4 per second');
+   hurtActor(game.player,10);near(s.shield,23,'block');near(game.player.hp,100,'no loss');
+   hurtActor(game.player,27);near(game.player.hp,96,'overflow');near(performanceLog().wounds,4,'actual wounds');
+   s=fresh(2);game.player.maxHp=110;s.shield=37;feedback();
+   near(s.shield,38.5,'fractional HP cap');useFeedback(20);
+   for(let i=0;i<5;i++)feedback();
+   near(s.shield,31,'partial gains count at their true value');
+   game.player.maxHp=80;advance(.1);near(s.shield,28,'smaller max HP clamps shield');
+   // 0.6c stored pulse times without amounts and a five-second end time.
+   s=fresh(2);
+   Object.assign(s,{shield:44,feedbackPulses:[18,19.75],lastFeedback:19.75,
+     phaseReady:64,phaseEnd:24,deployCharges:4});
+   restoreRivalGuard(game);near(s.shield,35,'old save cap');
+   near(s.phaseEnd,22,'old save keeps elapsed phase time');
+   near(s.deployCharges,4,'migration never refunds spent charges');
+   useFeedback(20);for(let i=0;i<4;i++)feedback();
+   near(s.shield,25,'old pulse uses four points of the current budget');
+   restoreRivalGuard(game);feedback();near(s.shield,25,'loading twice preserves amounts');
+   advance(.75);feedback();near(s.shield,29,'old pulse rolls off');
+   s.phaseReady=61;s.phaseEnd=21;restoreRivalGuard(game);
+   ok(!phaseActive()&&s.phaseReady===61,'expired legacy phase stays on cooldown');
    s=fresh(2);s.deployCharges=1;game.player.hp=26;hurtActor(game.player,2);
    ok(phaseActive()&&s.deployCharges===6&&s.cloneReady===0,'phase refill');
    near(s.phaseReady,65,'phase cd');refreshHud();
+   near(s.phaseEnd,23,'three-second phase');
+   ok(byId('kit-state').textContent==='虛化 3s','HUD phase duration');
+   const tip=guideDetails(fixedSkillButton)[2];
+   ok(tip.includes('35%')&&tip.includes('14 點盾')&&tip.includes('虛化 3 秒'),'skill guide');
    ok(byId('clone').querySelectorAll('.skill-pips i.filled').length===6,'six pips');
    const priorX=game.player.x;keys.add('KeyD');movePlayer(.1);keys.clear();
    near(game.player.x-priorX,game.player.speed*.15,'phase speed');
    game.player.invulnerable=0;
-   advance(4.99);hurtActor(game.player,20);near(game.player.hp,24,'phase immune');
-   advance(.02);hurtActor(game.player,2);near(game.player.hp,22,'phase ends');
+   advance(2.99);hurtActor(game.player,20);near(game.player.hp,24,'phase immune');
+   advance(.01);hurtActor(game.player,2);near(game.player.hp,22,'phase ends');
+   refreshHud();ok(byId('kit-state').hidden,'phase HUD ends');
    for(let j=0;j<4;j++){
      game.castReadyMs=0;beginClone();releaseMine();
      near(s.deployCharges,5-j,'spend extra '+j);
    }
    advance(4);refillDeployCharges(s);near(s.deployCharges,3,'normal capacity');
-   s.summonFactor=2;s.deployCharges=2;advance(37);near(s.deployCharges,6,'doubled cap');
+   s.summonFactor=2;s.deployCharges=2;advance(37);near(s.deployCharges,2,'not ready at 44s');
+   advance(1);near(s.deployCharges,6,'doubled cap after 45s');
    s=fresh(2);s.tier=1;
    const t=mine(480,310,{spellMask:1});
    const shots=[bullet(480,100),bullet(480,100),bullet(480,100),bullet(480,100,true)];
@@ -155,7 +183,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    rollRarity=rarity;runRandom=raw;
    showChapter('roles');
    ok(bookContents.innerText.includes('250%')||bookContents.textContent.includes('250%'),'duet in codex');
-   ok(bookContents.textContent.includes('44%'),'shield in codex');
+   ok(bookContents.textContent.includes('35%')&&bookContents.textContent.includes('回復 14 點')&&
+     bookContents.textContent.includes('虛化 3 秒')&&bookContents.textContent.includes('連續 14 秒'),'shield in codex');
 
    s=fresh(1);
    const dying=foe(580,320,{hp:1}),other=foe(310,320);
@@ -205,7 +234,8 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  const t=await p.evaluate(()=>game.time);
  await p.waitForTimeout(100);assert.equal(await p.evaluate(()=>game.time),t);
  await p.tap('#save-exit');await p.tap('#resume-run');
- assert.equal(await p.evaluate(()=>mode==='paused'&&game.siege.deployCharges===6&&phaseActive()&&game.siege.shield===20&&game.siege.units.length===8),true);
+ assert.equal(await p.evaluate(()=>mode==='paused'&&game.siege.deployCharges===6&&phaseActive()&&game.siege.shield===14&&game.siege.units.length===8),true);
+ assert.equal(await p.evaluate(()=>game.time),t);
  assert.deepEqual(errors,[]);
  console.log('two HUDs, pause & resume OK');
  }finally{await b.close()}

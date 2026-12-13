@@ -123,6 +123,7 @@ const checkpoint=(()=>{
       if(read()?.rev!==save.rev)return title();
       const state=unpack(save.nodes);
       if(!Number.isFinite(save.elapsed)||!Number.isFinite(save.extension))throw Error('clock');
+      restoreRivalGuard(state);
       game=state;begin();revision=save.rev;
       if(game.extraSkill){
         const skill=studies.find(s=>s.id===game.extraSkill.id)??game.extraSkill;

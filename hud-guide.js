@@ -47,10 +47,10 @@ function guideDetails(button) {
     const descriptions=[
       '分身複製召喚時嘅 HP、能力、裝備同增幅，跟你同步出牌。各自有血量，造成 90% 傷害，承受 110% 傷害。',
       '沿牆巡守 18 身位，可邊走邊射。五張牌令相應傀儡射程 450→550、攻速 +50%，持續 3 秒。城前 150 內有 5 敵自動護城。普通傀儡相距 '+fusionRange()+' 內有 '+Math.round(100*fusionChance())+'% 合擊，冷卻 '+fusionCooldown()+' 秒。主擊 150%，半徑 300 再爆 100%。',
-      '每格拋 '+((s.trident?3:1)*s.summonFactor)+' 枚。按住加距至 400，撞雷向北續彈 112。元素牌可附魔，每枚最多爆 '+trapBlastLimit(s)+' 次。連爆 150／135／120／105%。蓄滿元素雷擋兩發普通彈。命中回盾，低於 25% HP 虛化 5 秒並補至 6 格。',
+      `每格 ${(s.trident?3:1)*s.summonFactor} 枚，蓄力最遠 400，撞雷北彈 112。每枚可爆 ${trapBlastLimit(s)} 次，連爆 150/135/120/105%。附魔蓄滿擋兩發普通彈。命中每秒最多回 ${rivalGuard.perSecond} 點盾，上限 ${rivalGuard.maxPercent}% 最大 HP。血量低於 25% 虛化 ${rivalGuard.phaseSeconds} 秒，補至 6 格。`,
     ];
     return ['固有技能 · Lv '+(s.tier+1),signatureNames[s.role],descriptions[s.role],
-      [button.dataset.state,button.dataset.count,button.dataset.stock,s.role===2?(s.phaseReady>game.time?'相位冷卻 '+Math.ceil(s.phaseReady-game.time)+' 秒':'相位就緒'):s.role===1?(s.protectReady>game.time?'護城冷卻 '+Math.ceil(s.protectReady-game.time)+' 秒':'護城就緒'):'',s.role===0 && s.clones.length ? '分身 HP '+s.clones.map(c=>Math.ceil(c.hp)+'/'+c.maxHp).join('、') : ''].filter(Boolean).join('　·　')];
+      [button.dataset.state,button.dataset.count,button.dataset.stock,s.role===2?(s.phaseReady>game.time?'相位冷卻 '+Math.ceil(s.phaseReady-game.time)+' 秒':'相位就緒'):s.role===1?(s.protectReady>game.time?'護城冷卻 '+Math.ceil(s.protectReady-game.time)+' 秒':'護城就緒'):'',s.role===0 && s.clones.length ? '分身 HP '+s.clones.map(c=>Math.ceil(c.hp)+'/'+c.maxHp).join('、') : ''].filter(Boolean).join(s.role===2?' · ':'　·　')];
   }
   if(button.id==='extra-skill'){
     const skill=game.extraSkill;
