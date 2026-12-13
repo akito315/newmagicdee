@@ -2,11 +2,16 @@
 
 // The two mirrored inserts extend open ground and masonry between the gate and
 // the outer corners. Both ends of each insert meet the original artwork.
-const scenery = new Image();
+const chapterScenes=['ruined-pass','chapter-2','chapter-3','chapter-4'].map(loadModel);
+let scenery=chapterScenes[0];
 const terrain = document.getElementById('terrain');
 let terrainLayout=null;
-scenery.onload=()=>{if(terrainLayout)drawTerrain();};
-scenery.src='assets/ruined-pass.webp';
+for(const image of chapterScenes)image.onload=()=>{if(terrainLayout && image===scenery)drawTerrain();};
+function swapScene(index){
+  if(scenery===chapterScenes[index])return;
+  scenery=chapterScenes[index];
+  drawTerrain();
+}
 
 function drawTerrain() {
   if(!scenery.naturalWidth || !terrainLayout)return;

@@ -29,6 +29,7 @@ function animateHandRelease(type, cards) {
   const layer = document.createDocumentFragment();
   for (const node of handElement.children) {
     const entry = played.get(Number(node.dataset.card));
+    if(!entry && game.reserve.has(Number(node.dataset.card)))continue;
     const rect = node.getBoundingClientRect();
     const effect = document.createElement('span');
     effect.style.left = (rect.left - bounds.left) / bounds.width * 100 + '%';

@@ -1,113 +1,97 @@
 'use strict';
 
-const soundscape = (() => {
-  let context, output, music, effects, timer;
-  let muted = false;
-  let beat = 0;
-  let nextBeat = 0;
-  const bpm = 102;
-  const eighth = 30 / bpm;
-  const chordRoots = [45, 41, 48, 43];
-  const melody = [69, null, 64, 67, null, 64, 72, null, 69, null, 65, 69, null, 72, 76, null,
-    67, null, 64, 67, 72, null, 76, null, 67, null, 62, 67, null, 71, 74, null];
-  const hz = note => 440 * 2 ** ((note - 69) / 12);
-
-  function voice(start, frequency, length, volume, shape, bus, endFrequency = frequency) {
-    const oscillator = context.createOscillator();
-    const envelope = context.createGain();
-    oscillator.type = shape;
-    oscillator.frequency.setValueAtTime(frequency, start);
-    oscillator.frequency.exponentialRampToValueAtTime(endFrequency, start + length);
-    envelope.gain.setValueAtTime(.0001, start);
-    envelope.gain.exponentialRampToValueAtTime(volume, start + Math.min(.022, length / 3));
-    envelope.gain.exponentialRampToValueAtTime(.0001, start + length);
-    oscillator.connect(envelope).connect(bus);
-    oscillator.start(start);
-    oscillator.stop(start + length + .01);
+const soundscape=(()=>{
+  let context,output,bank,loading,muted=false,soft=false,beat=0,nextBeat=0;
+  const buses={},last=new Map();
+  const volume={music:.46,effects:.7,voice:.8};
+  const loud={milestone:.52,gate:.48,rift:.6,warning:.52,win:.4,lose:.4,combo:.055,step:.07,impact:.095,death:.11,wing:.05,bolt:.10,enemy:.12};
+  const intervals={combo:.09,step:.13,wing:.28,impact:.06,enemy:.09,bolt:.06,death:.12,gate:.15,armor:.13,charge:.24};
+  for(const name in volume){
+    const slider=document.getElementById('volume-'+name);
+    try{
+      const stored=localStorage.getItem('newmagicdee.sound.'+name);
+      if(stored!==null && Number(stored)>=0 && Number(stored)<=1)volume[name]=Number(stored);
+    }catch{}
+    slider.value=volume[name]*100;
+    slider.oninput=()=>{
+      volume[name]=Number(slider.value)/100;
+      try{localStorage.setItem('newmagicdee.sound.'+name,volume[name]);}catch{}
+      if(context)level(name);
+    };
   }
-
-  function schedule() {
-    if (context.state !== 'running') return;
-    if (nextBeat < context.currentTime) nextBeat = context.currentTime + .025;
-    while (nextBeat < context.currentTime + .17) {
-      const step = beat % 32;
-      const root = chordRoots[Math.floor(step / 8)];
-      if (step % 4 === 0) voice(nextBeat, hz(root - 12), .78, .14, 'sine', music);
-      if (step % 8 === 0) {
-        for (const interval of [0, 7, 12]) voice(nextBeat, hz(root + interval), 2.1, .04, 'triangle', music);
+  function level(name){
+    const scale=name==='music' && soft?.32:1;
+    buses[name].gain.setTargetAtTime(volume[name]*scale,context.currentTime,.08);
+  }
+  function sample(name,start,rate,gain,bus='effects'){
+    if(!bank)return;
+    const [offset,duration]=cues[name][Math.floor(Math.random()*3)];
+    const player=context.createBufferSource(),amp=context.createGain();
+    player.buffer=bank;player.playbackRate.value=rate;
+    amp.gain.value=gain;
+    player.connect(amp).connect(buses[bus]);
+    player.start(start,offset,duration);
+  }
+  function schedule(){
+    if(!bank || context.state!=='running')return;
+    nextBeat=Math.max(nextBeat,context.currentTime+.015);
+    const boss=game?.enemies.some(e=>e.boss);
+    const scene=mode==='title'||mode==='roster'?0:boss || game?.gate<32 || game?.player.hp<28 ? 3 : game?.wave%10>=5?2:1;
+    while(nextBeat<context.currentTime+.14){
+      const pitch=movements[scene][beat%128],step=beat%8;
+      if(step%2===0 || scene>1)sample('harp',nextBeat,2**((pitch-69)/12),.18,'music');
+      if(step%4===0){
+        const root=[45,41,48,40][Math.floor(beat/8)%4];
+        for(const interval of [0,7,12])sample('choir',nextBeat,2**((root+interval-57)/12),.095,'music');
       }
-      if (melody[step]) {
-        voice(nextBeat, hz(melody[step]), .48, .06, 'triangle', music);
-        voice(nextBeat + eighth, hz(melody[step]), .53, .015, 'sine', music);
-      }
-      if (step % 4 === 0 || step % 8 === 6) voice(nextBeat, 84, .2, .06, 'sine', music, 36);
+      if(scene && (step===0 || step===4 || (scene>=2 && step===6) || (scene===3 && step===3)))sample('drum',nextBeat,step===0?.82:1.1,.31,'music');
+      if(scene===0 && step===2)sample('chime',nextBeat,.5,.065,'music');
+      nextBeat+=30/[84,103,118,132][scene];
       beat++;
-      nextBeat += eighth;
     }
   }
-
-  async function start() {
-    if (!window.AudioContext && !window.webkitAudioContext) return;
-    if (!context) {
-      context = new (window.AudioContext || window.webkitAudioContext)();
-      output = context.createGain();
-      music = context.createGain();
-      effects = context.createGain();
-      const limiter = context.createDynamicsCompressor();
-      output.gain.value = muted ? 0 : .72;
-      music.gain.value = .55;
-      effects.gain.value = .68;
-      music.connect(output);
-      effects.connect(output);
-      output.connect(limiter).connect(context.destination);
+  async function start(){
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return;
+    if(!context){
+      context=new AC();
+      output=context.createGain();output.gain.value=muted?0:.84;
+      for(const bus in volume){
+        buses[bus]=context.createGain();buses[bus].connect(output);level(bus);
+      }
+      output.connect(context.createDynamicsCompressor()).connect(context.destination);
     }
-    try {
+    try{
       await context.resume();
-      if (!timer) timer = setInterval(schedule, 55);
-    } catch (error) {
-      console.warn('AudioContext could not resume', error);
-    }
+      if(!loading)loading=fetch('assets/score.mp3').then(r=>r.arrayBuffer()).then(data=>context.decodeAudioData(data)).then(decoded=>{
+        bank=decoded;setInterval(schedule,55);schedule();
+      });
+      await loading;
+    }catch(error){loading=null;console.warn('Audio unavailable',error);}
   }
-
-  function toggle() {
-    muted = !muted;
-    if (output) output.gain.setTargetAtTime(muted ? 0 : .72, context.currentTime, .025);
+  function toggle(){
+    muted=!muted;
+    if(output)output.gain.setTargetAtTime(muted?0:.84,context.currentTime,.014);
     return muted;
   }
-
-  function quiet(quietMode) {
-    if (music) music.gain.setTargetAtTime(quietMode ? .25 : .55, context.currentTime, .14);
-  }
-
-  function play(name, element = 0) {
-    if (!context || context.state !== 'running' || muted) return;
-    const now = context.currentTime;
-    const cue = (freq, length, volume, shape = 'sine', end = freq, delay = 0) =>
-      voice(now + delay, freq, length, volume, shape, effects, end);
-    switch (name) {
-      case 'select': cue(620, .055, .055, 'triangle', 740); break;
-      case 'cancel': cue(330, .13, .08, 'triangle', 180); break;
-      case 'draw':
-        [64, 69, 76].forEach((note, index) => cue(hz(note), .28, .047, 'sine', hz(note), index * .048));
-        break;
-      case 'cast': {
-        const castSounds = [[165, 62, 'sawtooth'], [590, 240, 'sine'], [100, 38, 'triangle'], [840, 320, 'triangle']];
-        const [from, to, shape] = castSounds[element];
-        cue(from, .35, .13, shape, to);
-        cue(from * 2, .18, .055, 'sine', to * 2);
-        break;
-      }
-      case 'mine-land': cue(145,.10,.095,'triangle',46); cue(940,.035,.027,'triangle',310,.012); break;
-      case 'hit': cue(190, .11, .105, 'triangle', 92); break;
-      case 'hurt': cue(97, .26, .22, 'triangle', 40); break;
-      case 'drop': cue(860, .15, .045, 'sine', 1150); break;
-      case 'level':
-      case 'win':
-        [57, 64, 69, 72, 76].forEach((note, index) => cue(hz(note), .52, .095, 'triangle', hz(note), index * .095));
-        break;
-      case 'lose': cue(150, .85, .18, 'triangle', 47); break;
+  function quiet(on){soft=on;if(context)level('music');}
+  function play(name,element=0){
+    if(!bank || muted || context.state!=='running' || !cues[name])return;
+    const now=context.currentTime;
+    if(now-(last.get(name)??-100)<(intervals[name]??.045))return;
+    last.set(name,now);
+    const rate=[1,1.29,.76,1.54][element%4]||1;
+    sample(name,now,rate*(.975+Math.random()*.05),loud[name]??.23);
+    if(name==='milestone'){
+      sample('drum',now,.65,.56);sample('chime',now+.048,.72,.36);sample('chime',now+.122,1.08,.24);
     }
+    if(name==='win'||name==='level'||name==='draw'||name==='wave'){
+      [1,1.25,1.5,2].forEach((ratio,i)=>sample('harp',now+i*.082,ratio,.15));
+    }
+    if(name==='cast')sample('charge',now,.65*rate,.11);
+    if(name==='gate')sample('stone',now+.035,.72,.28);
   }
-
-  return { start, toggle, quiet, play };
+  return {start,toggle,quiet,play};
 })();
+window.addEventListener('pointerdown',soundscape.start,{once:true,capture:true});
+window.addEventListener('keydown',soundscape.start,{once:true,capture:true});

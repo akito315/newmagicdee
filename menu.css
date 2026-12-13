@@ -421,3 +421,46 @@
   #study-list[data-section="special"] .talent-root .academy-tile {width:auto;display:flex;align-items:center;gap:.5em;padding:4px;}
   #study-list[data-section="special"] .talent-root .catalog-art {width:38px;}
 }
+
+#combo #tier-readout, #combo #tier-alert {
+  position:absolute; top:95%; left:13%; color:#ffe8b4; font-size:clamp(11px,1.1vw,17px);
+  text-shadow:0 1px 3px black; background:#140f1cbd; padding:2px 6px; border-left:2px solid #ddaf66;
+  white-space:nowrap; border-radius:2px;
+}
+#combo #tier-alert {top:calc(95% + 1.65em);color:#ffbe9d}
+#tier-alert:empty{display:none}
+#stage #hud #skip-chapter,#stage #hud #reserve-hand {position:absolute;pointer-events:auto;z-index:20}
+#skip-chapter {right:12%;bottom:12%;padding:.5em 1.35em}
+#reserve-hand {bottom:24%;right:32%;width:44px;height:44px}
+#stage #hand .reserved .card-face {outline:3px solid #8deaff;box-shadow:0 0 12px #55d2ef}
+#hand .locked-out .card-face {border-bottom:3px solid #8763d4}
+#stage #hud #third-skill.projector {display:grid;background:#18132a url(assets/academy-arc.webp) center/cover;color:white;text-shadow:0 0 5px black}
+#stage #hud #third-skill.projector:disabled {filter:grayscale(.7)}
+#stage #actions.roster .hero-card[aria-pressed=true]{border-color:#ffde91;box-shadow:0 0 12px #f9aa5166;transform:translateY(-3px)}
+#stage #actions.roster .hero-card[aria-pressed=true]>span{color:#ffdb8c}
+#stage #actions.roster .hero-card small:not(.roster-price){font-size:clamp(10px,1.3vw,15px);margin-block:.12em}
+#stage #actions.roster .role-portrait{max-height:39vh}
+#stage .conduit-options {display:grid;grid-template-columns:repeat(4,1fr)}
+#stage .conduit-options button {padding:.6em}
+#stage .conduit-options i{display:block;width:60px;height:60px;margin:auto}
+#stage #battle-messages #selection{white-space:normal;line-height:1.35;font-size:clamp(11px,1.18vw,17px);order:-1}
+#stage #settings {max-height:88dvh;overflow:auto}
+.title-depth {display:none}
+.title-screen .title-depth {display:block;position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+.title-depth i {
+  position:absolute;background-image:url('assets/menu-actors.webp');background-size:400% 200%;
+  width:9%;aspect-ratio:1; mask-image:radial-gradient(ellipse,#000 47%,#000a 60%,transparent 74%);
+}
+.title-depth .marionette {width:min(24vw,39vh);right:0;top:28%;animation:strings 4s ease-in-out infinite,attune 24s steps(1,end) infinite;filter:drop-shadow(0 8px 8px #150921)}
+.title-depth .silk {background-position:0 100%;left:-2%;top:-2%;transform-origin:50% 0;animation:breeze 5s ease-in-out infinite}
+.title-depth .planetarium {width:8%;background-position:33.333% 100%;bottom:1%;left:39%;animation:breeze 7s ease-in-out infinite}
+.title-depth .skyship {width:4%;top:6%;left:32%;background-position:66.6667% 100%;animation:patrol 47s ease-in-out alternate infinite}
+.title-depth .lamp {width:5%;bottom:3%;left:34%;background-position:100% 100%;animation:torch .78s ease-in-out infinite alternate}
+.title-depth .second {left:46%;animation-delay:-.39s}
+@keyframes strings {0%,100% {transform:translateY(2%) rotate(-2deg)}50% {transform:translateY(-5%) rotate(3deg)}}
+@keyframes breeze {0%,100% {transform:rotate(-6deg)}50% {transform:rotate(7deg)}}
+@keyframes patrol {to {transform:translate(520%,-55%)}}
+@keyframes torch {to {filter:brightness(1.45) drop-shadow(0 0 8px #ff9534)}}
+@keyframes attune {0%{background-position:0 0}25%{background-position:33.333% 0}50%{background-position:66.6667% 0}75%{background-position:100% 0}}
+@media(prefers-reduced-motion:reduce){.title-depth i{animation:none!important}}
+#stage #settings input[type=range]{width:44%;accent-color:#d2a660}

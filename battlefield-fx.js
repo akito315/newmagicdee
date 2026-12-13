@@ -33,14 +33,15 @@ function cardElementMask(cards) {
 
 function applyFusion(mask,enemy,center,burnDamage,weights) {
   if (!(mask & (mask-1)) || enemy.hp<=0) return;
-  const m=spellMaterials[mask], now=game.time;
-  if (m.blind) enemy.fusionBlindUntil=Math.max(enemy.fusionBlindUntil || 0,now+m.blind);
-  if (m.slow) enemy.mineSlowUntil=Math.max(enemy.mineSlowUntil || 0,now+m.slow);
-  if (m.root) enemy.rootUntil=Math.max(enemy.rootUntil || 0,now+m.root);
+  markImpact(enemy,mask);
+  const m=spellMaterials[mask], now=game.time, control=enemy.boss?.35:1;
+  if (m.blind) enemy.fusionBlindUntil=Math.max(enemy.fusionBlindUntil || 0,now+m.blind*control);
+  if (m.slow) enemy.mineSlowUntil=Math.max(enemy.mineSlowUntil || 0,now+m.slow*control);
+  if (m.root) enemy.rootUntil=Math.max(enemy.rootUntil || 0,now+m.root*control);
   if (m.delay) { enemy.shot=Math.max(enemy.shot,m.delay); enemy.aimAngle=null; }
-  if (m.push) enemy.y=Math.max(24,enemy.y-m.push);
+  if (m.push) enemy.y=Math.max(24,enemy.y-m.push*control);
   if (m.pull) {
-    const step=Math.min(1,m.pull/(distance(center,enemy)||1));
+    const step=Math.min(1,m.pull*control/(distance(center,enemy)||1));
     enemy.x=clamp(enemy.x+(center.x-enemy.x)*step,LEFT,RIGHT);
     enemy.y=clamp(enemy.y+(center.y-enemy.y)*step,24,WALL_TOP-9);
   }
@@ -204,8 +205,12 @@ function paintHandSpell(f,age,reduced){
   const g=f.geometry, mask=f.mask || 1<<f.element;
   const shape=g ? spells[type].shape : 'area';
   const pattern=shape==='area' && spells[type].shape!=='area' ? 'pair' : type;
-  const sheet=footprintSheet(pattern,mask);
   const frame=reduced ? 7 : celIndex(age/duration);
+  if(g && !['area','cone'].includes(shape)){
+    drawDirected(f,age,frame);
+    return;
+  }
+  const sheet=footprintSheet(pattern,mask);
   const directed=shape!=='area';
   const radius=g?.size ?? (f.blastRadius || 40);
   const length=directed ? g.reach : radius*2;
@@ -214,6 +219,7 @@ function paintHandSpell(f,age,reduced){
   ctx.globalAlpha*=f.echo ? .65 : 1;
   ctx.translate(directed?f.ox:f.x,directed?f.oy:f.y);
   if(directed)ctx.rotate(g.angle);
+  else ctx.rotate(f.turn || 0);
   if(sheet.naturalWidth){
     const cell=sheet.naturalWidth/spellCelCount;
     ctx.drawImage(sheet,cell*frame,0,cell,sheet.naturalHeight,directed?0:-radius,-halfWidth,length,2*halfWidth);
@@ -237,7 +243,7 @@ function paintHandSpell(f,age,reduced){
 
 function queueBattleSpell(origin,point,type,element,mask,echo=false,blastRadius=0) {
   const events=game.siege.spellShows;
-  const event={ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time};
+  const event={turn:Math.random()*TAU,scatter:Array.from({length:5},()=>[Math.random()*TAU,.25+Math.random()*.55]),ox:origin.x,oy:origin.y,x:point.x,y:point.y,type,element,mask,echo,blastRadius,start:game.time};
   if(events.length>=16){
     const accent=events.findIndex(event=>event.echo);
     if (echo && accent<0) return event;
@@ -266,6 +272,31 @@ function drawBattleSpell(f,time) {
     age-=.18;
   }
   paintHandSpell(f,age,matchReducedMotion.matches);
+  const m=spellMaterials[f.mask];
+  if(!m || !f.geometry)return;
+  const g=f.geometry, u=clamp(age/handLifetimes[f.type],0,1);
+  const frame=celIndex(u), area=g.spell.shape==='area';
+  ctx.save();ctx.globalAlpha*=Math.sin(Math.PI*u)*(f.echo?.48:.82);
+  if(area){
+    for(const [angle,r] of f.scatter){
+      const spread=g.size*r*Math.min(1,u*2.8);
+      drawCel(spellCels,m.tile,frame,f.x+spread*Math.cos(angle)-22,f.y+spread*Math.sin(angle)-22,44,44);
+    }
+  }
+  if(m.tile>=4){
+    const size=area?g.size*1.5:Math.min(135,g.reach*.23);
+    const a=pathAngle(g);
+    const d=g.spell===spells.four?clamp(300+50*(Math.floor(age/.14)-1),0,450):g.reach*Math.min(1,u*1.4);
+    const offset=g.spell===spells.straight?65*Math.sin(TAU*d/g.reach):0;
+    const x=area?f.x:g.origin.x+d*Math.cos(a)-offset*Math.sin(a);
+    const y=area?f.y:g.origin.y+d*Math.sin(a)+offset*Math.cos(a);
+    const turn=['vortex','whirlpool','waterspout'].includes(m.motion)?u*1.2:0;
+    if(g.spell!==spells.four || age>=.14){
+      stampEffect(m.tile-4,x,y,size*(.62+.44*Math.sin(u*Math.PI)),turn);
+      if(!matchReducedMotion.matches)materialEmission(f,m,x,y,size,frame);
+    }
+  }
+  ctx.restore();
 }
 
 function drawWeatherFront(field,time){
@@ -345,4 +376,31 @@ function drawAcademyTechnique(time){
     }
   }
   ctx.restore();
+}
+
+// Secondary emission has a stable seed for the whole cast, even at variable refresh rates.
+function materialEmission(f,m,x,y,size,frame){
+  const t=frame/14;
+  const spark=(tile,dx,dy,w,turn=0)=>{
+    ctx.save();ctx.translate(x+dx*size,y+dy*size);ctx.rotate(turn);
+    drawCel(spellCels,tile,frame,-w*size/2,-w*size/2,w*size,w*size);
+    ctx.restore();
+  };
+  for(const [i,[a,r]] of f.scatter.entries()){
+    const axis=Math.cos(a),side=Math.sin(a);
+    const orbit=a+t*5;
+    switch(m.motion){
+      case 'cloud':spark(4,axis*t*.46,-t*r,.28+t*.54,a);break;
+      case 'fissure':spark(5,axis*t*r,side*t*.26,.41,a);break;
+      case 'vortex':spark(0,Math.sin(orbit)*r*.52,-i*.13*t,.49,orbit);break;
+      case 'wave':spark(7,axis*.62*t,.18*Math.sin(orbit),.52,side*.3);break;
+      case 'waterspout':spark(1,Math.cos(orbit)*i*.09,-i*.13*t,.45,orbit);break;
+      case 'gust':spark(9,axis*r*(1-t),side*.42,.53,orbit*.32);break;
+      case 'eruption':spark(5,axis*t*r,-3.3*t*(1-t)*r,.42,a+t*3);break;
+      case 'burst':spark(11,axis*r*t,side*r*t,.72*(1-t)+.15,a);break;
+      case 'meteor':spark(12,axis*r+(1-t)*.45,side*.22-(1-t)*r,.53,-.5);break;
+      case 'whirlpool':spark(2,Math.sin(orbit)*r*(1-t),Math.cos(orbit)*r*(1-t),.45,orbit);break;
+      case 'rift':spark(i%4,Math.cos(orbit)*r,Math.sin(orbit)*r,.5,orbit);break;
+    }
+  }
 }

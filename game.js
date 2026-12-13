@@ -72,15 +72,15 @@ function spellAffinity(weights, target) {
 // TEST: shape, cost, reach, radius or beam half-width, damage, pulse count.
 const spells = {
   single:   { name: '單張',   cost: 1, shape: 'line', reach: 370, size: 20, power: 22, pulses: 1 },
-  pair:     { name: 'Pair',  cost: 2, shape: 'area', reach: 365, size: 66, power: 24, pulses: 2 },
-  triple:   { name: '三條',   cost: 2, shape: 'cone', reach: 405, size: .36, power: 22, pulses: 3 },
-  straight: { name: '蛇',     cost: 3, shape: 'line', reach: 500, size: 38, power: 41, pulses: 2 },
+  pair:     { name: '一對',  cost: 2, shape: 'line', reach: 365, size: 42, power: 24, pulses: 2 },
+  triple:   { name: '三條',   cost: 2, shape: 'rays', reach: 405, size: 14, power: 22, pulses: 3 },
+  straight: { name: '蛇',     cost: 3, shape: 'snake', reach: 500, size: 38, power: 41, pulses: 2 },
   flush:    { name: '同花',   cost: 3, shape: 'area', reach: 425, size: 116, power: 31, pulses: 3 },
   house:    { name: '骷髏',   cost: 3, shape: 'cone', reach: 470, size: .56, power: 41, pulses: 3 },
-  four:     { name: '四條',   cost: 4, shape: 'area', reach: 465, size: 128, power: 52, pulses: 3 },
+  four:     { name: '四條',   cost: 4, shape: 'sweep', reach: 465, size: 128, power: 52, pulses: 3 },
   royal:    { name: '同花順', cost: 5, shape: 'area', reach: 500, size: 169, power: 63, pulses: 4 },
 };
-const waves = Array.from({ length: 20 }, (_, index) => {
+const waves = Array.from({ length: 40 }, (_, index) => {
   const number = index + 1;
   return {
     count: 16 + index * 3, rareAt: index === 0 ? 6 : 7,
@@ -276,6 +276,9 @@ function displaySpecies(index) {
   byId('enemy-resist').textContent=resist.name+' · 50%';
   byId('enemy-resist').style.color=resist.light;
   byId('enemy-weakness').style.color = weak.light;
+  const portrait=byId('enemy-portrait');
+  portrait.style.animation=speciesIndex>=6?'none':'';
+  portrait.style.backgroundPosition=speciesIndex>=6?((speciesIndex-6)%4*100/3)+'% '+(speciesIndex>=10?100:0)+'%':'';
   byId('enemy-portrait').style.backgroundImage = 'url("' + enemyModels[speciesIndex].src + '")';
   bestiary.style.setProperty('--enemy-color', own.light);
   byId('enemy-page').textContent = (speciesIndex + 1) + ' / ' + enemySpecies.length;
@@ -522,17 +525,15 @@ function pollGamepad(dt) {
     x: left.x + Number(Boolean(buttons[15])) - Number(Boolean(buttons[14])),
     y: left.y + Number(Boolean(buttons[13])) - Number(Boolean(buttons[12])),
   };
+  if(game.transition){if(pressed(0)||pressed(2))game.transition.skip=true;return;}
   if (pointer || thumbAim) return;
   if (pressed(0)) useExtraSkill();
+  if(pressed(10))holdSelection();
+  if(pressed(13) && buttons[4])deployField();
   if (pressed(2)) beginClone();
   if (game.siege.placing) {
-    const cursor = game.siege.cursor;
-    const bounds = game.siege.role === 1 ? walkableWall : {left: LEFT, right: RIGHT, top: 24, bottom: WALL_BOTTOM};
-    cursor.x = clamp(cursor.x + right.x*500*relativeAimSensitivity*dt, bounds.left, bounds.right);
-    cursor.y = clamp(cursor.y + right.y*500*relativeAimSensitivity*dt, bounds.top, bounds.bottom);
-    if (game.siege.role===3) Object.assign(cursor,towerEdgePoint(cursor.x));
-    if (pressed(7)) summon(cursor);
-    if (pressed(1)) game.siege.placing=false;
+    if (pressed(1))game.siege.placing=false;
+    else if(released(2))releaseMine();
     return;
   }
   if (pressed(11) && !padAim) findHand();
@@ -616,7 +617,7 @@ function drawHand(delay = 0) {
       game.deck = game.discard.splice(0);
       shuffle(game.deck);
     }
-    game.hand.push(game.deck.pop());
+    game.hand.push(drawWeighted(game.deck));
   }
   game.hand.sort((a, b) => a.id - b.id);
   renderHand(true, delay);
@@ -638,6 +639,7 @@ function startGame(role = 0) {
     gold: 0, regularKillsForCoin:0, packKillsForCoin:0, shards: 0, shopStock: null, augments: [], rewards: [], rangeBonus: 0, areaBonus: 0, power: 1, hitDelay: 10,
     message: '', messageUntil: 0, impact: 0, firstCast: false,
   };
+  prepareStrategy();
   applyStudies();
   musterPuppets();
   const skillLabel = roster[role][0] + ' · ' + kitNames[role];
@@ -663,7 +665,7 @@ function showNotice(message, seconds = 1.7) {
   game.messageUntil = game.time + seconds;
 }
 
-const multiplier = () => 1 + Math.floor((game.hit + 1e-9) / 20) * .1;
+const multiplier = () => (10+Math.floor((game.hit+1e-9)/20)+Math.floor(game.tier.points/10))/10*(game.tier.penalty?.7:1);
 
 function updateOrb(fill, value, maximum) {
   const fraction = clamp(value / maximum, 0, 1);
@@ -701,13 +703,15 @@ function refreshHud() {
   const globalWait = castWait();
   const wait = globalWait || castWait(true);
   const handHint = byId('selection');
-  handHint.hidden = game.wave !== 0;
+  handHint.hidden = game.wave !== 0 && !selected.size;
   if (wait > 0) {
     const tenths = Math.max(1, Math.ceil(wait * 10 - 1e-9));
     handHint.dataset.recovery = (globalWait ? '共用冷卻 ' : '出牌回復 ') + (tenths / 10).toFixed(1) + ' 秒';
   } else delete handHint.dataset.recovery;
   const s = game.siege;
   refreshSkillHud(s, globalWait);
+  byId('reserve-hand').hidden=!byId('hold-mode').checked;
+  byId('tier-readout').textContent='Tier '+game.tier.points+'  '+biasText();
   refreshGuide();
   for (const [slot,label] of Object.entries(slotLabels)) {
     const item = s[slot], el = byId(slot+'-slot');
@@ -819,7 +823,7 @@ function groupsForFinder() {
 }
 
 function findHand() {
-  if (mode !== 'playing' || pointer || thumbAim || padAim || game.siege.placing) return;
+  if (mode !== 'playing' || game.transition || pointer || thumbAim || padAim || game.siege.placing) return;
   pickAffordableGroup();
   refreshSelection();
   soundscape.play('select');
@@ -880,6 +884,8 @@ function refreshSelection() {
     node.disabled = !active && !allowedCards.has(id);
     node.classList.toggle('pad-cursor', index === padCursor);
     node.classList.toggle('selected', active);
+    node.classList.toggle('reserved',game.reserve.has(id));
+    node.classList.toggle('locked-out',game.locked.has(id));
     node.setAttribute('aria-pressed', active);
     if (hint && (hint.mask & (1 << index))) node.dataset.hint = hint.type;
     else delete node.dataset.hint;
@@ -891,12 +897,17 @@ function refreshSelection() {
     return;
   }
   const cards = chosenCards(), type = handType(cards), ready = spells[type];
-  if(ready)footprintSheet(type,cardElementMask(cards));
-  const action = padActive ? 'R2 瞄準施法' : touchDevice ? '滑牌瞄準' : '拖出施法';
+  if(ready)footprintSheet(['area','cone'].includes(ready.shape)?type:'single',cardElementMask(cards));
   const hintSpell = hint && spells[hint.type];
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
-  label.textContent = ready ? (fieldStyles[fieldType(type,cards)]?.[0] || spellMaterials[cardElementMask(cards)].name+'・'+ready.name) + ' · ' + ready.cost + ' MP · ' + action + (guide ? '／' + guide : '')
-    : (guide || '等候 MP 回復');
+  label.hidden=false;
+  const faces=cards.map(c=>elements[c.element].name+({11:'J',12:'Q',13:'K',14:'A',15:'2'}[c.rank]||c.rank)).join(' ');
+  if(!ready){label.textContent=faces+' · 未成型 · '+guide;return;}
+  const weather=fieldStyles[fieldType(type,cards)];
+  const range=aiming(ready,game.player);
+  const effect=weather ? weather[0]+' 全場 '+weather[2]+' 秒' :
+    shapeMeasure({...ready,size:range.size})+(type==='four'?'':' · 射程 '+Math.round(range.reach));
+  label.textContent=faces+' ｜ '+spellMaterials[cardElementMask(cards)].name+' '+ready.name+' · '+effect+' · '+ready.cost+' MP';
 }
 
 function pointFromEvent(event) {
@@ -931,10 +942,6 @@ function moveThumbAim(event) {
   const dx = event.clientX - a.x, dy = event.clientY - a.y;
   const travel = Math.hypot(dx, dy);
   a.maxTravel = Math.max(a.maxTravel, travel);
-  if (a.placing) {
-    if(a.maxTravel>=10) updatePlacementWheel(a,event);
-    return;
-  }
   a.cancel = a.maxTravel >= 5 && travel < 5;
   if (!a.origin || a.maxTravel < 5) return;
   const scale = viewSpan / canvas.getBoundingClientRect().width * 2.5 * relativeAimSensitivity;
@@ -965,60 +972,31 @@ handElement.addEventListener('pointerdown', event => {
   startThumbAim(event, origin, cardId, false);
 });
 
-// A fixed thumb position maps to one world point for the entire gesture.
-function openPlacementWheel(event) {
-  const wheel=byId('aim-wheel'), hud=byId('hud').getBoundingClientRect();
-  const radius=clamp(hud.height*.12,34,50);
-  const cx=clamp(event.clientX,hud.left+radius+58,hud.right-radius-9);
-  const cy=clamp(event.clientY,hud.top+radius+9,hud.bottom-radius-9);
-  Object.assign(wheel.style,{left:(cx-hud.left)+'px',top:(cy-hud.top)+'px',width:radius*2+'px',height:radius*2+'px'});
-  wheel.style.setProperty('--dx','0px');wheel.style.setProperty('--dy','0px');
-  wheel.classList.remove('cancel');wheel.hidden=false;
-  return {cx,cy,radius};
-}
-
-function updatePlacementWheel(a,event) {
-  const wheel=byId('aim-wheel'),{cx,cy,radius}=a.wheel;
-  const x=event.clientX-cx,y=event.clientY-cy;
-  a.cancel=overElement(event,wheel.querySelector('span'));
-  wheel.classList.toggle('cancel',a.cancel);
-  const len=Math.max(radius,Math.hypot(x,y));
-  wheel.style.setProperty('--dx',(x*radius/len)+'px');
-  wheel.style.setProperty('--dy',(y*radius/len)+'px');
-  const axis=n=>Math.sign(n)*Math.pow(clamp(Math.abs(n)/(radius*.7071),0,1),1.35);
-  const u=axis(x),v=axis(y),o=a.origin;
-  const targetX=o.x+u*(u<0 ? o.x-LEFT : RIGHT-o.x);
-  a.point=game.siege.role===3 ? towerEdgePoint(targetX) :
-    {x:clamp(targetX,LEFT,RIGHT),y:clamp(o.y+v*(v<0 ? o.y-24 : WALL_BOTTOM-o.y),24,WALL_BOTTOM)};
-  game.siege.cursor=a.point;
-}
-fixedSkillButton.addEventListener('pointerdown', event => {
-  if (!canStartThumbAim(event) || game.siege.role<2) return;
+let mineFinger=null;
+fixedSkillButton.addEventListener('pointerdown',event=>{
+  if(mode!=='playing'||game.siege.role!==2||event.button!==0||mineFinger!==null)return;
   beginClone();
   if(!game.siege.placing)return;
-  startThumbAim(event,{...game.siege.cursor},null,true);
-  thumbAim.wheel=openPlacementWheel(event);
+  mineFinger=event.pointerId;
+  fixedSkillButton.setPointerCapture(mineFinger);
 });
-// Deployment roles use the aiming drag above. Direct skills commit on their
-// own pointer release, including the second finger while the joystick is held.
-bindActionTap(fixedSkillButton, beginClone, event =>
-  event.pointerType !== 'touch' || (canStartThumbAim(event) && game.siege.role === 0));
+fixedSkillButton.addEventListener('pointerup',event=>{
+  if(mineFinger!==event.pointerId)return;
+  mineFinger=null;
+  if(!game?.siege.placing)return;
+  if(overElement(event,fixedSkillButton))releaseMine();
+  else game.siege.placing=false;
+});
+for(const name of ['pointercancel','lostpointercapture'])fixedSkillButton.addEventListener(name,event=>{
+  if(mineFinger!==event.pointerId)return;
+  mineFinger=null;if(game)game.siege.placing=false;
+});
+bindActionTap(fixedSkillButton,()=>{beginClone();releaseMine();},()=>game?.siege.role!==2);
 
 function finishThumbAim(event) {
   if (thumbAim?.id !== event.pointerId) return;
   moveThumbAim(event);
   const a = thumbAim;
-  if (a.placing && !a.cancel && mode==='playing') {
-    const tap=a.maxTravel<10;
-    const p=game.player,s=game.siege;
-    const point=tap ? (s.role===3 ? towerEdgePoint(p.x) : {x:p.x,y:clamp(p.y-160,24,WALL_BOTTOM)}) : a.point;
-    const placed=s.unitsPlaced;
-    if(point)summon(point);
-    if(tap && s.role===3 && s.unitsPlaced>placed){
-      for(const unit of s.units.slice(placed-s.unitsPlaced))unit.toss={x:p.x,y:p.y-20};
-    }
-  }
-  clearThumbAim();
   if (a.placing || mode !== 'playing' || a.cancel) return;
   if (a.maxTravel < 5) {
     if (a.cardId !== null) changeSelection(a.cardId);
@@ -1179,7 +1157,7 @@ function useHandShortcut(touch){
   else castAssistedHand();
 }
 function castAssistedHand() {
-  if (mode !== 'playing' || orientationBlocked || pointer || thumbAim || padAim) return;
+  if (mode !== 'playing' || orientationBlocked || pointer || thumbAim || padAim || game.transition) return;
   if (game.siege.placing) return reject('請先完成部署');
   if (castStillCooling(true)) return;
   if (game.player.mana < spells.single.cost) return reject('Mana 不足');
@@ -1224,6 +1202,7 @@ function nextFatigue(fatigue,weights) {
 }
 
 function castAt(point, cards = chosenCards()) {
+  if(game.transition)return;
   const type = handType(cards);
   const spell = spells[type];
   if (!spell) return reject('牌型未成立');
@@ -1236,7 +1215,8 @@ function castAt(point, cards = chosenCards()) {
   const weights = elements.map((_, element) => cards.filter(card => card.element === element).length / cards.length);
   const element = weights.indexOf(Math.max(...weights));
   const elementMask = cardElementMask(cards);
-  const cast = {...aim,element,elementMask,weights,...cardRates(weights,game.fatigue,siege.weapon),pulse:0,next:game.time,totalHits:0,start:game.time};
+  const cast = {...aim,cards,baseTargets:new WeakSet(),element,elementMask,weights,...cardRates(weights,game.fatigue,siege.weapon),pulse:0,next:game.time,totalHits:0,start:game.time};
+  if(!(elementMask & (elementMask-1)) && game.inscribed.has(element))cast.damageRate*=1.08;
   const echoes=prepareEchoes(type,cards,weights);
   if (!game.firstCast) {
     game.firstCast = true;
@@ -1245,6 +1225,7 @@ function castAt(point, cards = chosenCards()) {
   startCastRecovery(.23 / (1 + game.castSpeed + (siege.charm?.haste || 0)));
   game.player.castAt = game.time;
   game.handsPlayed++;
+  scoreTier(type);
   if (game.spellCombo && Math.random() < .5) {
     game.followUps.push({cast:{...cast,point:{...point}}, type, cards:cards.slice(), echoes:echoes.filter(e=>e.clone.spellCombo), due:game.time+.35});
   }
@@ -1263,7 +1244,7 @@ function castAt(point, cards = chosenCards()) {
   game.fatigue = nextFatigue(game.fatigue,weights);
   soundscape.play('cast', element);
   animateHandRelease(type, cards);
-  game.discard.push(...game.hand.splice(0));
+  replaceHand(cards);
   drawHand(85);
   soundscape.play('draw');
 }
@@ -1276,11 +1257,12 @@ function reject(message) {
 function spellOverlaps(cast, enemy) {
   const { origin, point, spell, size, angle, reach } = cast;
   if (spell.shape === 'area') return distance(point, enemy) <= size + enemy.radius;
+  if (spell.shape!=='cone')return pathTouches(cast,enemy,cast.stage);
   const x = enemy.x - origin.x;
   const y = enemy.y - origin.y;
   const forward = x * Math.cos(angle) + y * Math.sin(angle);
   const side = Math.abs(x * Math.sin(angle) - y * Math.cos(angle));
-  if (spell.shape === 'line') return forward >= 0 && forward <= reach + enemy.radius && side <= size + enemy.radius;
+
   return forward >= 0 && distance(origin, enemy) <= reach + enemy.radius &&
     side <= Math.tan(size) * forward + enemy.radius;
 }
@@ -1294,18 +1276,37 @@ function advanceCasts() {
     showNotice('法術連擊', .8);
   }
   for (const cast of game.casts) {
-    if (cast.pulse >= cast.spell.pulses || game.time < cast.next) continue;
+    const sweep=cast.spell===spells.four;
+    const pulses=sweep?4:cast.spell.pulses;
+    if (cast.pulse >= pulses || game.time < cast.next) continue;
+    if(sweep){
+      cast.stage=cast.pulse;
+      if(!cast.echo && game.siege.role===2)reserveCast(cast,'four',cast.cards,null);
+    }
+    let connected=false;
     for (const enemy of game.enemies) {
       if (enemy.hp <= 0 || !spellOverlaps(cast, enemy)) continue;
+      if(sweep){
+        cast.swept??=new WeakSet();
+        if(cast.swept.has(enemy))continue;
+        cast.swept.add(enemy);
+      }
+      connected=true;
       const power=cast.echo ? cast.echoPower*cast.echoMultiplier : game.power*multiplier();
-      const damage=Math.round(cast.spell.power*power*cast.damageRate*spellAffinity(cast.weights,enemy.element));
+      const damage=Math.round(cast.spell.power*power*cast.damageRate*enemyPower(enemy,cast)*spellAffinity(cast.weights,enemy.element));
       applyEnemyDamage(enemy,cast.echo ? damage*cloneOutput : damage,cast.echo ? '分身' : '手牌法術');
+      markImpact(enemy,cast.elementMask);
+      snakeBounce(cast,enemy,cast.echo ? damage*cloneOutput : damage);
       if (cast.elementMask & (cast.elementMask-1)) {
         cast.fusedTargets ??= new WeakSet();
         if (!cast.fusedTargets.has(enemy)) {
           applyFusion(cast.elementMask,enemy,cast.point,cast.echo ? 3*cast.echoPower*cloneOutput : undefined,cast.weights);
           cast.fusedTargets.add(enemy);
         }
+      }
+      else if(!cast.baseTargets.has(enemy)){
+        baseEffect(enemy,cast.element,cast.echo?cast.echoPower*cloneOutput:game.power);
+        cast.baseTargets.add(enemy);
       }
       enemy.flash = .13;
       game.hit += cast.hitRate;
@@ -1314,19 +1315,19 @@ function advanceCasts() {
       addSparks(enemy.x, enemy.y, elements[cast.element].light, 5);
       if (enemy.hp <= 0) defeat(enemy);
     }
-    if (cast.totalHits) soundscape.play('hit');
+    if (connected) soundscape.play('hit');
     cast.pulse++;
     cast.next = game.time + .14;
-    if (!cast.echo && cast.pulse === cast.spell.pulses && !cast.totalHits) game.hit *= .95;
+    if (!cast.echo && cast.pulse === pulses && !cast.totalHits) game.hit *= .95;
   }
-  game.casts = game.casts.filter(cast => cast.pulse < cast.spell.pulses || game.time - cast.start < .69);
+  game.casts = game.casts.filter(cast => cast.pulse < (cast.spell===spells.four?4:cast.spell.pulses) || game.time - cast.start < .69);
 }
 
 function isRangedWave() {
   return [7, 12, 17].includes(game.wave + 1);
 }
 
-function spawnEnemy() {
+function spawnEnemy(laneX) {
   const wave = waves[game.wave];
   const last = game.spawned === wave.count - 1;
   const boss = last && wave.kind === 'boss';
@@ -1342,19 +1343,21 @@ function spawnEnemy() {
   const veteranBonus=Math.max(0,siegeTier-1)*.025;
   const hp = Math.round(baseHp * (1 + siegeTier*.20) * (1 + reinforcement*.12) * (1 + veteranBonus));
   const x = training && game.spawned < 3 ? W / 2 + [0, -110, 120][game.spawned] : random(LEFT + 40, RIGHT - 40);
-  const skin = boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0;
+  const baseSkin = boss ? 5 : captain ? 4 : rare ? 3 : shooter ? 1 : game.spawned % 3 === 2 ? 2 : 0;
+  const skin=campaignSkin(baseSkin,boss||captain||rare,rangedWave);
+  const defenderHp=skin===9 ? Math.round(hp*2.6) : hp;
   // From wave four, three consecutive arrivals share a flank. The lead raider can breach.
   const flankSlot = game.spawned % 12 - 3;
   const flank = game.wave >= 3 && flankSlot >= 0 && flankSlot < 3 && !boss && !captain;
   const leftFlank = (Math.floor(game.spawned / 12) + game.wave) % 2 === 0;
   const entryX = flank ? (leftFlank ? LEFT + 170 : RIGHT - 170) + (x-W/2)*.12 : x;
   game.enemies.push({
-    x: boss || captain ? W / 2 : entryX, y: 26,
+    x: laneX ?? (boss || captain ? W / 2 : entryX), y: 26,
     carriesEquipment: game.spawned === game.siege.gearCarriers[game.wave],
     breacher: !rangedWave && flank && flankSlot === 0,
     speed: (boss ? 34 : random(...wave.speed)) * (1+siegeTier*.025), siegeTier,
     radius: boss ? 34 : captain ? 25 : rare ? 20 : shooter ? 14 : 13,
-    skin, siegeTime:null, hp, maxHp: hp, boss, captain, rare, shooter, shot: random(.9, 1.7),
+    skin, siegeTime:null, hp:defenderHp, maxHp:defenderHp, boss, captain, rare, shooter:skin>=6?[7,11,12,13].includes(skin):shooter, shot: random(.9, 1.7),
     element: enemySpecies[skin].element, phase: random(0, TAU), flash: 0,
   });
   // Regular arrivals lead packs; elites keep their own entrance and reward.
@@ -1371,7 +1374,7 @@ function spawnEnemy() {
         hp:bodyHp,maxHp:bodyHp,phase:random(0,TAU),shot:random(.9, 2.4),shooter:rangedWave,breacher:false,pack:true,radius:12});
     }
   }
-  if (boss) showNotice('裂縫領主 · Boss', 3);
+  if (boss) showNotice(enemySpecies[skin].name+' · Boss', 3);
   else if (captain) showNotice('裂縫守衛 · 小王', 2);
   game.spawned++;
 }
@@ -1381,14 +1384,15 @@ function enemyAim(enemy) {
   return Math.atan2(target.y - enemy.y, target.x - enemy.x);
 }
 
-function attack(enemy) {
+function attack(enemy,lockedAngle,burst) {
   enemy.attackedAt=game.time;
-  const angle = enemy.aimAngle ?? enemyAim(enemy);
-  const angles = enemy.boss ? [-.20, -.10, 0, .10, .20] : enemy.captain || enemy.rare ? [-.13, 0, .13] : [0];
+  const angle = lockedAngle ?? enemy.aimAngle ?? enemyAim(enemy);
+  const angles=burst || planVolley(enemy,angle);
+  soundscape.play('enemy',enemy.element);
   for (const offset of angles) {
     const speed = enemy.boss ? 230 : game.wave === 0 ? 147 : 210;
     game.bullets.push({
-      skin:enemy.skin, x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
+      skin:enemy.skin,element:enemy.element, x: enemy.x, y: enemy.y, vx: Math.cos(angle + offset) * speed, vy: Math.sin(angle + offset) * speed,
       r: enemy.boss ? 5 : 4, damage: (enemy.boss ? 16 : enemy.pack ? 5 : game.wave < 3 ? 6 : 10) + (enemy.siegeTier || 0),
     });
   }
@@ -1408,6 +1412,7 @@ function enemyGold(enemy) {
 }
 
 function defeat(enemy) {
+  soundscape.play('death',enemy.skin);
   rememberFall('enemy',enemy);
   game.defeated++;
   if(game.devices.levels.bounty && ++game.devices.bountyKills===100){
@@ -1540,7 +1545,9 @@ function movePlayer(dt) {
 
 function advanceStride(actor, dx, dy) {
   const distance = Math.hypot(dx, dy);
+  const step=Math.floor(actor.walkPhase*2);
   actor.walkPhase = (actor.walkPhase + distance / 86) % 1;
+  if(step!==Math.floor(actor.walkPhase*2))soundscape.play('step',game.siege.role);
   actor.walkFacing = (Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) + 8) % 8;
 }
 
@@ -1566,17 +1573,19 @@ function recoverActor(actor,stats,gear,dt) {
 }
 
 function update(dt) {
+  if(game.transition){advanceChapter(dt);return;}
   const { player } = game;
   game.time += dt;
+  updateStrategy();
   updateSignatureRites();
   recoverActor(player,game,game.siege,dt);
   game.impact = Math.max(0, game.impact - dt);
   game.hurtPenalty -= dt;
   movePlayer(dt);
 
-  if (game.spawned < waves[game.wave].count && game.time >= game.nextSpawn) {
-    spawnEnemy();
-    game.nextSpawn = game.time + (game.wave === 0 && game.spawned < 3 ? 2.4 : waves[game.wave].delay);
+  updateVolleys();
+  if (game.spawned < waves[game.wave].count && (game.time >= game.nextSpawn || (game.spawned && !game.enemies.length))) {
+    spawnBatch();
   }
   tickSiege(dt);
   const storm = kind => game.siege.fields.some(f=>f.kind===kind);
@@ -1585,6 +1594,10 @@ function update(dt) {
   for (const enemy of game.enemies) {
     if (enemy.hp<=0) continue;
     const s = game.siege;
+    if(enemy.ember && game.time>=enemy.ember.at){
+      strike(enemy,enemy.ember.damage,'#ff9360',0,'餘燼');enemy.ember=null;
+      if(enemy.hp<=0)continue;
+    }
     const burn=enemy.fusionBurn;
     if (burn && game.time>=burn.next) {
       strike(enemy,(burn.damage ?? 3*game.power)*(burn.affinity ?? 1),'#ff9565',0,burn.source);
@@ -1593,14 +1606,16 @@ function update(dt) {
       if (enemy.hp<=0) continue;
     }
     const blind = sandstorm || enemy.fusionBlindUntil>game.time;
-    const moveScale = Math.min(fieldMoveScale, enemy.mineSlowUntil > game.time ? .55 : 1);
+    const moveScale = Math.min(fieldMoveScale,enemy.chillUntil>game.time?enemy.chill:1, enemy.mineSlowUntil > game.time ? .55 : 1);
     const barrier = s.fence>0 ? WALL_TOP-47 : WALL_TOP-9;
     if (enemy.y < barrier && !(enemy.rootUntil > game.time) && !nearestFort(enemy,enemy.radius+30)) {
       const inward = clamp((W/2-enemy.x)*.037,-15,15);
       enemy.x=clamp(enemy.x+(inward+12*Math.sin(game.time*2+enemy.phase))*dt*moveScale,LEFT+enemy.radius,RIGHT-enemy.radius);
       const previousY=enemy.y;
       enemy.y=Math.min(barrier,enemy.y+enemy.speed*dt*moveScale);
-      enemy.stride=(enemy.stride ?? enemy.phase)+(enemy.y-previousY)/(enemy.radius*2);
+      const stride=enemy.stride??enemy.phase;
+      enemy.stride=stride+(enemy.y-previousY)/(enemy.radius*2);
+      if(Math.floor(stride)!==Math.floor(enemy.stride))soundscape.play(enemy.skin===2?'wing':'stone',enemy.skin);
       enemy.siegeTime=null;
     }
     enemy.flash -= dt;
@@ -1610,13 +1625,16 @@ function update(dt) {
     }
     if (!blind && enemy.shooter) {
       enemy.shot-=dt;
-      if (enemy.shot <= .55 && enemy.aimAngle == null) enemy.aimAngle = enemyAim(enemy);
+      if (enemy.shot <= .55 && enemy.aimAngle == null){
+        enemy.aimAngle=enemyAim(enemy);soundscape.play('charge',enemy.element);
+      }
       if(enemy.shot<=0) {
         attack(enemy);
         enemy.aimAngle = null;
         enemy.shot = enemy.boss ? 1.2 : enemy.pack ? random(3.0,4.2) : game.wave < 3 ? random(2.5,3.3) : random(1.6,2.4);
       }
     }
+    if(siegeBehavior(enemy,blind,barrier,dt))continue;
     const fort = nearestFort(enemy,enemy.radius+30);
     const decoy = !fort && nearest(enemy,s.clones,enemy.radius+30);
     if (decoy && !blind && (enemy.nextMelee ?? 0)<=game.time) {
@@ -1662,6 +1680,8 @@ function update(dt) {
         else {
           game.gate=Math.max(0,game.gate-Math.max(1,damage-s.wallArmor));
           enemy.gateImpactAt=game.time;
+          soundscape.play('gate');
+          if(game.gate<=25 && !game.warnedGate){game.warnedGate=true;soundscape.play('warning');}
         }
         enemy.siegeTime=game.time+(enemy.pack ? 4 : 2.7);
         addSparks(enemy.x,enemy.y+10,'#ffba6d',8);
@@ -1675,6 +1695,10 @@ function update(dt) {
     game.missTimer += dt;
     if (game.missTimer >= game.hitDelay + (game.siege.charm?.linger || 0) + 1) {
       game.hit = Math.max(0, game.hit - Math.ceil(game.hit * .10));
+      if(!game.hit){
+        Object.assign(game.tier,{points:0,peak:0,low:0,threshold:0,penalty:false});
+        byId('tier-alert').textContent='';
+      }
       game.missTimer -= 1;
     }
   }
@@ -1704,12 +1728,13 @@ function update(dt) {
     particle.y += particle.vy * dt;
   }
   game.particles = game.particles.filter(particle => particle.life > 0);
+  if(game.gate>25)game.warnedGate=false;
   if (!player.hp || !game.gate) return finish(false);
   if (game.siege.gearQueue.length) { equipLoot(); if(mode!=='playing') return; }
   if (game.rewards.length) return displayReward();
-  if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length && !game.bullets.length) {
+  if (game.spawned >= waves[game.wave].count && !game.enemies.length && !game.drops.length && !game.bullets.length && !game.mortars.length) {
     if (game.intermission === null) {
-      game.intermission = game.time + 2.4;
+      game.intermission = game.time + 1.15;
       const nextWave=game.wave+2;
       const scout=[5,15].includes(nextWave) ? '繁殖潮將至 · 留 MP，用圓陣守密集敵群' :
         [7,12,17].includes(nextWave) ? '下一波全員遠攻 · 留出橫移避彈的空間' :
@@ -1723,6 +1748,8 @@ function update(dt) {
       }
       game.gate = Math.min(100,game.gate+game.gateRepair+(game.gate<50 ? game.devices.levels.supply || 0 : 0));
       game.wave++;
+      if(game.wave%10===0)enterChapter();
+      soundscape.play("wave");
       if (isRangedWave()) showNotice('遠攻軍團 · 全員發射飛行道具',4);
       if (game.wave===4 || game.wave===14) showNotice('超大量繁殖 · 敵群湧入', 4);
       if (game.wave===3) showNotice('側翼破城兵 · 橙圈蓄力時集中攻擊或定身',4);
@@ -1735,6 +1762,7 @@ function update(dt) {
 }
 
 const rewards = [
+  ...strategyRewards,
   {
     name:'倍化術式', icon:18, legendaryOnly:true,
     describe:()=>[
@@ -1834,6 +1862,7 @@ function setMode(next) {
   byId('overlay').dataset.mode = mode;
   byId('overlay').classList.toggle('title-screen', next === 'title');
   if (mode !== 'playing') {
+    mineFinger=null;
     resetHudGuide();
     if (game) game.siege.placing=false;
     clearPointer();
@@ -1843,7 +1872,7 @@ function setMode(next) {
     keys.clear();
   }
   byId('overlay').hidden = mode === 'playing';
-  soundscape.quiet(orientationBlocked || mode !== 'playing');
+  soundscape.quiet(orientationBlocked || !['playing','title'].includes(mode));
 }
 
 function displayReward() {
@@ -1858,7 +1887,7 @@ function displayReward() {
     recipe.parts.some(part=>part!==option.name && game.augments.some(a=>a.name===part)));
   const buttons = Array.from({length:3}, (_,slot) => {
     const rarity = rollRarity(source);
-    const eligible=option=>!option.legendaryOnly || rarity===rarities.length-1;
+    const eligible=option=>(!option.legendaryOnly || rarity===4) && (!option.purpleOnly || rarity===3);
     const partner=slot===1 && Math.random()<.5 ? options.findIndex(option=>eligible(option) && canFinish(option)) : -1;
     const index=partner>=0 ? partner : options.findIndex(eligible);
     const [option] = options.splice(index, 1);
@@ -1871,7 +1900,7 @@ function displayReward() {
     button.innerHTML = '<strong>' + option.name + '</strong><small>' + label + '</small><span>' + effect + '</span>';
     const iconIndex = option.icon ?? 19;
     button.prepend(augmentIcon(iconIndex,option.skillRole));
-    const hint=recipeHint(option.name);
+    const hint=(recipeHint(option.name)||'')+resonanceHint(option.name,true);
     if(hint){
       const note=document.createElement('em');
       note.className='recipe-hint';note.textContent=hint;button.append(note);
@@ -1881,6 +1910,7 @@ function displayReward() {
       game.augments.push({name:option.name,rarity:label,color,iconIndex,skillRole:option.skillRole,effect});
       option.apply(potency);
       const evolved=evolveDevices();
+      if(option.conduit)return chooseConduit();
       if (game.rewards.length) displayReward();
       else {
         showNotice(source === 'opening' && game.siege.role ? '技 1 · '+kitNames[game.siege.role]+(game.siege.role===1 ? '自動巡守' : (game.siege.role===3?'，沿牆架塔後出牌指揮':'，點戰場部署')) : '已獲得 · ' + option.name);
@@ -1953,7 +1983,7 @@ function showOwnedAugments() {
     row.style.setProperty('--rarity',a.color);
     const detail = document.createElement('div');
     detail.innerHTML = '<strong>'+a.name+(a.count>1?' ×'+a.count:'')+'</strong> <small>'+a.rarity+'</small><p>'+a.effect+'</p>';
-    const hint=recipeHint(a.name);
+    const hint=(recipeHint(a.name)||'')+resonanceHint(a.name);
     if(hint){const note=document.createElement('p');note.className='recipe-hint';note.textContent=hint;detail.append(note);}
     row.append(augmentIcon(a.iconIndex,a.skillRole),detail);
     ledger.append(row);
@@ -1977,8 +2007,12 @@ function showPauseMenu() {
   showPanel('暫停', '本局裝備與增幅',
     '元素疲勞　' + elements.map((element, index) => element.name + ' ' + game.fatigue[index]).join('　'));
   showActions('繼續守城', true);
-  const shop = document.createElement('button');
-  shop.dataset.ui='shop';shop.textContent = '城門商店'; shop.onclick=openShop;
+  const fatigue=document.createElement('button');
+  fatigue.dataset.ui='book';
+  fatigue.textContent='疲勞 · '+game.fatigue.map((n,i)=>elements[i].name+n).join(' ');
+  fatigue.onclick=()=>{
+    stat('footnote','技能涉及嘅元素 +1 層，其餘 −1，最多 5 層。按牌數加權。各層傷害 100/100/95/90/85/80%，HIT 100/90/70/50/30/20%。');
+  };
   const leave=document.createElement('button');
   leave.dataset.ui='back';leave.textContent='返回主目錄';
   leave.onclick=()=>{
@@ -1990,7 +2024,7 @@ function showPauseMenu() {
     confirm.onclick=()=>{ game=null;ghosts.replaceChildren();returnToTitle(); };
     byId('actions').replaceChildren(cancel,confirm);cancel.focus();
   };
-  byId('actions').append(shop,leave);
+  byId('actions').append(fatigue,leave);
   if (padActive) stat('subheading','右搖桿捲動增幅 · View／− 開商店');
 }
 
@@ -2066,7 +2100,15 @@ startButton.onclick = () => {
   void soundscape.start();
   chooseCharacter();
 };
-restartButton.onclick = chooseCharacter;
+restartButton.onclick = ()=>{
+  if(mode!=='paused')return chooseCharacter();
+  setMode('leave');
+  showPanel('重新開始？','放棄本局所有獎勵並返回選角。','');
+  const back=document.createElement('button'),again=document.createElement('button');
+  back.dataset.ui='back';back.textContent='返回暫停';back.onclick=showPauseMenu;
+  again.dataset.ui='restart';again.textContent='確認重開';again.onclick=()=>{game=null;chooseCharacter();};
+  byId('actions').replaceChildren(back,again);back.focus();
+};
 byId('pause').onclick = pause;
 byId('sound').onclick = toggleSound;
 window.addEventListener('keydown', event => {
@@ -2089,13 +2131,27 @@ window.addEventListener('keydown', event => {
   if(mode==='playing' && !event.repeat && !pointer && !thumbAim && !padAim) {
     if(code==='KeyC') findHand();
     if(code==='KeyF') useHandShortcut(false);
+    if(game.transition){game.transition.skip=true;return;}
+    if(code==='KeyV')holdSelection();
+    if(code==='KeyR')deployField();
     if(code==='KeyQ') beginClone();
     if(code==='KeyE') useExtraSkill();
     if(code==='Space') { event.preventDefault(); if (!game.siege.placing) autoCast(); }
   }
-  if (mode === 'playing') keys.add(code);
+  if (mode === 'playing' && !game.transition) keys.add(code);
 });
-window.addEventListener('keyup', event => keys.delete(event.code));
+window.addEventListener('keyup',event=>{
+  keys.delete(event.code);
+  if(event.code==='KeyQ')releaseMine();
+});
+byId('skip-chapter').onclick=()=>{if(game?.transition)game.transition.skip=true;};
+byId('reserve-hand').onclick=holdSelection;
+byId('third-skill').onclick=deployField;
+byId('hold-mode').onchange=()=>{
+  if(game){game.reserve.clear();refreshSelection();}
+  try{localStorage.setItem('newmagicdee.hold',byId('hold-mode').checked?'on':'off');}catch{}
+};
+try{byId('hold-mode').checked=localStorage.getItem('newmagicdee.hold')==='on';}catch{}
 window.addEventListener('blur', () => {
   if (!orientationBlocked && mode === 'playing') pause();
 });
@@ -2198,12 +2254,19 @@ function castGesture(sprite, player, pose, moving, bob=0) {
   ctx.restore();
 }
 
+const heroRelease=loadModel('cast-directions');
 function drawHeroAction(sprite, player, time) {
   const cell = sprite.naturalWidth / 8;
   const age = time - (player.castAt ?? -1);
   const acting = age < .36;
   const pose = acting ? castPoses[clamp(Math.floor(age/.36*10),0,9)] : null;
-  const breath = player.moving ? 0 : .6 * Math.sin(time * 3);
+  const offset=player.bornAt??0;
+  const breath = player.moving ? 0 : 1.35 * Math.sin(time * 3+offset);
+  if(!player.moving && !acting && !matchReducedMotion.matches){
+    const shift=Math.sin(time*1.65+offset+game.siege.role);
+    ctx.translate(1.4*shift,-Math.abs(shift));
+    ctx.rotate(.035*shift);
+  }
   if (acting && game.siege.role!==1) {
     const role = game.siege.role;
     const colors = ['#ffad65','#ffd486','#9dbbff','#80e8ce'];
@@ -2222,6 +2285,13 @@ function drawHeroAction(sprite, player, time) {
       for(let i=0;i<3;i++){const a=i*TAU/3;ctx.moveTo(radius*Math.cos(a),radius*Math.sin(a));ctx.arc(0,0,radius,a,a+1.55);}
     }
     ctx.stroke();ctx.restore();
+  }
+  if(acting && age>.06 && age<.27 && heroRelease.naturalWidth && !player.moving){
+    const w=heroRelease.width/8,h=heroRelease.height/4;
+    const col=(player.facing+4)%8;
+    const lunge=Math.sin(Math.PI*(age-.06)/.21);
+    ctx.drawImage(heroRelease,col*w+4,game.siege.role*h+5,w-8,h-10,-32,-53-2*lunge,64,64);
+    return;
   }
   if (game.siege.role===1 && conductorArt.naturalWidth) {
     const {dir,phase}=conductorPose(player,time);
@@ -2304,6 +2374,8 @@ function drawEnemy(enemy, time) {
   const { x, y, radius, shooter, boss, rare, captain } = enemy;
   const color = elements[enemy.element].light;
   drawEnemyBody(enemy,time);
+  impactArtAt(enemy,time);
+  drawEnemyIntent(enemy,time);
   const headHeight=radius*3.5*modelScale;
   if (enemy.breacher && !enemy.breachSpent) {
     const charging=enemy.breachStart!=null;
@@ -2342,7 +2414,8 @@ function drawEnemy(enemy, time) {
   }
 }
 
-function traceShape({ spell, origin, point, reach, size, angle }) {
+function traceShape(g) {
+  const {spell,origin,point,reach,size,angle}=g;
   ctx.beginPath();
   if (spell.shape === 'area') {
     ctx.arc(point.x, point.y, size, 0, TAU);
@@ -2353,8 +2426,8 @@ function traceShape({ spell, origin, point, reach, size, angle }) {
   } else {
     ctx.save();
     ctx.translate(origin.x, origin.y);
-    ctx.rotate(angle);
-    ctx.rect(0, -size, reach, size * 2);
+    ctx.rotate(pathAngle(g));
+    traceBands(ctx,g);
     ctx.restore();
   }
 }
@@ -2379,6 +2452,16 @@ function drawAim() {
   ctx.stroke();
   ctx.setLineDash([]);
   const weather=fieldType(type,cards);
+  if(game.siege.role===3 && !weather){
+    for(const tower of game.siege.units){
+      if(distance(point,tower)>towerRange())continue;
+      ctx.strokeStyle='#a5ecdf';ctx.setLineDash([4,6]);
+      ctx.beginPath();ctx.moveTo(tower.x,tower.y);ctx.lineTo(point.x,point.y);ctx.stroke();ctx.setLineDash([]);
+    }
+    if(!nearest(point,game.enemies,trained('lock')?100:80)){
+      ctx.fillStyle='#72ffdb18';ctx.fillRect(point.x-52,24,104,WALL_TOP-24);
+    }
+  }
   if(weather){
     ctx.beginPath();
     ctx.rect(LEFT,24,RIGHT-LEFT,WALL_TOP-24);
@@ -2407,6 +2490,8 @@ function render(time) {
   ctx.clearRect(viewLeft,0,viewSpan,H);
   drawRift(time);
   if (!game) return;
+  drawGroundLight(time);
+  drawFields();
   drawSiege(time);
   drawAim();
   drawFalls(time);
@@ -2429,6 +2514,7 @@ function render(time) {
     ctx.restore();
   }
   drawAcademyTechnique(time);
+  drawMortars(time);
   if(game.wardUntil>time){
     const age=game.wardDuration-(game.wardUntil-time);
     ctx.save();ctx.translate(game.player.x,game.player.y-17);
@@ -2525,8 +2611,7 @@ function frame(now) {
   lastTime = now;
   pollGamepad(dt);
   if (!orientationBlocked && mode === 'playing') {
-    const focused=focusSetting.checked && assistPointer===null && (selected.size>0 || pointer?.cardId!=null || thumbAim?.cardId!=null ||
-      game.siege.placing || padAim || pendingSkillButton());
+    const focused=focusSetting.checked && assistPointer===null && (pointer?.dragging || (thumbAim?.point && !thumbAim.cancel) || game.siege.placing || padAim);
     stage.classList.toggle('card-focus',focused);
     update(focused ? dt*.5 : dt);
     if (now >= hudRefresh || mode !== 'playing') {
@@ -2536,6 +2621,7 @@ function frame(now) {
   }
   if (game && !byId('hud').hidden) comboHud(game, multiplier(), matchReducedMotion.matches);
   if(mode!=='title')render(game ? game.time : now / 1000);
+  if(game?.transition)drawChapter();
   if(mode==='playing' && !orientationBlocked && now>=handProbeAt){
     revealBattleObjects();handProbeAt=now+100;
   }
@@ -2552,11 +2638,3 @@ for (const [slot,label] of Object.entries(slotLabels)) {
     showActions('繼續守城');
   };
 }
-stage.addEventListener('pointermove', event=>{
-  if(game?.siege.placing && mode==='playing' && event.pointerType==='mouse' && !thumbAim) game.siege.cursor=pointFromEvent(event);
-});
-stage.addEventListener('pointerdown', event=>{
-  if(!game?.siege.placing || mode!=='playing' || event.pointerType==='touch' || event.target.closest('button,#skills,#hand-top')) return;
-  event.stopPropagation();
-  summon(pointFromEvent(event));
-},true);

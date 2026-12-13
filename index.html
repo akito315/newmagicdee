@@ -4,25 +4,29 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#160f20">
-  <title>鋤DEE魔法守城 · 0.4k</title>
-  <link rel="stylesheet" href="game.css?v=0.4i">
-  <link rel="stylesheet" href="menu.css?v=0.4c">
-  <script defer src="audio.js?v=0.3c"></script>
-  <script defer src="card-effects.js?v=0.3c"></script>
-  <script defer src="siege.js?v=0.4k"></script>
-  <script defer src="battlefield-fx.js?v=0.4k"></script>
-  <script defer src="model-art.js?v=0.3n"></script>
-  <script defer src="signature-talents.js?v=0.4c"></script>
-  <script defer src="signature-rites.js?v=0.4k"></script>
-  <script defer src="academy.js?v=0.4g"></script>
-  <script defer src="devices.js?v=0.3t"></script>
-  <script defer src="combo-hud.js?v=0.3i"></script>
-  <script defer src="skill-ui.js?v=0.4h"></script>
-  <script defer src="battle-view.js?v=0.3p"></script>
-  <script defer src="game.js?v=0.4k"></script>
-  <script defer src="hud-guide.js?v=0.4i"></script>
-  <script defer src="grimoire.js?v=0.4c"></script>
-  <script defer src="shop.js?v=0.4a"></script>
+  <title>鋤DEE魔法守城 · 0.5a</title>
+  <link rel="stylesheet" href="game.css?v=0.5a">
+  <link rel="stylesheet" href="menu.css?v=0.5a">
+  <script defer src="sound-bank.js?v=0.5a"></script>
+  <script defer src="audio.js?v=0.5a"></script>
+  <script defer src="card-effects.js?v=0.5a"></script>
+  <script defer src="siege.js?v=0.5a"></script>
+  <script defer src="battlefield-fx.js?v=0.5a"></script>
+  <script defer src="model-art.js?v=0.5a"></script>
+  <script defer src="signature-talents.js?v=0.5a"></script>
+  <script defer src="signature-rites.js?v=0.5a"></script>
+  <script defer src="academy.js?v=0.5a"></script>
+  <script defer src="devices.js?v=0.5a"></script>
+  <script defer src="combo-hud.js?v=0.5a"></script>
+  <script defer src="skill-ui.js?v=0.5a"></script>
+  <script defer src="battle-view.js?v=0.5a"></script>
+  <script defer src="spell-paths.js?v=0.5a"></script>
+  <script defer src="campaign.js?v=0.5a"></script>
+  <script defer src="strategy.js?v=0.5a"></script>
+  <script defer src="game.js?v=0.5a"></script>
+  <script defer src="hud-guide.js?v=0.5a"></script>
+  <script defer src="grimoire.js?v=0.5a"></script>
+  <script defer src="shop.js?v=0.5a"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -35,9 +39,11 @@
       <button id="sound" data-ui="sound" aria-label="靜音切換" aria-pressed="false" title="靜音 [M]">♪</button>
     </div>
     <div id="wave" aria-live="off"></div>
-    <aside id="combo" aria-label="連擊與傷害倍率" aria-live="off">
+    <button hidden id="skip-chapter" data-ui="forward">跳過</button>
+    <button hidden id="reserve-hand" data-ui="book" aria-label="後著 · 保留已選牌"></button>
+    <aside id="combo"  aria-label="連擊與傷害倍率" aria-live="off">
       <canvas width="640" height="328" aria-hidden="true"></canvas>
-      <div class="combo-values"><span>HIT</span> <strong id="hit">0</strong> <b id="mult">×1.00</b></div>
+      <div id="tier-readout"></div><div id="tier-alert"></div><div class="combo-values"><span>HIT</span> <strong id="hit">0</strong> <b id="mult">×1.00</b></div>
     </aside>
     <div id="battle-messages">
       <div id="notice" role="status"></div>
@@ -83,9 +89,10 @@
     </aside>
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
-    <video id="title-film" muted playsinline loop preload="metadata" poster="assets/title-invasion.webp" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.4b" type="video/mp4"></video>
+    <div class="title-depth" aria-hidden="true"><i class="silk"></i><i class="planetarium"></i><i class="skyship"></i><i class="lamp"></i><i class="lamp second"></i><i class="marionette"></i></div>
+    <video id="title-film"  muted playsinline loop preload="metadata" poster="assets/title-invasion.webp" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.5a" type="video/mp4"></video>
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.4k</div>
+      <div class="eyebrow" id="version">原型 · 0.5a</div>
       <button type="button" id="roster-home" hidden aria-label="返回主目錄" title="返回主目錄 · Esc"><img src="assets/return-gate.webp" alt=""></button>
       <h1 id="heading"><img class="title-lettering" src="assets/title-lettering.webp" alt="鋤DEE魔法守城"></h1>
       <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
@@ -97,7 +104,7 @@
       </section>
       <div id="shop-shelf" hidden></div>
       <div id="actions"><button class="primary" id="start" data-ui="battle">開始守城</button><button id="restart" data-ui="restart" hidden>重新開始</button><button type="button" id="academy-open" data-ui="talent">天賦與技能</button><button type="button" id="grimoire-open" data-ui="book">牌型法術圖鑑</button><button type="button" id="bestiary-open" data-ui="beast">敵人圖鑑</button><button type="button" id="settings-open" data-ui="settings">設定</button></div>
-      <span id="author-edition" hidden>作者試玩</span><small id="footnote">20 波守城 · 支援鍵鼠、觸控同手柄</small>
+      <span id="author-edition" hidden>作者試玩</span><small id="footnote">40 波守城 · 支援鍵鼠、觸控同手柄</small>
     </div>
   </section>
   <div id="ghosts" aria-hidden="true"></div>
@@ -132,12 +139,16 @@
   </dialog>
   <dialog id="settings" aria-labelledby="settings-title">
     <form method="dialog"><h2 id="settings-title">操作設定</h2>
-      <label for="focus-mode"><span>選牌及技能瞄準子彈時間 <small>50% 速度</small></span><input type="checkbox" id="focus-mode" checked></label>
+      <label for="focus-mode"><span>拖牌及瞄準子彈時間 <small>50% 速度</small></span><input type="checkbox" id="focus-mode" checked></label>
+      <label><span>後著 <small>揀定最多兩張，按書本、V 或 L3 留到下一手</small></span><input type="checkbox" id="hold-mode"></label>
       <div class="touch-settings">
         <label for="assist-mode"><span>手殘模式</span><input type="checkbox" id="assist-mode" aria-describedby="assist-description"></label>
         <p id="assist-description">手機金箭預設施放已選牌。開啟後，未有合適牌型亦可自動揀牌鎖敵，手柄輕按 L2 同樣可以出牌。</p>
       </div>
-      <section id="instructions" aria-labelledby="controls-title">
+      <label>配樂<input id="volume-music" type="range" min="0" max="100"></label>
+      <label>音效<input id="volume-effects" type="range" min="0" max="100"></label>
+      <label>語音（待配音）<input id="volume-voice" type="range" min="0" max="100" disabled></label>
+      <section id="instructions"  aria-labelledby="controls-title">
         <h3 id="controls-title">操作說明</h3>
         <div class="controls keyboard-help">
           <div><kbd>W A S D</kbd><span>城牆走位</span></div>
@@ -148,13 +159,13 @@
         </div>
         <div class="controls touch-help">
           <div><kbd>左手</kbd><span>按住左側推動搖桿</span></div>
-          <div><kbd>右手</kbd><span>滑手牌或技能掣瞄準，長按圖示睇效果</span></div>
+          <div><kbd>右手</kbd><span>拖牌瞄準，宿敵按住蓄力，跟班點按架塔，長按圖示睇效果</span></div>
         </div>
         <div class="controls pad-help">
           <div><kbd>左搖桿</kbd><span>走位</span></div>
           <div><kbd>右搖桿</kbd><span>左右移，向上揀牌、向下剔牌</span></div>
           <div><kbd>右搖桿</kbd><span>按住 R2／ZR／RT 瞄準，放開施法</span></div>
-          <div><kbd>左／下動作鍵</kbd><span>角色技 1／技 2</span></div>
+          <div><kbd>左／下動作鍵</kbd><span>角色技 1／技 2，L1＋方向下放力場</span></div>
           <div><kbd>右方鍵／R3／上方鍵</kbd><span>取消牌型／自動揀牌／查技能</span></div>
           <div><kbd>L2／LT／ZL</kbd><span>手殘模式一鍵出牌，關閉則暫停。查技能時用方向鍵或右搖桿切換。</span></div>
           <div><kbd>View／− · Start／+</kbd><span>開商店／暫停</span></div>

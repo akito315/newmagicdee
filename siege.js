@@ -29,6 +29,7 @@ function renderRoster(focusRole) {
   showPanel('選擇角色', '', '');
   const actions=byId('actions');
   actions.className='roster';
+  let picked=-1;
   actions.replaceChildren(...roster.map(([name, role, detail], i) => {
     const available=roleAvailable(i),button=document.createElement('button');
     button.className='hero-card hero-'+i+(available ? '' : ' sealed');
@@ -43,13 +44,23 @@ function renderRoster(focusRole) {
       price.className='roster-price';coin.className='gold-icon';
       price.append(coin,String(roleCost));portrait.append(price);
     }
-    button.append(portrait,label,hint);
+    const classLine=document.createElement('small');classLine.textContent=role;
+    button.append(portrait,label,classLine,hint);
     button.setAttribute('aria-label',name+' · '+(available ? hint.textContent : '未解鎖，前往天賦，'+roleCost+' 金'));
     button.setAttribute('aria-description',detail);
     button.onclick=async()=>{
       if(!roleAvailable(i)){
         academyReturnRole=i;
         return showAcademy(i);
+      }
+      if(picked!==i){
+        picked=i;
+        for(const [index,card] of [...actions.children].entries()){
+          card.setAttribute('aria-pressed',index===i);
+          card.querySelector('span').textContent=index===i?'確認出戰':rosterActions[index];
+        }
+        stat('subheading',name+' · '+rosterActions[i]);
+        return;
       }
       try { await vaultAction(); } catch {}
       if(mode!=='roster')return;
@@ -272,7 +283,7 @@ function addClones(count) {
 }
 
 function beginClone() {
-  if (mode !== 'playing' || orientationBlocked || thumbAim) return;
+  if (mode !== 'playing' || orientationBlocked || thumbAim || game.transition) return;
   const s = game.siege;
   if (s.role===1) return;
   refillDeployCharges(s);
@@ -280,15 +291,19 @@ function beginClone() {
   if (s.role === 0) {
     if (castStillCooling()) return;
     startCastRecovery();
+    soundscape.play('field',0);
     addClones(clonesPerCast(s));
     if(trained('mirror-mana'))game.player.mana=Math.min(game.player.maxMana,game.player.mana+1);
     game.player.castAt=game.time;
     startFixedCooldown(cloneDuration(s) + Math.max(3, 6-s.tier));
     return;
   }
-  s.placing = !s.placing;
+  s.placing=true;
+  s.holdAt=performance.now();
   s.cursor = s.role===3 ? towerEdgePoint(game.player.x) : {x:game.player.x, y:game.player.y - 90};
-  if (game.wave === 0) showNotice(s.placing ? '指定'+kitNames[s.role]+(s.role===3 ? ' · 沿亮起的城牆前緣選位' : '位置')+(padActive ? ' · 右搖桿瞄準，扳機部署' : touchDevice ? ' · 按住技能掣滑動，放手部署' : ' · 點地圖部署') : '已取消部署');
+  if(s.role===3){
+    summon(s.cursor);s.placing=false;
+  }else s.cursor=mineCursor();
 }
 
 const characterWidth = 32;
@@ -329,6 +344,7 @@ function skillSites(s,point) {
 
 function summon(point) {
   const s = game.siege;
+  if(game.transition)return;
   if (!s.placing || mode !== 'playing') return;
   if (point.x < LEFT || point.x > RIGHT || point.y < 24 || point.y > WALL_BOTTOM) return reject('請指定戰場位置');
   if (s.role===3) {
@@ -336,6 +352,7 @@ function summon(point) {
     point=towerEdgePoint(point.x);
   }
   const sites=skillSites(s,point);
+  if(s.role===3 && sites.some(p=>s.units.slice(Math.max(0,s.units.length+sites.length-reserveLimit(s))).some(u=>distance(p,u)<40)))return reject('前方已有戰塔，請橫移');
   if (!sites.length) return reject('這段位置放不下兩個召喚物');
   if (castStillCooling()) return;
   if (s.role >= 2) {
@@ -347,6 +364,7 @@ function summon(point) {
   startCastRecovery();
   game.player.castAt=game.time;
   for(const site of sites) {
+    soundscape.play('field',s.role);
     deployReserve(site);
     addSparks(site.x,site.y,'#a5f7ff',12,'star');
   }
@@ -363,11 +381,17 @@ function fieldType(type, cards, ice=game.siege.ice) {
   if (type === 'royal' && element === 1) return 'tide';
   if (type === 'straight' && cards.every(c => c.element >= 2)) {
     const earth = cards.filter(c => c.element === 2).length;
-    if (earth === 2 || earth === 3) return 'sand';
+    if (game.siege.sand && (earth === 2 || earth === 3)) return 'sand';
   }
   return null;
 }
 function applyEnemyDamage(enemy, amount, source) {
+  if(enemy.crackUntil>game.time)amount*=enemy.fracture;
+  if(enemy.shield>0){
+    const blocked=Math.min(amount,enemy.shield);
+    enemy.shield-=blocked;amount-=blocked;
+  }
+  soundscape.play(amount?'impact':'armor',enemy.element);
   const dealt = Math.min(enemy.hp,amount);
   game.damageTotals.set(source,(game.damageTotals.get(source) || 0)+dealt);
   enemy.hp -= amount;
@@ -395,7 +419,9 @@ function maskAffinity(mask,targetElement,weights) {
 
 function bolt(origin, enemy, damage, art, element = null, source = '普通攻擊', mask = 0, weights = null) {
   const shot={from:{x:origin.x,y:origin.y},to:{x:enemy.x,y:enemy.y},start:game.time,art};
+  soundscape.play('bolt',element??0);
   game.siege.shots.push(shot);
+  if(mask || element!==null)markImpact(enemy,mask || 1<<element);
   const factor = mask ? 1+maskAffinity(mask,enemy.element,weights) : element === null ? 1 : 1+affinityFor(element,enemy.element);
   strike(enemy, damage * factor, elements[element]?.light || '#c9deef',.35,source);
   return shot;
@@ -456,7 +482,7 @@ function weaponImpact(weapon, origin, target, damage, element, maxRange, source,
     bolt(target,next,damage,element,element,source,mask,weights);
     if(element!=null){
       const burst=queueBattleSpell(origin,next,'single',element,mask,true);
-      burst.geometry={reach:distance(origin,next),size:12,angle:Math.atan2(dy,dx)};
+      burst.geometry={spell:spells.single,origin:{x:origin.x,y:origin.y},reach:distance(origin,next),size:12,angle:Math.atan2(dy,dx)};
     }
   }
 }
@@ -481,6 +507,7 @@ function pulseField(field) {
     if (enemy.hp <= 0) continue;
     if (field.kind === 'tide') enemy.y = Math.max(24,enemy.y-95);
     if (field.kind === 'quake') { enemy.shot = Math.max(enemy.shot,1.5); enemy.siegeTime = game.time+2; }
+    markImpact(enemy,field.weights.reduce((m,w,i)=>w?m|(1<<i):m,0));
     const ramp = field.kind === 'fire' ? 1 + .2*(game.time-field.start) : 1;
     strike(enemy, power*ramp*field.power*spellAffinity(field.weights,enemy.element), elements[art]?.light || '#d1dffe',field.hit,fieldStyles[field.kind][0]);
   }
@@ -496,16 +523,18 @@ function prepareEchoes(type,cards,weights) {
 function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.weights)) {
   const kind = fieldType(type,cards);
   const s = game.siege;
+  if(type==='four')cast.next=game.time+.14;
+  chargeFields(cast,kind);
   const directTool = s.role===3 && !nearest(cast.point,s.units,30);
-  if (s.role===0 || s.role===1 || directTool || kind) {
+  if (!kind && (s.role!==3 || directTool)) {
     const event=queueBattleSpell(cast.origin,cast.point,type,cast.element,cast.elementMask);
     event.geometry=cast;
   }
-  if (s.role===1 || s.role===2 || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind);
+  if (s.role===1 || (s.role===2 && type!=='four') || (s.role===3 && s.units.length)) reserveCast(cast,type,cards,kind);
   const weatherPower=new Map();
   if (kind) weatherPower.set(kind,game.power*cast.damageRate*multiplier());
   else if (directTool) game.casts.push({...cast,damageRate:cast.damageRate*.65});
-  else if (s.role===0) game.casts.push(cast);
+  else if (s.role===0 || s.role===2) game.casts.push(cast);
 
   if(echoes.length) cast.fusedTargets=new WeakSet();
   for (const {clone,rates,weather} of echoes) {
@@ -550,6 +579,7 @@ function nearestFort(enemy, reach) {
 }
 
 function damageFort(fort, power) {
+  soundscape.play('armor');
   const s = game.siege;
   if (fort.kind === 'fence') {
     s.fence = Math.max(0,s.fence-Math.max(1,Math.ceil(power*.65)));
@@ -578,7 +608,8 @@ function fireAutoAttacks(actor, stats, enemy) {
   if(game.time>=stats.nextAuto) {
     bolt(actor,enemy,4*power(),7,null,echo ? '分身' : '普通攻擊');
     stats.nextAuto=game.time+3.4/speed;
-    if(echo) actor.castAt=game.time;
+    faceDirection(actor,enemy.x-actor.x,enemy.y-actor.y);
+    actor.castAt=game.time;
   }
   if(stats.weapon && game.time>=stats.nextWeapon) {
     weaponFire(stats.weapon,actor,enemy,power(),echo ? '分身' : stats.weapon.name);
@@ -926,6 +957,11 @@ function drawSiege(time) {
   if (s.role===1) for(const unit of s.units) drawPuppetWire(unit,time);
   for (const unit of s.units) {
     if (s.role === 3) {
+      if(unit.guardLane && s.focusUntil>time){
+        ctx.save();ctx.strokeStyle='#99f5e3a0';ctx.setLineDash([7,6]);ctx.lineWidth=1.8;
+        ctx.beginPath();ctx.moveTo(unit.x,unit.y);ctx.lineTo(s.focusPoint.x,s.focusPoint.y);ctx.stroke();
+        ctx.fillStyle='#82f0d615';ctx.fillRect(s.focusPoint.x-52,Math.max(24,unit.y-towerRange()),104,towerRange());ctx.restore();
+      }
       const toss=unit.toss;
       if(toss && time-unit.placed<.32){
         const t=clamp((time-unit.placed)/.32,0,1);
@@ -1007,7 +1043,9 @@ function drawSiege(time) {
         ctx.globalAlpha=.58;
         drawTurret({...site,element:s.unitsPlaced%4},false,time);
       }else{
-        const f=mineFlight(site),radius=blastRadius({size:46,blastBonus:0,placed:-Infinity});
+        const next=bouncePoint(site);
+        if(next){ctx.beginPath();ctx.arc(next.x,next.y,20,0,TAU);ctx.stroke();}
+        const f=mineFlight(site),radius=blastRadius({placed:time});
         ctx.strokeStyle='#d6b5ff';ctx.fillStyle='#bc8aff16';ctx.lineWidth=1.6;
         ctx.beginPath();ctx.arc(site.x,site.y,radius,0,TAU);ctx.fill();ctx.stroke();
         ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(f.x,f.y-f.lift);
@@ -1069,14 +1107,13 @@ function mineCharged(trap){
   return game.time-trap.placed >= (trained('short-fuse') ? 1.25 : 1.5);
 }
 function blastRadius(trap) {
-  const prepared = mineCharged(trap);
-  return (trap.size + trap.blastBonus + 10*game.siege.tier) * (prepared ? 1.8 : 1.15) * (game.talents.includes('blast-ring') ? 1.12 : 1);
+  const base=(46+10*game.siege.tier)*1.8*(game.talents.includes('blast-ring')?1.12:1);
+  return base*clamp(.5+(game.time-(trap.landedAt??trap.placed))*.1,.5,1);
 }
 
 function trapTriggered(trap) {
   if (trap.flight || game.time < trap.rearmAt) return null;
-  const radius = mineCharged(trap) ? Math.max(trap.size, blastRadius(trap)*.8) : trap.size;
-  return nearest(trap,game.enemies,radius+(trained('sensitive') ? 8 : 0));
+  return nearest(trap,game.enemies,blastRadius(trap));
 }
 
 function drawFlyingMine(trap,time) {
@@ -1119,7 +1156,7 @@ function drawTrap(trap) {
   const mask=trap.spellMask || 0;
   ctx.save();
   ctx.strokeStyle=mask ? elements[trap.element].light : '#d0c1e5';
-  ctx.globalAlpha=.36;
+  ctx.globalAlpha=.17;
   ctx.lineWidth=1.5;
   ctx.beginPath();ctx.arc(trap.x,trap.y,blastRadius(trap),0,TAU);ctx.stroke();
   ctx.globalAlpha=1;
@@ -1151,6 +1188,7 @@ function trapBlastLimit(s,tier=s.tier) {
 }
 
 function triggerTrap(unit) {
+  soundscape.play('cast',unit.element);
   const charged=mineCharged(unit);
   const radius = blastRadius(unit);
   queueBattleSpell(unit,unit,unit.spellType || 'single',unit.element,unit.spellMask || (1<<unit.element),false,radius);
@@ -1200,15 +1238,12 @@ function reserveCast(cast,type,cards,field) {
       }
     }
   } else if(s.role===2) {
-    const targets=s.units.filter(trap => field || distance(trap,cast.point)<=35 ||
-      spellOverlaps(cast,{x:trap.x,y:trap.y,radius:10}));
-    const existing=targets.length;
-    if(!existing) {
-      deployReserve(cast.point);
-      targets.push(s.units.at(-1));
-    }
+    cast.infused??=new WeakSet();
+    const targets=s.units.filter(trap=>!trap.flight && !cast.infused.has(trap) && (field || spellOverlaps(cast,{...trap,radius:blastRadius(trap)})));
+    if(!targets.length)return;
     for(const u of targets) {
-      if(existing) {
+      cast.infused.add(u);
+      {
         u.boost+=trained('tuning') ? .40 : .35;
         if(type==='pair') u.size=Math.min(trained('pressure') ? 96 : 86,u.size+(trained('pressure') ? 25 : 20));
         u.blastBonus=Math.min(100,u.blastBonus+16+4*(cards.length-1));
@@ -1219,7 +1254,7 @@ function reserveCast(cast,type,cards,field) {
       for(const card of cards)u.elementCounts[card.element]++;
       u.spellMask=(u.spellMask || 0) | cast.elementMask;
       u.castPower=charge;
-      if (existing && !field && !u.flight) queueBattleSpell(cast.origin,u,type,cast.element,u.spellMask,true);
+      if (!field) queueBattleSpell(cast.origin,u,type,cast.element,u.spellMask,true,blastRadius(u));
     }
     const names=spellMaterials[targets[0].spellMask].name;
     showNotice(targets.length===1 ? names+'地雷 · 爆炸半徑 '+Math.round(blastRadius(targets[0])) : '元素注入 · '+targets.length+' 枚地雷');
@@ -1228,6 +1263,7 @@ function reserveCast(cast,type,cards,field) {
     s.focusEnemy = nearest(cast.point, game.enemies, trained('lock') ? 100 : 80);
     s.focusUntil = game.time + 3;
     s.focusPoint = {...cast.point};
+    s.laneOrder=!s.focusEnemy && !field && !nearest(cast.point,s.units,30);
     const aimedTower = !field && nearest(cast.point,s.units,30);
     const mixed = cast.elementMask & (cast.elementMask-1);
     for(const tower of aimedTower ? [aimedTower] : s.units) {
@@ -1235,7 +1271,8 @@ function reserveCast(cast,type,cards,field) {
       tower.element=cast.element;
       tower.spellType=type;
       tower.spellMask=tower.enchantment || cast.elementMask;
-      if (aimedTower || s.focusEnemy && distance(tower,s.focusEnemy)<=towerRange()) {
+      tower.guardLane=s.laneOrder && distance(tower,cast.point)<=towerRange();
+      if (aimedTower || tower.guardLane || s.focusEnemy && distance(tower,s.focusEnemy)<=towerRange()) {
         tower.commandUntil=game.time+(trained('command-time') ? 3.6 : 3);
         if(trained('field-tools'))tower.hp=Math.min(tower.maxHp,tower.hp+2);
         tower.castPower=charge*(trained('conductor') ? .8 : .65);
@@ -1393,6 +1430,8 @@ function tickReserve(dt) {
   for(const u of [...s.units]) {
     if(s.role===2) {
       if (u.flight && game.time >= u.placed) {
+        if(bounceMine(u))continue;
+        u.landedAt=u.placed;
         delete u.flight;
         s.landings.push({x:u.x,y:u.y,start:u.placed});
         soundscape.play('mine-land');
@@ -1408,7 +1447,8 @@ function tickReserve(dt) {
     const focus = s.role === 3 && game.time < s.focusUntil ? s.focusEnemy : null;
     const besieger = s.role === 1 && nearest(u,game.enemies.filter(enemy =>
       enemy.breachStart != null || enemy.siegeTime != null && enemy.y >= WALL_TOP - 100),attackRange);
-    const e = besieger || (focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange));
+    const intruder=u.guardLane && game.time<s.focusUntil && nearest(u,game.enemies.filter(a=>Math.abs(a.x-s.focusPoint.x)<=52),attackRange);
+    const e = intruder || besieger || (focus && focus.hp > 0 && distance(u,focus) <= attackRange ? focus : nearest(u,game.enemies,attackRange));
     if(!e) continue;
     const chargedShot = s.role === 3 ? u.castPower || 0 : 0;
     const basePower = s.role === 1 ? (8+2*s.tier)*(1+(game.level-1)*.015) : (trained('bore') ? 15 : 13)+4*s.tier+chargedShot;
@@ -1425,6 +1465,7 @@ function tickReserve(dt) {
     const basicPower=power*(e.breachStart!=null && trained('vigil') ? 1.15 : 1)*(s.role===1 && game.talents.includes('silk-core') ? 1.1 : 1);
     const shot=bolt(origin,e,basicPower,u.element,u.element,kitNames[s.role],mask,weights);
     if (s.role===1) {
+      improvedPuppet(u,e,basicPower);
       const impact=queueBattleSpell(origin,e,u.chargedPattern || 'single',u.element,mask,true,u.chargedPattern ? 38 : 24);
       impact.target=e;
       if (mask & (mask-1)) applyFusion(mask,e,u.nextFusion ? u.fusionPoint : {x:u.x,y:e.y-24},undefined,weights);

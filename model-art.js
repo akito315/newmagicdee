@@ -70,7 +70,10 @@ function drawEnemyBody(enemy,time) {
   }
   const size=radius*4.15;
   const model=enemyModels[enemy.skin ?? 0];
-  if (model.naturalWidth) atlasStamp(model,frame,0,-size*.47,size);
+  if(enemy.skin>=6){
+    const stride=hovering?0:Math.sin(cycle*6);
+    stampInvader(enemy.skin-6,0,-size*.40+stride*1.8,size*.86,(windup*.15-recoil*.22)+stride*.055);
+  }else if (model.naturalWidth) atlasStamp(model,frame,0,-size*.47,size);
   else atlasStamp(creatureArt,enemy.skin ?? 0,0,-radius, radius*3.5);
   ctx.restore();
 }
@@ -98,7 +101,8 @@ function drawFalls(time) {
     ctx.globalAlpha=1-Math.pow(t,2);
     if(fall.kind==='enemy') {
       const frame=t<.18 ? 6 : 7;
-      atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*1.25*modelScale+t*3,u.radius*4.15*modelScale,t*.06);
+      if(u.skin>=6)stampInvader(u.skin-6,u.x,u.y-u.radius,u.radius*3.5*modelScale,t*.9);
+      else atlasStamp(enemyModels[u.skin ?? 0],frame,u.x,u.y-u.radius*1.25*modelScale+t*3,u.radius*4.15*modelScale,t*.06);
     } else if(fall.kind==='trap') {
       atlasStamp(trapModel,t<.32?6:7,u.x,u.y,45+t*24);
     } else if(fall.kind==='tower') {
@@ -146,6 +150,12 @@ function drawHostileShot(b,time) {
   ctx.save();
   ctx.translate(b.x,b.y);
   ctx.rotate(Math.atan2(b.vy,b.vx));
+  if(incantations.naturalWidth){
+    const el=b.element??0;
+    stampEffect(12+el,-b.r*1.8,0,b.r*6.4);
+    ellipse(0,0,b.r+1,b.r+1,'#421625');ellipse(0,0,b.r,b.r,'#ff944e');
+    ellipse(0,0,b.r*.65,b.r*.65,'#fff6cb');ctx.restore();return;
+  }
   // A dark outline keeps the warm tracer visible over bright friendly spells.
   ctx.lineCap='round';
   ctx.beginPath();

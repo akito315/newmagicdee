@@ -15,8 +15,8 @@ function guideDetails(button) {
   if(button===fixedSkillButton){
     const descriptions=[
       '分身複製召喚時嘅 HP、能力、裝備同增幅，跟你同步出牌。各自有血量，造成 90% 傷害，承受 110% 傷害。',
-      '你同傀儡可以一齊邊行邊射，傀儡喺你 25 個身位內沿牆頂巡守。每具射程 450。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。普通傀儡可合擊。',
-      '將地雷拋向指定位置。用元素牌打中可附魔，每枚最多引爆 '+trapBlastLimit(s)+' 次。',
+      '你同傀儡可以一齊邊行邊射，傀儡喺你 18 個身位內沿牆頂巡守。每具射程 450。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。普通傀儡可合擊。',
+      '短按拋到牆前，按住加距，放手向正北拋出。用元素牌打中可附魔，每枚最多引爆 '+trapBlastLimit(s)+' 次。',
       '在城牆前緣架塔，再向敵人出牌指揮連射。彈射最多連跳十一個敵人。'
     ];
     return ['固有技能 · Lv '+(s.tier+1),signatureNames[s.role],descriptions[s.role],
@@ -27,6 +27,7 @@ function guideDetails(button) {
     return skill ? ['固定技能二',skill.name,skill.detail.replace(/^技 2 · /,''),button.dataset.cooldown==='ready'?'就緒':'冷卻 '+button.querySelector('.skill-timer').textContent+' 秒'] :
       ['固定技能二','技能槽未裝備','到主畫面「天賦與技能」學習技能並裝備到技 2，可選護盾、定身、擊退或連鎖攻擊。',''];
   }
+  if(button.id==='third-skill' && game.projector)return ['跟班 · 技 3','元素力場','單元素牌注入，兩個不同力場交集形成進階區。','R／L1＋方向下 · 最多兩座 · 冷卻 6 秒'];
   if(button.id==='third-skill')return ['固定技能三','技能槽未開放','目前可以使用角色固有技，以及天賦學院提供嘅技 2。',''];
   return ['手牌操作',...handGuide[button.id]];
 }
@@ -85,6 +86,7 @@ document.addEventListener('pointerdown',event=>{
   if(event.pointerType==='touch' && guidePress && event.pointerId!==guidePress.id)return;
   clearTimeout(guideTimer);guideHover=null;swallowClick=null;closeGuide();
   if(event.pointerType!=='touch' || !button)return;
+  if(button===fixedSkillButton && game.siege.role===2)return;
   guidePress={id:event.pointerId,button,x:event.clientX,y:event.clientY,inspecting:false};
   guideTimer=setTimeout(()=>{
     if(!guidePress || mode!=='playing' || orientationBlocked)return;

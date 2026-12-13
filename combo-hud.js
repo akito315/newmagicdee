@@ -11,6 +11,7 @@ const comboHud = (() => {
   const crop = {'.':[21,24], I:[3,36], H:[0,63], T:[0,61]};
   const normal = [0,59];
   let run, hit, mult, lastTime, painted = false, moving = false, reduced;
+  let milestoneAt=-10;
   let strikeAt = -10, tierAt = -10, tierDirection = 0, fading = false;
 
   function lettering(text, x, y, height, width, gold) {
@@ -44,12 +45,18 @@ const comboHud = (() => {
     const time = game.time;
     if (changed) {
       if (fresh) {
-        strikeAt = tierAt = -10;
+        milestoneAt=strikeAt = tierAt = -10;
         tierDirection = 0;
         fading = false;
       } else {
         fading = count < hit;
-        if (count > hit && time-strikeAt >= .17) strikeAt = time;
+        if(count>hit)strikeAt=time;
+        if(count===0 && hit>0)soundscape.play('break');
+        if(Math.floor(factor)>Math.floor(mult) && factor>=2){
+          milestoneAt=time;
+          soundscape.play('milestone');
+        }else if(factor>mult)soundscape.play('mult');
+        else if(count>hit)soundscape.play('combo');
         if (factor !== mult) {
           tierAt = time;
           tierDirection = factor > mult ? 1 : -1;
@@ -65,7 +72,8 @@ const comboHud = (() => {
     const step = (time-tierAt)/.58;
     const flash = Math.max(0, 1-(time-strikeAt)/.16);
     const tierActive = step >= 0 && step < 1;
-    const active = tierActive || flash > 0;
+    const burst=Math.max(0,1-(time-milestoneAt)/.56);
+    const active = tierActive || flash > 0 || burst>0;
     if (painted && !changed && reduced===quiet && (lastTime===time || (!active && !moving))) return;
     const crest = tierActive ? (quiet ? .65 : Math.sin(step*Math.PI)) : 0;
     const warmth = tierDirection > 0 ? '#ffe095' : '#da9ec1';
@@ -82,7 +90,8 @@ const comboHud = (() => {
     lettering('HIT',203,11,34,67,true);
 
     const lift = quiet || tierDirection<0 ? 0 : crest*3;
-    lettering(hitText.textContent,202,49-(quiet ? 0 : flash*1.4),50,173,false);
+    const pop=quiet?0:Math.sin(flash*Math.PI)*12;
+    lettering(hitText.textContent,202,49-pop*.6,50+pop,173+pop,false);
     if (flash>0 && (!tierActive || !quiet)) {
       // The bronze frame is a separate layer, so the sweep only catches the inlay.
       ink.save();
@@ -106,7 +115,18 @@ const comboHud = (() => {
     ink.fillRect(start,channel,(end-start)*(count%20)/20,2.2);
     glint(start,channel+1,3.2,'#f5c17b');
     glint(end,channel+1,3.2,'#f5c17b');
-    lettering(multText.textContent,202,102-lift,34+lift,167,true);
+    const slam=quiet?0:Math.sin(Math.PI*Math.pow(burst,3));
+    if(burst){
+      ink.save();ink.globalAlpha=burst;ink.strokeStyle='#ffdc76';ink.lineWidth=3;
+      ink.beginPath();ink.ellipse(202,116,quiet?86:35+78*(1-burst),quiet?20:10+39*(1-burst),0,0,Math.PI*2);ink.stroke();
+      if(!quiet)for(let i=0;i<20;i++){
+        const a=i*2.4,r=1-burst;
+        glint(202+Math.cos(a)*(55+56*r),115+Math.sin(a)*(18+32*r),3+burst*6,'#ffdf7c');
+      }
+      ink.restore();
+    }
+    ink.save();ink.shadowBlur=burst*19;ink.shadowColor='#ff9129';
+    lettering(multText.textContent,202,102-lift-11*slam,34+lift+22*slam,167+40*slam,true);ink.restore();
 
     if (tierActive) {
       const travel = tierDirection>0 ? step : 1-step;

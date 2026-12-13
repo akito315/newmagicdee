@@ -11,20 +11,23 @@ const handNames={pair:'對子',house:'骷髏（葫蘆）'};
 const fieldRecipes={
   fire:['火同花','六秒火雨，愈落愈痛。'],frost:['水同花＋冰之書','持續低傷害，全軍移速減半。'],
   quake:['土同花','震擊全軍，推遲射擊及攻城。'],gale:['風同花','起風一刻及其後每秒，清除場上敵彈。'],
-  tide:['水同花順','一波巨浪，將全軍推後最多 95 單位。'],sand:['土風蛇（兩土三風或三土兩風）','減速 20% 並致盲，全軍暫停攻擊。']
+  tide:['水同花順','一波巨浪，將全軍推後最多 95 單位。'],sand:['紫色增幅「沙塵暴」＋土風蛇（兩土三風或三土兩風）','減速 20% 並致盲，全軍暫停攻擊。']
 };
 const bookRoles=[
   '直接打出圖示的形狀。分身會各自朝目標跟牌施法。',
-  '傀儡在你 25 個身位內沿牆巡守，同時普攻。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。元素牌替相應傀儡充能。命中範圍與穿透取決於武器。',
-  '用牌型範圍掃過已有地雷可以注入元素，沒有命中地雷就於落點佈雷。敵人觸發後受到圓形爆風。',
+  '傀儡在你 18 個身位內沿牆巡守，同時普攻。每升一級，威力 +1.5%、攻速 +1%、移速 +0.5%。元素牌替相應傀儡充能。命中範圍與穿透取決於武器。',
+  '用牌型範圍掃過已有地雷可以注入元素，手牌本身亦按牌型攻擊，技 1 向正北蓄力拋雷。敵人觸發後受到圓形爆風。',
   '對敵可按圖示直擊，威力為標準的 65%。對塔出牌則指揮該塔；朝敵人出牌亦可指揮射程內的箭塔。'
 ];
 function bookNode(tag,copy,cls=''){
   const n=document.createElement(tag);n.textContent=copy;if(cls)n.className=cls;return n;
 }
 function shapeMeasure(spell){
-  if(spell.shape==='line')return '直線闊 '+spell.size*2;
-  if(spell.shape==='area')return '圓形半徑 '+spell.size;
+  if(spell.shape==='rays')return '三線散射 · 每道闊 '+Math.round(spell.size*2);
+  if(spell.shape==='snake')return 'S 形貫穿 · 闊 '+Math.round(spell.size*2)+' · 追擊 35%';
+  if(spell.shape==='sweep')return '正北橫掃 300／350／400／450';
+  if(spell.shape==='line')return '直線闊 '+Math.round(spell.size*2);
+  if(spell.shape==='area')return '圓形半徑 '+Math.round(spell.size);
   return '扇形 '+Math.round(2*spell.size*180/Math.PI)+'°';
 }
 function drawRange(canvas,spell){
@@ -44,10 +47,10 @@ function drawRange(canvas,spell){
   c.strokeStyle='#7f9299';c.lineWidth=2;c.setLineDash([8,8]);
   c.beginPath();c.moveTo(0,0);c.lineTo(reach,0);c.stroke();c.setLineDash([]);
   c.beginPath();
-  if(spell.shape==='line')c.rect(0,-spell.size,reach,2*spell.size);
+  if(!['area','cone'].includes(spell.shape))traceBands(c,{spell,size:spell.size,reach});
   else if(spell.shape==='area')c.arc(aim,0,spell.size,0,Math.PI*2);
   else {c.moveTo(0,0);c.arc(0,0,reach,-spell.size,spell.size);c.closePath();}
-  c.fillStyle=color+'42';c.fill();c.lineWidth=3.5;c.strokeStyle=color;c.stroke();
+  c.fillStyle=(color||'#aeceef')+'42';c.fill();c.lineWidth=3.5;c.strokeStyle=color||'#aeceef';c.stroke();
   c.beginPath();c.moveTo(reach,-12);c.lineTo(reach,12);c.lineWidth=3;c.strokeStyle='#b1bec0';c.stroke();
   c.beginPath();c.arc(0,0,7,0,2*Math.PI);c.fillStyle='#ffeed0';c.fill();
   c.beginPath();c.moveTo(aim-9,0);c.lineTo(aim+9,0);c.moveTo(aim,-9);c.lineTo(aim,9);c.lineWidth=3;c.strokeStyle='#fff6da';c.stroke();
@@ -59,7 +62,7 @@ function handPlate([id,spell]){
   const diagram=document.createElement('canvas');diagram.setAttribute('aria-hidden','true');
   drawRange(diagram,spell);
   article.append(top,bookNode('p',handRecipes[id],'book-recipe'),diagram,bookNode('strong',shapeMeasure(spell)),
-    bookNode('small','射程 '+spell.reach+'　·　'+spell.pulses+' 段'));
+    bookNode('small',spell===spells.four?'四帶依次爆破 · 起飛段無傷害':'射程 '+spell.reach+'　·　'+spell.pulses+' 段'));
   return article;
 }
 function reactionText(m){
@@ -106,7 +109,7 @@ function showChapter(chapter){
   const grid=bookNode('div','','book-grid '+chapter);
   let note;
   if(chapter==='hands'){
-    note='白點是施術者，十字是瞄準點，亮色是命中範圍。八圖比例相同，數字為未加成的戰場單位。';
+    note='白點是施術者，十字是瞄準點，亮色是命中範圍。四條圖向右代表正北。火餘燼 0.45 秒後 6 傷，水緩速 25% 1.4 秒，土增傷 14% 1.8 秒，風擊退 20。每 20 HIT 及每 10 Tier 各加 0.10。八牌依次加 0、1、2、4、5、6、8、12 分。四條後連出蛇或更低，滿隨機 4–7 手即 ×0.70，例第 5 手 ×2.00→×1.40。同花以上即解除。';
     grid.append(...Object.entries(spells).map(handPlate));
   } else if(chapter==='weather'){
     note='四個角色都可引發全場法術。落點仍須在合法射程內，同一種天候再次施放會刷新。';
@@ -115,7 +118,7 @@ function showChapter(chapter){
       grid.append(bookEntry(f[0],recipe+'　·　'+f[2]+' 秒',detail,({fire:'#ed9970',frost:'#a1dff4',quake:'#d9b78d',gale:'#96d4b5',tide:'#90c7ed',sand:'#e9c488'})[id]));
     }
   } else if(chapter==='fusion'){
-    note='同一手合法牌集齊指定元素，就會引發對應融合。傷害按牌內各元素張數加權，弱點 150%、抗性 50%、其餘 100%。每款列出兩手實例。點數可以換，出牌形狀與 MP 跟牌型。土風蛇若為三土兩風或兩土三風，會改放全場沙塵暴。';
+    note='同一手合法牌集齊指定元素，就會引發對應融合。傷害按牌內各元素張數加權，弱點 150%、抗性 50%、其餘 100%。每款列出兩手實例。點數可以換，出牌形狀與 MP 跟牌型。持有紫色沙塵暴增幅，土風蛇若為三土兩風或兩土三風，會改放全場沙塵暴。';
     const entries=Object.entries(spellMaterials).map(([key,material])=>{
       const mask=Number(key);
       return {mask,material,suits:elements.map((_,i)=>i).filter(i=>mask & (1<<i))};
@@ -139,8 +142,8 @@ function showChapter(chapter){
       const running=bookContents.querySelector('video');
       if(running){running.pause();running.remove();play.textContent='觀看施法示範';return;}
       const film=document.createElement('video');
-      film.src='design/0.3q-hand-spells.mp4';film.controls=true;film.playsInline=true;
-      film.setAttribute('aria-label','主角八種牌型的瞄準及施法實機畫面');
+      film.src='design/0.5a-spells.mp4';film.controls=true;film.playsInline=true;
+      film.setAttribute('aria-label','新版牌型施法實機畫面');
       intro.after(film);play.textContent='收起示範';film.play().catch(()=>{});
     };
     intro.append(play);

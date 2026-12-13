@@ -89,6 +89,7 @@ async function main() {
       }
       await pg.reload();assert.equal(await total(),280);
       await pg.locator('#start').click();await pg.locator('.hero-1').click();
+      await pg.locator('.hero-1[aria-pressed=true]').click();
       await pg.locator('.choices button').first().click();await pg.locator('#pause').click();
       await pg.locator('#settings-open').click();
       await pg.waitForFunction(()=>document.querySelector('#wallet-target').value==='run' && !document.querySelector('#wallet-apply').disabled);

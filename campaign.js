@@ -1,0 +1,226 @@
+'use strict';
+
+const chapters=['黑岩前線','潮痕裂谷','熔灰荒原','虛空王座'];
+const invaders=loadModel('invaders');
+const incantations=loadModel('incantations');
+const invasion=[
+  ['岩甲先鋒',2,'第 3 波起 · 前衛','正面減傷 55%。用土牌破甲，或從側面命中。'],
+  ['潮汐投手',1,'第 6 波起 · 投擲','橙圈鎖定舊位置，水球錯時落地。見圈先橫移。'],
+  ['裂縫祭司',3,'第 9 波起 · 支援','綠環蓄滿會為附近同伴加盾。蓄力時定身或打掉 12% 生命即可中斷。'],
+  ['焚城甲蟲',0,'第 21 波起 · 自爆','接近城牆後蓄力 1.8 秒。擊倒、擊退或定身阻止爆破。'],
+  ['灰燼刀螳',0,'第 21 波起 · 突襲','沿兩翼交叉突進。見赤色預警可提前用控制牌攔截。'],
+  ['深海歌妖',1,'第 21 波起 · 遠攻','向舊位置錯時三連射。等第一發鎖定後向同一側移動。'],
+  ['風暴鴉后',3,'第 30 波首領','兩輪扇形風刃交錯。半血後第二輪加闊，留意翼尖蓄光。'],
+  ['裂界巨神',2,'第 40 波首領','岩拳同時標出落石區及扇形彈道。半血後追加第二排落石。']
+];
+for(const [name,element,rank,tactics] of invasion) {
+  enemySpecies.push({name,element,rank,tactics,art:'invaders'});
+  enemyModels.push(invaders);
+}
+function stampInvader(id,x,y,size,lean=0){
+  if(!invaders.naturalWidth)return;
+  const w=invaders.width/4,h=invaders.height/2;
+  ctx.save();ctx.translate(x,y);ctx.rotate(lean);
+  ctx.drawImage(invaders,(id%4)*w+5,Math.floor(id/4)*h+5,w-10,h-10,-size/2,-size/2,size,size);
+  ctx.restore();
+}
+function campaignSkin(base,elite,ranged) {
+  const w=game.wave+1,i=game.spawned;
+  if(base===5 && w>=30)return w===30?12:13;
+  if(elite)return base;
+  if(w>=21){
+    if(i%24===18)return 9;
+    return [10,11,6,8,7,1,2,0][(i+game.wave)%8];
+  }
+  if(ranged)return base;
+  if(w>=9 && i%13===8)return 8;
+  if(w>=6 && i%9===3)return 7;
+  if(w>=3 && i%8===2)return 6;
+  return base;
+}
+function spawnBatch(){
+  const opening=game.wave>=20 && game.spawned===0;
+  if(opening){
+    const gap=random(.27,.73);
+    const lanes=[random(.05,gap-.13),random(gap+.13,.95),random(.05,.20),random(.8,.95)];
+    shuffle(lanes);
+    for(const lane of lanes)spawnEnemy(LEFT+(RIGHT-LEFT)*lane);
+  }else if(game.wave>=10 && game.wave<20 && game.spawned%6===0 && !isRangedWave()){
+    spawnEnemy(game.spawned%12===0?LEFT+65:RIGHT-65);
+  }else spawnEnemy();
+  game.nextSpawn=game.time+(game.wave===0 && game.spawned<3?2.4:waves[game.wave].delay);
+}
+function enemyPower(e,cast){
+  if(e.skin!==6 || e.broken)return 1;
+  if(cast.weights[2]){e.broken=true;return 1;}
+  return Math.abs(cast.origin.x-e.x)>Math.abs(cast.origin.y-e.y)?1:.45;
+}
+function siegeBehavior(e,blind,barrier,dt) {
+  const t=game.time;
+  if(e.skin===8){
+    if(e.prayer && (blind || e.rootUntil>t || e.prayer.hp-e.hp>=e.maxHp*.12)){
+      e.prayer=null;e.nextPrayer=t+4;
+    }
+    if(!blind && !(e.rootUntil>t) && !e.prayer && (e.nextPrayer??0)<=t){
+      e.prayer={end:t+1.6,hp:e.hp};
+    }
+    if(e.prayer && t>=e.prayer.end){
+      for(const ally of game.enemies)if(ally!==e && ally.hp>0 && distance(ally,e)<145){
+        ally.shield=Math.max(ally.shield||0,Math.round(ally.maxHp*.16));
+      }
+      e.prayer=null;e.nextPrayer=t+5;
+    }
+  }
+  if(e.skin===10 && !(e.rootUntil>t) && !blind){
+    if(!e.dashAt)e.dashAt=t+2;
+    if(t>=e.dashAt && t<e.dashAt+.48){
+      e.y=Math.min(barrier,e.y+135*dt);
+      e.x=clamp(e.x+Math.sign(W/2-e.x)*dt*85,LEFT+14,RIGHT-14);
+    }
+  }
+  if(e.skin!==9)return false;
+  if(blind || e.rootUntil>t || e.y<barrier-12){e.fuse=null;return true;}
+  e.fuse??=t+1.8;
+  if(t>=e.fuse){
+    const fort=nearestFort(e,85);
+    if(fort)damageFort(fort,12);
+    else game.gate=Math.max(0,game.gate-Math.max(1,9-game.siege.wallArmor));
+    queueBattleSpell(e,e,'pair',0,1,false,83);
+    soundscape.play('gate');e.hp=0;rememberFall('enemy',e);
+  }
+  return true;
+}
+function drawEnemyIntent(e,t){
+  if(e.shield>0)ellipse(e.x,e.y-e.radius,e.radius*1.6,e.radius*1.85,'#8ffff338');
+  if(e.skin===6 && !e.broken)ellipse(e.x,e.y+5,14,3,'#ebcd94');
+  if(e.prayer)warningRing(e,145,1-(e.prayer.end-t)/1.6,'#8bf7dd');
+  if(e.fuse)warningRing(e,83,1-(e.fuse-t)/1.8);
+  if(e.dashAt>t && e.dashAt-t<.7)warningRing(e,30,1-(e.dashAt-t)/.7);
+  if(e.shot<.55 && e.aimAngle!=null) {
+    const size=e.boss?45:19;
+    drawCel(spellCels,spellMaterials[1<<e.element].tile,celIndex(1-e.shot/.55),e.x-size/2,e.y-size,size,size);
+  }
+  const statuses=[e.ember,e.chillUntil>t||e.mineSlowUntil>t,e.crackUntil>t,e.fusionBlindUntil>t,e.rootUntil>t];
+  let pos=e.x-8;
+  statuses.forEach((on,i)=>{
+    if(!on)return;
+    ellipse(pos,e.y+8,3.4,3.4,['#ff8355','#6acfff','#ffda7c','#d390ff','#a7ffcf'][i]);pos+=8;
+  });
+}
+function warningRing(p,r,u,color='#ff9941'){
+  ctx.save();ctx.strokeStyle=color;ctx.lineWidth=2.5;
+  ellipse(p.x,p.y,r,r,color+'1e');
+  ctx.beginPath();ctx.arc(p.x,p.y,r,-Math.PI/2,-Math.PI/2+TAU*clamp(u,0,1));ctx.stroke();
+  ctx.restore();
+}
+function planVolley(e,angle){
+  if(e.skin===7 || e.skin===13){
+    const n=e.skin===7?2:e.hp<e.maxHp*.5?4:3;
+    for(let i=0;i<n;i++)game.mortars.push({
+      origin:{x:e.x,y:e.y},start:game.time,delay:.26*i,
+      x:clamp(game.player.x+(i%2?-1:1)*Math.ceil(i/2)*85,LEFT,RIGHT),
+      y:game.player.y,damage:e.boss?16:9,r:e.boss?39:32,element:e.element
+    });
+    if(e.skin===7)return [];
+  }
+  if(e.skin===11 || e.skin===12 || (game.wave>=30 && !e.pack && e.skin===1)){
+    const count=e.skin===11?2:1;
+    for(let i=1;i<=count;i++)game.volley.push({e,angle,due:game.time+i*.29});
+  }
+  if(e.boss)return [-.36,-.24,-.12,0,.12,.24,.36];
+  if(e.captain || e.rare || (game.wave>=4 && !e.pack && e.skin===1))return [-.17,0,.17];
+  return [0];
+}
+function updateVolleys(){
+  for(const v of game.volley){
+    if(v.due>game.time || v.e.hp<=0 || v.e.fusionBlindUntil>game.time || game.siege.fields.some(f=>f.kind==='sand'))continue;
+    attack(v.e,v.angle,v.e.boss ? (v.e.hp<v.e.maxHp*.5?[-.39,-.26,-.13,.13,.26,.39]:[-.22,-.08,.08,.22]):[0]);
+  }
+  game.volley=game.volley.filter(v=>v.due>game.time && v.e.hp>0);
+  game.mortars=game.mortars.filter(b=>{
+    if(game.time<b.start+b.delay+1.08)return true;
+    queueBattleSpell(b,b,'pair',b.element,1<<b.element,false,b.r);
+    const fort=nearestFort(b,b.r);
+    if(fort)damageFort(fort,b.damage);
+    else for(const actor of [game.player,...game.siege.clones])if(distance(b,actor)<b.r+12)hurtActor(actor,b.damage);
+    return false;
+  });
+}
+function drawMortars(t){
+  for(const b of game.mortars){
+    const u=clamp((t-b.start-b.delay)/1.08,0,1);
+    warningRing(b,b.r,u);
+    if(!u)continue;
+    const x=b.origin.x+(b.x-b.origin.x)*u,y=b.origin.y+(b.y-b.origin.y)*u-125*Math.sin(u*Math.PI);
+    drawMagicStamp(b.element,u,x,y,28,t);
+  }
+}
+function enterChapter(){
+  game.transition={elapsed:0,chapter:game.wave/10};
+  byId('skip-chapter').hidden=false;
+  clearPointer();clearThumbAim();padAim=null;game.siege.placing=false;
+  byId('action-rail').inert=byId('cards').inert=true;
+  soundscape.quiet(true);
+}
+function advanceChapter(dt){
+  const cut=game.transition;
+  cut.elapsed+=dt;
+  if(cut.elapsed>=2.55 && !cut.revealed){
+    cut.revealed=true;
+    swapScene(cut.chapter);
+    soundscape.play('rift');
+  }
+  if(cut.elapsed>=4.8 || cut.skip){
+    swapScene(cut.chapter);
+    byId('skip-chapter').hidden=true;
+    game.transition=null;
+    byId('action-rail').inert=byId('cards').inert=false;
+    game.nextSpawn=game.time;
+    soundscape.quiet(false);
+    showNotice(chapters[cut.chapter]+' · '+['','側翼裂口','多線夾攻','交錯彈陣'][cut.chapter],2);
+  }
+}
+function drawChapter(){
+  const {elapsed:t,chapter:i}=game.transition;
+  const strength=Math.sin(Math.PI*t/4.8),quiet=matchReducedMotion.matches;
+  ctx.save();
+  ctx.fillStyle='rgba(10,4,24,'+strength*.78+')';ctx.fillRect(viewLeft,0,viewSpan,H);
+  ctx.translate(W/2,260);
+  if(!quiet){
+    const span=terrain.width/20;
+    for(let n=0;n<20;n++){
+      const delta=n-9.5;
+      ctx.save();
+      ctx.translate(delta*viewSpan/20*(1-strength*.56),strength*45*Math.sin(n*i+t));
+      ctx.rotate(strength*delta*.055*(i===2?-1:1));ctx.globalAlpha=strength*.64;
+      ctx.drawImage(terrain,n*span,0,span,terrain.height,-viewSpan/40,-260,viewSpan/20+2,H);
+      ctx.restore();
+    }
+  }
+  const pulse=quiet?1:Math.min(1,t/.9);
+  ctx.globalAlpha=Math.min(1,(4.8-t)*2,t*2);
+  stampInvader([0,2,6,7][i],0,0,220*pulse,quiet?0:-.08*Math.sin(t*3));
+  if(!quiet)drawCel(spellCels,[0,8,10,14][i],celIndex(clamp((t-1.15)/2.3,0,1)),-260,-215,520,520);
+  ctx.textAlign='center';ctx.fillStyle='#ffe0a0';ctx.font='bold 35px serif';
+  if(t>2.45)ctx.fillText(chapters[i],0,170);
+  ctx.restore();
+}
+function stampEffect(tile,x,y,size,rotation=0){
+  if(!incantations.naturalWidth)return;
+  const w=incantations.width/4,h=incantations.height/4;
+  ctx.save();ctx.translate(x,y);ctx.rotate(rotation);
+  ctx.drawImage(incantations,(tile%4)*w+6,Math.floor(tile/4)*h+6,w-12,h-12,-size/2,-size/2,size,size);
+  ctx.restore();
+}
+
+function drawGroundLight(t){
+  ctx.save();
+  ctx.globalCompositeOperation='screen';
+  for(const x of [110,355,890,1170]){
+    const r=54+4*Math.cos(t*7+x);
+    const gradient=ctx.createRadialGradient(x,WALL_TOP,0,x,WALL_TOP,r);
+    gradient.addColorStop(0,'#ffad5355');gradient.addColorStop(1,'#fa894400');
+    ellipse(x,WALL_TOP,r,r,gradient);
+  }
+  ctx.restore();
+}

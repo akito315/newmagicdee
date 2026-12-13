@@ -81,7 +81,7 @@ function initialProfile() {
   try {
     for(let i=0;!authorAccess() && i<best.length;i++){
       const old=JSON.parse(localStorage.getItem('newmagicdee.honours.'+i));
-      if(Number.isInteger(old?.best)) best[i]=Math.max(0,Math.min(20,old.best));
+      if(Number.isInteger(old?.best)) best[i]=Math.max(0,Math.min(40,old.best));
     }
   } catch {}
   return {gold:0,owned:[],equipped:null,best};
@@ -450,7 +450,7 @@ function applyStudies() {
 }
 
 function useExtraSkill() {
-  if(mode!=='playing' || orientationBlocked || !game.extraSkill || game.extraReady>game.time) return;
+  if(mode!=='playing' || game.transition || orientationBlocked || !game.extraSkill || game.extraReady>game.time) return;
   if (castStillCooling()) return;
   const {player,extraSkill}=game;
   const conductor=game.siege.role===1;
