@@ -1,4 +1,10 @@
-# 鋤DEE魔法守城 · Prototype 0.6f
+# 鋤DEE魔法守城 · Prototype 0.6g
+
+## 0.6g · 城牆邊界與作者跳波
+
+闊屏兩側沿用章節景物，城牆石路在可達位置收口。戰場和結算只報當前波次。作者 Test Mode 可按波數和時間之間的金色跳波圖示進入下一波。
+
+[開始守城](https://akito315.github.io/newmagicdee/) · [本版規格與驗收](design/0.6g.md)
 
 ## 0.6f · 霜落岩裂
 

@@ -888,9 +888,12 @@ function refreshHud() {
   stat('loot-toast',s.lootUntil > game.time ? s.lootName : '');
   stat('field-state', s.fields.map(f => fieldStyles[f.kind][0] + ' ' + Math.ceil(f.end-game.time) + 's').join('　'));
   const elapsed = Math.floor(game.time);
-  const wave = '第 ' + (game.wave + 1) + '／' + campaignLimit() + ' 波';
+  const wave = '第 ' + (game.wave + 1) + ' 波';
   const time = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
-  byId('wave').innerHTML = wave + '<small>' + time + '</small>';
+  if(byId('wave-number').textContent!==wave)stat('wave-number',wave);
+  if(byId('wave-clock').textContent!==time)stat('wave-clock',time);
+  skipWaveButton.hidden=!trialActive;
+  skipWaveButton.disabled=!canSkipWave();
   let notice = game.messageUntil > game.time ? game.message : '';
   if (playClockMs() < game.castFeedbackUntilMs) notice = '施法冷卻中';
   stat('notice', notice);
@@ -2070,23 +2073,49 @@ function update(dt) {
         if(actor.hp>0) actor.hp=Math.min(actor.maxHp,actor.hp+(actor===player ? game.waveHeal : actor.waveHeal)+(game.wave<4 ? 12 : 0));
       }
       game.gate = Math.min(100,game.gate+game.gateRepair+(game.gate<50 ? game.devices.levels.supply || 0 : 0));
-      beginNextWave(nextDelta);
-      game.frontier=null;
-      if(game.wave%10===0)enterChapter();
-      if(waves[game.wave].kind==='boss')soundscape.alert('boss');
-      else soundscape.play("wave");
-      if (isRangedWave()) showNotice('遠攻軍團 · 全員發射飛行道具',4);
-      if(game.wave>=40 && !game.transition)showNotice(frontierScout(game.wave+1),2.2);
-      if (game.wave===4 || game.wave===14) showNotice('超大量繁殖 · 敵群湧入', 4);
-      if (game.wave===3) showNotice('側翼破城兵 · 橙圈蓄力時集中攻擊或定身',4);
-      if (game.wave<40 && (game.wave+1)%3===0 && game.wave!==14 && !isRangedWave()) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
-      game.nextSpawn = game.time + .4;
-      game.intermission = null;
-      game.spawned = 0;
-      checkpoint.write();
+      launchNextWave(nextDelta);
     }
   }
 }
+
+function launchNextWave(nextDelta) {
+  beginNextWave(nextDelta);
+  game.frontier=null;
+  if(game.wave%10===0)enterChapter();
+  if(waves[game.wave].kind==='boss')soundscape.alert('boss');
+  else soundscape.play("wave");
+  if (isRangedWave()) showNotice('遠攻軍團 · 全員發射飛行道具',4);
+  if(game.wave>=40 && !game.transition)showNotice(frontierScout(game.wave+1),2.2);
+  if (game.wave===4 || game.wave===14) showNotice('超大量繁殖 · 敵群湧入', 4);
+  if (game.wave===3) showNotice('側翼破城兵 · 橙圈蓄力時集中攻擊或定身',4);
+  if (game.wave<40 && (game.wave+1)%3===0 && game.wave!==14 && !isRangedWave()) showNotice('敵軍強化 · 第 '+Math.floor((game.wave+1)/3)+' 階',2.8);
+  game.nextSpawn = game.time + .4;
+  game.intermission = null;
+  game.spawned = 0;
+  checkpoint.write();
+}
+
+const skipWaveButton=byId('skip-wave');
+function canSkipWave(){
+  return trialActive && mode==='playing' && !orientationBlocked && game && !game.transition &&
+    game.wave+1<campaignLimit();
+}
+
+skipWaveButton.onclick=()=>{
+  if(!canSkipWave())return;
+  if(!checkpoint.current())return checkpoint.stale();
+  // Retire active targets without their defeat hooks. Keep drops already earned,
+  // summons and the hand, and do not rate a skipped wave as a perfect defence.
+  const delta=performanceLog().delta;
+  dispelBarrage();
+  for(const enemy of game.enemies)enemy.hp=0;
+  game.enemies.length=0;
+  game.siege.focusEnemy=null;
+  game.siege.chains.length=0;
+  game.messageUntil=0;
+  launchNextWave(delta);
+  refreshHud();
+};
 
 const rewards = [
   ...strategyRewards,
@@ -2418,7 +2447,7 @@ function finish(won) {
   const role=game.siege.role, cleared=won ? campaignLimit() : game.wave;
   const detail=won ? '成功守住城門' : game.gate ? '守城法師已倒下' : '城門失守';
   const clock=Math.floor(game.time/60)+':'+String(Math.floor(game.time)%60).padStart(2,'0');
-  showPanel(won ? '裂縫已封閉' : '守城失敗',roster[role][0]+' · '+detail+' · 第 '+(game.wave+1)+'／'+campaignLimit()+' 波',
+  showPanel(won ? '裂縫已封閉' : '守城失敗',roster[role][0]+' · '+detail+' · 第 '+(game.wave+1)+' 波',
     'Lv '+game.level+'　·　城門 '+game.gate+'%　·　剩餘金幣 '+game.gold);
   stat('result-stats',clock+' 戰鬥時間　·　擊倒 '+game.defeated+'　·　出牌 '+game.handsPlayed+' 次');
   void bankResult(game,cleared);

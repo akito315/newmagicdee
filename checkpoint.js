@@ -141,9 +141,7 @@ const checkpoint=(()=>{
       game.siege.placing=false;game.siege.cursor=null;
       selected=new Set(save.selected.filter(id=>game.hand.some(c=>c.id===id)));
       padCursor=-1;assistPointer=null;mineFinger=null;keys.clear();
-      fieldExtension=clamp(save.extension,0,320);
-      LEFT=W*.1-fieldExtension*.8;RIGHT=W*.9+fieldExtension*.8;
-      walkableWall.left=LEFT+24;walkableWall.right=RIGHT-24;
+      setBattleFlanks(save.extension);
       const role=game.siege.role;
       upgradeTowers(game.siege);
       strideArt(role);resizeBattlefield();

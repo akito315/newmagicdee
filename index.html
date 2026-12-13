@@ -4,43 +4,43 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#160f20">
-  <title>鋤DEE魔法守城 · 0.6f</title>
-  <link rel="stylesheet" href="game.css?v=0.6f">
-  <link rel="stylesheet" href="menu.css?v=0.6f">
-  <link rel="stylesheet" href="court.css?v=0.6f">
+  <title>鋤DEE魔法守城 · 0.6g</title>
+  <link rel="stylesheet" href="game.css?v=0.6g">
+  <link rel="stylesheet" href="menu.css?v=0.6g">
+  <link rel="stylesheet" href="court.css?v=0.6g">
   <link rel="preload" href="assets/void-court.webp" as="image">
-  <script defer src="sound-bank.js?v=0.6f"></script>
-  <script defer src="lines.js?v=0.6f"></script>
-  <script defer src="audio.js?v=0.6f"></script>
-  <script defer src="card-effects.js?v=0.6f"></script>
-  <script defer src="atlas.js?v=0.6f"></script>
-  <script defer src="siege.js?v=0.6f"></script>
-  <script defer src="battlefield-fx.js?v=0.6f"></script>
-  <script defer src="spell-motion.js?v=0.6f"></script>
-  <script defer src="volumes.js?v=0.6f"></script>
-  <script defer src="model-art.js?v=0.6f"></script>
-  <script defer src="signature-talents.js?v=0.6f"></script>
-  <script defer src="signature-rites.js?v=0.6f"></script>
-  <script defer src="academy.js?v=0.6f"></script>
-  <script defer src="devices.js?v=0.6f"></script>
-  <script defer src="combo-hud.js?v=0.6f"></script>
-  <script defer src="skill-ui.js?v=0.6f"></script>
-  <script defer src="battle-view.js?v=0.6f"></script>
-  <script defer src="spell-paths.js?v=0.6f"></script>
-  <script defer src="reflected-light.js?v=0.6f"></script>
-  <script defer src="campaign.js?v=0.6f"></script>
-  <script defer src="strategy.js?v=0.6f"></script>
-  <script defer src="frontier.js?v=0.6f"></script>
-  <script defer src="element-art.js?v=0.6f"></script>
-  <script defer src="encounter.js?v=0.6f"></script>
-  <script defer src="relics.js?v=0.6f"></script>
-  <script defer src="duo.js?v=0.6f"></script>
-  <script defer src="game.js?v=0.6f"></script>
-  <script defer src="checkpoint.js?v=0.6f"></script>
-  <script defer src="court.js?v=0.6f"></script>
-  <script defer src="hud-guide.js?v=0.6f"></script>
-  <script defer src="grimoire.js?v=0.6f"></script>
-  <script defer src="shop.js?v=0.6f"></script>
+  <script defer src="sound-bank.js?v=0.6g"></script>
+  <script defer src="lines.js?v=0.6g"></script>
+  <script defer src="audio.js?v=0.6g"></script>
+  <script defer src="card-effects.js?v=0.6g"></script>
+  <script defer src="atlas.js?v=0.6g"></script>
+  <script defer src="siege.js?v=0.6g"></script>
+  <script defer src="battlefield-fx.js?v=0.6g"></script>
+  <script defer src="spell-motion.js?v=0.6g"></script>
+  <script defer src="volumes.js?v=0.6g"></script>
+  <script defer src="model-art.js?v=0.6g"></script>
+  <script defer src="signature-talents.js?v=0.6g"></script>
+  <script defer src="signature-rites.js?v=0.6g"></script>
+  <script defer src="academy.js?v=0.6g"></script>
+  <script defer src="devices.js?v=0.6g"></script>
+  <script defer src="combo-hud.js?v=0.6g"></script>
+  <script defer src="skill-ui.js?v=0.6g"></script>
+  <script defer src="battle-view.js?v=0.6g"></script>
+  <script defer src="spell-paths.js?v=0.6g"></script>
+  <script defer src="reflected-light.js?v=0.6g"></script>
+  <script defer src="campaign.js?v=0.6g"></script>
+  <script defer src="strategy.js?v=0.6g"></script>
+  <script defer src="frontier.js?v=0.6g"></script>
+  <script defer src="element-art.js?v=0.6g"></script>
+  <script defer src="encounter.js?v=0.6g"></script>
+  <script defer src="relics.js?v=0.6g"></script>
+  <script defer src="duo.js?v=0.6g"></script>
+  <script defer src="game.js?v=0.6g"></script>
+  <script defer src="checkpoint.js?v=0.6g"></script>
+  <script defer src="court.js?v=0.6g"></script>
+  <script defer src="hud-guide.js?v=0.6g"></script>
+  <script defer src="grimoire.js?v=0.6g"></script>
+  <script defer src="shop.js?v=0.6g"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -71,7 +71,18 @@
         </svg>
       </button>
     </div>
-    <div id="wave" aria-live="off"></div>
+    <div id="wave" aria-live="off">
+      <span id="wave-number"></span>
+      <button id="skip-wave" type="button" hidden aria-label="SKIP WAVE FOR TEST · 跳至下一波" title="SKIP WAVE FOR TEST · 跳至下一波">
+        <svg viewBox="0 0 48 38" aria-hidden="true" focusable="false">
+          <path d="M10 3h28l8 16-8 16H10L2 19Z" fill="#130e20" stroke="url(#speed-brass)" stroke-width="2"/>
+          <path d="M12 6h24l6 13-6 13H12L6 19Z" fill="#293045" stroke="#97734b"/>
+          <path d="M12 10l15 9-15 9 3-9Z M29 10h4v18h-4Z" fill="url(#speed-gilt)" stroke="#ffdf9a"/>
+          <path d="M24 1l3 3-3 3-3-3ZM24 31l3 3-3 3-3-3Z" fill="#98ffef" stroke="#497489"/>
+        </svg>
+      </button>
+      <small id="wave-clock"></small>
+    </div>
     <button hidden id="skip-chapter" data-ui="forward">跳過</button>
     <aside id="combo"  aria-label="連擊與傷害倍率" aria-live="off">
       <canvas width="640" height="328" aria-hidden="true"></canvas>
@@ -128,9 +139,9 @@
       <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 9h30v22H5zM6 28l10-11 7 8 4-4 8 8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="26" cy="15" r="3" fill="currentColor"/></svg>
     </button>
     <div class="title-depth" aria-hidden="true"><i class="silk"></i><i class="planetarium"></i><i class="skyship"></i><i class="lamp"></i><i class="lamp second"></i><i class="marionette"></i></div>
-    <video id="title-film"  muted playsinline loop preload="none" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.6f" type="video/mp4"></video>
+    <video id="title-film"  muted playsinline loop preload="none" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.6g" type="video/mp4"></video>
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.6f</div>
+      <div class="eyebrow" id="version">原型 · 0.6g</div>
       <button type="button" id="roster-home" hidden aria-label="返回主目錄" title="返回主目錄 · Esc"><img src="assets/return-gate.webp" alt=""></button>
       <h1 id="heading"><img class="title-lettering" src="assets/title-lettering.webp" alt="鋤DEE魔法守城"></h1>
       <p id="subheading">CASTLE MAGIC</p>
@@ -142,7 +153,7 @@
       </section>
       <div id="shop-shelf" hidden></div>
       <div id="actions"><button class="primary" id="start" data-ui="battle">開始守城</button><button id="restart" data-ui="restart" hidden>重新開始</button><button type="button" id="academy-open" data-ui="talent">天賦與技能</button><button type="button" id="grimoire-open" aria-label="牌型法術圖鑑" data-ui="book">法術圖鑑</button><button type="button" id="bestiary-open" data-ui="beast">敵人圖鑑</button><button type="button" id="settings-open" title="設定" data-ui="settings">設定</button></div>
-      <span id="author-edition" hidden>作者試玩</span><small id="footnote">60 波守城 · 支援鍵鼠、觸控同手柄</small>
+      <span id="author-edition" hidden>作者試玩</span><small id="footnote">支援鍵鼠、觸控同手柄</small>
     </div>
   </section>
   <div id="ghosts" aria-hidden="true"></div>

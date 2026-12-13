@@ -266,11 +266,14 @@ function stampEffect(tile,x,y,size,rotation=0){
 function drawGroundLight(t){
   ctx.save();
   ctx.globalCompositeOperation='screen';
-  for(const x of [110,355,890,1170]){
+  // The right inner torch is on the fixed centre strip of the map.
+  const extra=terrainLayout?.extra || 0;
+  const y=WALL_TOP-27;
+  for(const x of [107-extra,362-extra,896,1173+extra]){
     const r=54+4*Math.cos(t*7+x);
-    const gradient=ctx.createRadialGradient(x,WALL_TOP,0,x,WALL_TOP,r);
+    const gradient=ctx.createRadialGradient(x,y,0,x,y,r);
     gradient.addColorStop(0,'#ffad5355');gradient.addColorStop(1,'#fa894400');
-    ellipse(x,WALL_TOP,r,r,gradient);
+    ellipse(x,y,r,r,gradient);
   }
   ctx.restore();
 }

@@ -43,6 +43,23 @@ button:focus-visible { outline: 2px solid #fff2cb; outline-offset: 3px; }
 #sound[aria-pressed="true"] { opacity: .55; }
 #wave { position: absolute; top: 3%; left: var(--hud-center); transform: translateX(-50%); font-weight: 650; letter-spacing: .12em; color: #f1d8ff; white-space: nowrap; }
 #wave small { margin-left: .8em; color: #f3e8d7; font-variant-numeric: tabular-nums; }
+#wave:has(#skip-wave:not([hidden])) {
+  display:grid; grid-template-columns:1fr auto 1fr; align-items:center;
+  top:max(0px,calc(5cqh - 22px)); column-gap:.35em;
+}
+#wave-number { text-align:right; }
+#skip-wave:not([hidden]) + small { margin-left:0; }
+#skip-wave {
+  display:grid; place-items:center; width:clamp(44px,4cqw,56px); height:44px;
+  border:0; background:transparent; padding:0; touch-action:manipulation;
+}
+#skip-wave svg { width:88%; max-height:38px; pointer-events:none; filter:drop-shadow(0 2px 2px #060310); }
+#skip-wave:disabled { opacity:.45; cursor:default; }
+#skip-wave:is(:hover,:focus-visible):enabled svg { filter:drop-shadow(0 0 4px #ffd777) brightness(1.2); }
+#skip-wave:active:enabled svg { transform:scale(.92); }
+@container (max-height:400px) {
+  #hud:has(#skip-wave:not([hidden])) #battle-messages { top:45px; }
+}
 #combo {
   position:absolute; top:16.2%; left:.9%;
   width:calc(1.1 * clamp(116px,14.5cqw,218px)); aspect-ratio:320 / 164;

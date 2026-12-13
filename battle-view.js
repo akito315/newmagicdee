@@ -1,7 +1,7 @@
 'use strict';
 
-// The two mirrored inserts extend open ground and masonry between the gate and
-// the outer corners. Both ends of each insert meet the original artwork.
+// The two inner inserts end at the playable flanks. Only the scenery outside
+// the corner posts can grow when the camera is wider than this run's wall.
 const chapterScenes=['ruined-pass','chapter-2','chapter-3','chapter-4','chapter-5','chapter-6'].map(loadModel);
 let scenery=chapterScenes[0];
 const terrain = document.getElementById('terrain');
@@ -53,6 +53,44 @@ function drawTerrain() {
       dx+=2*half;
     }
   }
+  const margin=offset-extra;
+  if(margin>0){
+    function sceneryEdges(tile){
+      for(let dx=0,i=0;dx<margin;dx+=tile,i++){
+        const flip=i%2===0;
+        strip(0,tile,-extra-dx-tile,flip);
+        strip(W-tile,tile,W+extra+dx,flip);
+      }
+    }
+    ink.save();
+    if(margin>48){
+      // Use a broad slice for cliffs on a widened window. Fade to the narrow
+      // outer wall before the first torch so no walkable tiles are reflected.
+      sceneryEdges(210);
+      const fade=ink.createLinearGradient(0,pixelY(365),0,pixelY(435));
+      fade.addColorStop(0,'#fff');fade.addColorStop(1,'#fff0');
+      ink.globalCompositeOperation='destination-in';
+      ink.fillStyle=fade;
+      ink.fillRect(0,0,pxWidth,pxHeight);
+      ink.globalCompositeOperation='destination-over';
+    }
+    // Only these 48 units are closed masonry in all six maps.
+    sceneryEdges(48);
+    ink.restore();
+    // Fall off into shadow beyond the parapet, away from the playable area.
+    const edge=pixelX(-extra);
+    if(edge>0){
+      const shade=ink.createLinearGradient(0,0,edge,0);
+      shade.addColorStop(0,'rgba(9,9,23,'+Math.min(.72,margin/460)+')');
+      shade.addColorStop(1,'rgba(9,9,23,0)');
+      ink.save();
+      ink.fillStyle=shade;
+      ink.fillRect(0,0,edge,pxHeight);
+      ink.translate(pxWidth,0);ink.scale(-1,1);
+      ink.fillRect(0,0,edge,pxHeight);
+      ink.restore();
+    }
+  }
   // Only repeat unadorned masonry. Torches, gates and banners stay unique.
   const leftSeam=548,rightSeam=939;
   strip(0,leftSeam,-extra);
@@ -86,6 +124,13 @@ function combatBudget(now,dt){
     sizeBattleLayer();
   }
 }
+function setBattleFlanks(extension){
+  // Save files store the original camera extension, not the playable width.
+  fieldExtension=clamp(extension,0,320);
+  LEFT=W*.1-fieldExtension*.8;RIGHT=W-LEFT;
+  walkableWall.left=LEFT+24;walkableWall.right=RIGHT-24;
+}
+
 function resizeBattlefield(newRun=false) {
   const {width,height}=stage.getBoundingClientRect();
   if(!width || !height)return;
@@ -94,9 +139,7 @@ function resizeBattlefield(newRun=false) {
   // Choose the playable flanks once per run. Resizing must never move enemies,
   // towers or traps, and a smaller window must still show both active flanks.
   if(newRun===true || !game){
-    fieldExtension=clamp((width/preferredScale-W)/2,0,320);
-    LEFT=W*.1-fieldExtension*.8;RIGHT=W*.9+fieldExtension*.8;
-    walkableWall.left=LEFT+24;walkableWall.right=RIGHT-24;
+    setBattleFlanks((width/preferredScale-W)/2);
   }
   const scale=Math.min(preferredScale,width/(RIGHT-LEFT+40));
   viewSpan=Math.max(W,width/scale);
@@ -110,7 +153,7 @@ function resizeBattlefield(newRun=false) {
   const pxWidth=Math.round(viewSpan*density),pxHeight=Math.round(H*density);
   if(newRun===true){lightBuffer=false;slowFrames=0;}
   if(game)measureIngress();
-  const extra=Math.max(fieldExtension,-viewLeft);
+  const extra=W*.1-LEFT;
   if(!terrainLayout || terrainLayout.span!==viewSpan || terrainLayout.extra!==extra || terrainLayout.pxWidth!==pxWidth || terrainLayout.pxHeight!==pxHeight){
     terrainLayout={span:viewSpan,offset:-viewLeft,extra,pxWidth,pxHeight};
     drawTerrain();
