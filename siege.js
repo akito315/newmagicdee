@@ -588,7 +588,7 @@ function launchMagic(cast, type, cards, echoes=prepareEchoes(type,cards,cast.wei
   for(const [weather,power] of weatherPower) {
     s.fields=s.fields.filter(f=>f.kind!==weather);
     const field={kind:weather,turn:Math.random(),weights:cast.weights,start:game.time,end:game.time+fieldStyles[weather][2],
-      next:game.time+1,power,hit:cast.hitRate};
+      next:game.time+1,power:rankedPower(cast,power),hit:cast.hitRate};
     s.fields.push(field);
     soundscape.play('field',cast.element);
     pulseField(field);
@@ -1266,7 +1266,7 @@ function triggerTrap(unit) {
 }
 function reserveCast(cast,type,cards,field) {
   const s=game.siege;
-  const charge = cast.spell.power * (1 + .3*(cards.length-1)) * cast.damageRate;
+  const charge = rankedPower(cast,cast.spell.power * (1 + .3*(cards.length-1)) * cast.damageRate);
   if(s.role===1) {
     for(const u of s.units) {
       const matches = cards.filter(c=>u.aspect & (1<<c.element)).length;
@@ -1275,6 +1275,7 @@ function reserveCast(cast,type,cards,field) {
         u.nextFusion=cast.elementMask;
         u.nextWeights=cast.weights;
         u.chargedPattern=type;
+        u.chargedRank=cast.rankFactor;
         u.fusionPoint={...cast.point};
         u.rapidShots = Math.min(trained('spool') ? 8 : 6, (u.rapidShots || 0) + 2*matches);
         u.next = Math.min(u.next,game.time+(trained('quick-thread') ? .09 : .18));
@@ -1500,7 +1501,10 @@ function tickReserve(dt) {
     const chargedShot = s.role === 3 ? u.castPower || 0 : 0;
     const basePower = s.role === 1 ? (8+2*s.tier)*(1+(game.level-1)*.015) : (trained('bore') ? 15 : 13)+4*s.tier+chargedShot;
     const hitMultiplier = s.role === 1 ? 1 + (multiplier()-1)*.5 : multiplier();
-    const power=basePower*u.boost*game.power*hitMultiplier;
+    // Only the next matching puppet strike inherits the hand. Towers already
+    // received their bonus in castPower, so their intrinsic damage stays flat.
+    const rank=s.role===1 && u.chargedPattern ? u.chargedRank??1 : 1;
+    const power=basePower*u.boost*game.power*hitMultiplier*rank;
     if(chargedShot || u.enchantment) {
       queueBattleSpell(u,e,u.spellType,u.element,u.spellMask);
       u.castPower=0;
@@ -1521,7 +1525,7 @@ function tickReserve(dt) {
       if (mask & (mask-1)) applyFusion(mask,e,u.nextFusion ? u.fusionPoint : {x:u.x,y:e.y-24},undefined,weights);
       u.nextFusion=0;
       u.nextWeights=null;
-      u.chargedPattern=null;
+      u.chargedPattern=null;u.chargedRank=1;
     }
     if (u.enchantment) applyFusion(u.enchantment,e,s.focusPoint || e,undefined,weights);
     if(s.role===1) weaponImpact(s.weapon,origin,e,basicPower*(trained('thread-blade') ? 1.18 : 1)*(s.weapon?.pierce ? .65 : .5),u.element,attackRange,kitNames[s.role],mask,weights);

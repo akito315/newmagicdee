@@ -357,7 +357,7 @@ byId('test-form').onsubmit=async event=>{
 };
 const titleFilm=byId('title-film');
 function syncTitleFilm(){
-  if(mode==='title' && !document.hidden && !orientationBlocked && !matchReducedMotion.matches)titleFilm.play().catch(()=>{});
+  if(mode==='title' && byId('overlay').dataset.scene==='classic' && !document.hidden && !orientationBlocked && !matchReducedMotion.matches)titleFilm.play().catch(()=>{});
   else titleFilm.pause();
 }
 document.addEventListener('visibilitychange',syncTitleFilm);
@@ -410,6 +410,7 @@ bindActionTap(cancelHandButton,clearSelection);
 
 function navigateMenu(dx, dy) {
   const buttons = [...document.querySelectorAll('#actions button:not([hidden]):not(:disabled)')];
+  if(mode==='title')buttons.push(byId('scene-toggle'));
   if(mode==='roster')buttons.push(byId('roster-home'));
   const active = document.activeElement;
   if (!buttons.includes(active)) return buttons[0]?.focus();
@@ -525,7 +526,7 @@ function pollGamepad(dt) {
     if (pressed(1)) {
       const actions = byId('actions');
       const focus = document.activeElement;
-      const button = (actions.contains(focus) || (mode==='roster' && focus===byId('roster-home'))) ? focus : actions.querySelector('button');
+      const button = (actions.contains(focus) || (mode==='title' && focus===byId('scene-toggle')) || (mode==='roster' && focus===byId('roster-home'))) ? focus : actions.querySelector('button');
       button?.click();
     }
     return;
@@ -618,6 +619,36 @@ function handType(cards) {
   if (sameElement) return 'flush';
   return straight ? 'straight' : null;
 }
+
+// Strength is local to a legal hand. Suits affect affinity, never the numeric bonus.
+function rankBonus(cards,type=handType(cards)) {
+  if(!type)return 0;
+  const ranks=cards.map(c=>c.rank).sort((a,b)=>a-b);
+  const high=ranks.at(-1);
+  if(type==='straight'||type==='royal')return .30*(high-7)/7;
+  if(type==='flush'){
+    // The combinatorial number system counts lower five-rank hands when
+    // compared from the highest card down. Skip the eight straight flushes.
+    let ordinal=0;
+    for(let i=0;i<5;i++){
+      let ways=1;
+      for(let j=0;j<=i;j++)ways=ways*(ranks[i]-3-j)/(j+1);
+      ordinal+=ways;
+    }
+    ordinal-=high-7;
+    return .30*ordinal/1278;
+  }
+  // The middle card always belongs to the triplet/quad, even with a kicker.
+  return .30*(ranks[Math.floor(ranks.length/2)]-3)/12;
+}
+function rankLabel(cards,type){
+  const value=rankBonus(cards,type);
+  return value?'牌力 +'+Number((100*value).toFixed(2))+'%':'牌力 +0%';
+}
+function rankedPower(cast,damage){
+  return damage*(cast.rankFactor??1);
+}
+
 
 function drawHand(delay = 0) {
   selected.clear();
@@ -911,13 +942,15 @@ function refreshSelection() {
   const hintSpell = hint && spells[hint.type];
   const guide = hintSpell ? '跟光揀' + (hint.type === 'pair' ? '對子' : hintSpell.name) + (ready ? '' : ' · ' + hintSpell.cost + ' MP') : '';
   label.hidden=false;
-  const faces=cards.map(c=>elements[c.element].name+({11:'J',12:'Q',13:'K',14:'A',15:'2'}[c.rank]||c.rank)).join(' ');
+  const faces=cards.map(c=>elements[c.element].name+rankName(c.rank)).join(' ');
   if(!ready){label.textContent=faces+' · 未成型 · '+guide;return;}
   const weather=fieldStyles[fieldType(type,cards)];
   const range=aiming(ready,game.player);
   const effect=weather ? weather[0]+' 全場 '+weather[2]+' 秒' :
     shapeMeasure({...ready,size:range.size})+(type==='four'?'':' · 射程 '+Math.round(range.reach));
-  label.textContent=faces+' ｜ '+spellMaterials[cardElementMask(cards)].name+' '+ready.name+' · '+effect+' · '+ready.cost+' MP';
+  const badge=document.createElement('strong');
+  badge.className='rank-bonus';badge.textContent=rankLabel(cards,type);
+  label.replaceChildren(faces+' ｜ '+spellMaterials[cardElementMask(cards)].name+' '+ready.name+' · '+effect+' · '+ready.cost+' MP ',badge);
 }
 
 function pointFromEvent(event) {
@@ -1226,7 +1259,7 @@ function castAt(point, cards = chosenCards()) {
   const weights = elements.map((_, element) => cards.filter(card => card.element === element).length / cards.length);
   const element = weights.indexOf(Math.max(...weights));
   const elementMask = cardElementMask(cards);
-  const cast = {...aim,cards,baseTargets:new WeakSet(),element,elementMask,weights,...cardRates(weights,game.fatigue,siege.weapon),pulse:0,next:game.time,totalHits:0,start:game.time};
+  const cast = {...aim,cards,rankFactor:1+rankBonus(cards,type),baseTargets:new WeakSet(),element,elementMask,weights,...cardRates(weights,game.fatigue,siege.weapon),pulse:0,next:game.time,totalHits:0,start:game.time};
   if(!(elementMask & (elementMask-1)) && game.inscribed.has(element))cast.damageRate*=1.08;
   const echoes=prepareEchoes(type,cards,weights);
   if (!game.firstCast) {
@@ -1306,7 +1339,7 @@ function advanceCasts() {
       }
       connected=true;
       const power=cast.echo ? cast.echoPower*cast.echoMultiplier : game.power*multiplier();
-      const damage=Math.round(cast.spell.power*power*cast.damageRate*enemyPower(enemy,cast)*spellAffinity(cast.weights,enemy.element));
+      const damage=rankedPower(cast,Math.round(cast.spell.power*power*cast.damageRate*enemyPower(enemy,cast)*spellAffinity(cast.weights,enemy.element)));
       applyEnemyDamage(enemy,cast.echo ? damage*cloneOutput : damage,cast.echo ? '分身' : '手牌法術');
       markImpact(enemy,cast.elementMask);
       snakeBounce(cast,enemy,cast.echo ? damage*cloneOutput : damage);

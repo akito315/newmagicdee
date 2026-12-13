@@ -57,12 +57,18 @@ function drawRange(canvas,spell){
 }
 function handPlate([id,spell]){
   const article=bookNode('article','','hand-plate');
+  const rankRule={
+    single:'按單張點數',pair:'按對子點數',triple:'按三張同點',
+    straight:'比尾牌，7 最小，A 最大',royal:'比尾牌，7 最小，A 最大',
+    flush:'由最高張逐張比較',house:'只比三條，對子不計',four:'只比四條，副牌不計'
+  };
   const top=document.createElement('header');
   top.append(bookNode('h3',handNames[id] || spell.name),bookNode('b',spell.cost+' MP','book-cost'));
   const diagram=document.createElement('canvas');diagram.setAttribute('aria-hidden','true');
   drawRange(diagram,spell);
   article.append(top,bookNode('p',handRecipes[id],'book-recipe'),diagram,bookNode('strong',shapeMeasure(spell)),
     bookNode('small',spell===spells.four?'四帶依次爆破 · 起飛段無傷害':'射程 '+spell.reach+'　·　'+spell.pulses+' 段'));
+  article.append(bookNode('small',rankRule[id],'book-rank'));
   return article;
 }
 function reactionText(m){
@@ -91,7 +97,7 @@ function fusionPlate(mask, material, suits){
   for(const cards of [minimal,straight]){
     const type=handType(cards),spell=spells[type];
     const line=bookNode('div','','recipe-hand');
-    line.append(bookNode('strong',(handNames[type] || spell.name)+' · '+spell.cost+' MP'));
+    line.append(bookNode('strong',(handNames[type] || spell.name)+' · '+spell.cost+' MP · '+rankLabel(cards,type)));
     const faces=bookNode('span','','recipe-cards');
     for(const {rank,element} of cards){
       const face=bookNode('span',elements[element].name+rank,'recipe-card');
@@ -109,7 +115,7 @@ function showChapter(chapter){
   const grid=bookNode('div','','book-grid '+chapter);
   let note;
   if(chapter==='hands'){
-    note='白點是施術者，十字是瞄準點，亮色是命中範圍。四條圖向右代表正北。火餘燼 0.45 秒後 6 傷，水緩速 25% 1.4 秒，土增傷 14% 1.8 秒，風擊退 20。每 20 HIT 及每 10 Tier 各加 0.10。八牌依次加 0、1、2、4、5、6、8、12 分。四條後連出蛇或更低，滿隨機 4–7 手即 ×0.70，例第 5 手 ×2.00→×1.40。同花以上即解除。';
+    note='牌力按同一牌型的點數由 +0% 至 +30%。3 最小，2 最大。例：一對 3 原傷、一對 9 加 15%、一對 2 加 30%。元素克制、疲勞與連擊另計。白點是施術者，十字是瞄準點，亮色是命中範圍。四條圖向右代表正北。火餘燼 0.45 秒後 6 傷，水緩速 25% 1.4 秒，土增傷 14% 1.8 秒，風擊退 20。每 20 HIT 及每 10 Tier 各加 0.10。八牌依次加 0、1、2、4、5、6、8、12 分。四條後連出蛇或更低，滿隨機 4–7 手即 ×0.70，例第 5 手 ×2.00→×1.40。同花以上即解除。';
     grid.append(...Object.entries(spells).map(handPlate));
   } else if(chapter==='weather'){
     note='四個角色都可引發全場法術。落點仍須在合法射程內，同一種天候再次施放會刷新。';

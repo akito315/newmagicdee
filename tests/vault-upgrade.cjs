@@ -77,7 +77,9 @@ async function main() {
     // Use the author's password from the test runner. It is never written into the repository.
     if(process.env.AUTHOR_TEST_PIN){
       await pg.locator('#test-pin').fill(process.env.AUTHOR_TEST_PIN);
-      await pg.locator('#test-form [type=submit]').click();
+      // A successful mode switch reloads the document. Wait for its deferred
+      // scripts instead of polling the new global while the page is parsing.
+      await Promise.all([pg.waitForEvent('load'),pg.locator('#test-form [type=submit]').click()]);
       await pg.waitForFunction(()=>trialActive);
       assert.equal(await total(),42);
       await pg.locator('#settings-open').click();
@@ -97,7 +99,8 @@ async function main() {
       assert.equal(await pg.evaluate(()=>game.gold),715);
       assert.equal(await total(),280);
       await pg.reload();
-      await pg.locator('#settings-open').click();await pg.locator('#test-entry').click();
+      await pg.locator('#settings-open').click();
+      await Promise.all([pg.waitForEvent('load'),pg.locator('#test-entry').click()]);
       await pg.waitForFunction(()=>!trialActive && !document.querySelector('#settings').open);
       assert.equal(await total(),549);
     }

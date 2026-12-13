@@ -475,3 +475,11 @@
 #stage #settings input[type=range]{width:44%;accent-color:#d2a660}
 #speech-language{font:inherit;color:#f8dea4;background:#171d2a;border:1px solid #a58a5b;border-radius:.4em;padding:.26em .55em}
 #speech-language:focus-visible{outline:2px solid #ffe5ab}
+
+#selection .rank-bonus {
+  display:inline-block; white-space:nowrap; padding:.06em .48em;
+  background:linear-gradient(105deg,#533221,#392133);
+  border:1px solid #bf945d; border-radius:.28em; color:#ffda89;
+  font-variant-numeric:tabular-nums; text-shadow:0 1px #271117;
+}
+.book-grid .hand-plate .book-rank {color:#efc481; margin-top:.28em}

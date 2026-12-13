@@ -4,31 +4,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#160f20">
-  <title>鋤DEE魔法守城 · 0.5b</title>
-  <link rel="stylesheet" href="game.css?v=0.5b">
-  <link rel="stylesheet" href="menu.css?v=0.5b">
-  <script defer src="sound-bank.js?v=0.5b"></script>
-  <script defer src="lines.js?v=0.5b"></script>
-  <script defer src="audio.js?v=0.5b"></script>
-  <script defer src="card-effects.js?v=0.5b"></script>
-  <script defer src="siege.js?v=0.5b"></script>
-  <script defer src="battlefield-fx.js?v=0.5b"></script>
-  <script defer src="volumes.js?v=0.5b"></script>
-  <script defer src="model-art.js?v=0.5b"></script>
-  <script defer src="signature-talents.js?v=0.5b"></script>
-  <script defer src="signature-rites.js?v=0.5b"></script>
-  <script defer src="academy.js?v=0.5b"></script>
-  <script defer src="devices.js?v=0.5b"></script>
-  <script defer src="combo-hud.js?v=0.5b"></script>
-  <script defer src="skill-ui.js?v=0.5b"></script>
-  <script defer src="battle-view.js?v=0.5b"></script>
-  <script defer src="spell-paths.js?v=0.5b"></script>
-  <script defer src="campaign.js?v=0.5b"></script>
-  <script defer src="strategy.js?v=0.5b"></script>
-  <script defer src="game.js?v=0.5b"></script>
-  <script defer src="hud-guide.js?v=0.5b"></script>
-  <script defer src="grimoire.js?v=0.5b"></script>
-  <script defer src="shop.js?v=0.5b"></script>
+  <title>鋤DEE魔法守城 · 0.5c</title>
+  <link rel="stylesheet" href="game.css?v=0.5c">
+  <link rel="stylesheet" href="menu.css?v=0.5c">
+  <link rel="stylesheet" href="court.css?v=0.5c">
+  <link rel="preload" href="assets/void-court.webp" as="image">
+  <script defer src="sound-bank.js?v=0.5c"></script>
+  <script defer src="lines.js?v=0.5c"></script>
+  <script defer src="audio.js?v=0.5c"></script>
+  <script defer src="card-effects.js?v=0.5c"></script>
+  <script defer src="siege.js?v=0.5c"></script>
+  <script defer src="battlefield-fx.js?v=0.5c"></script>
+  <script defer src="volumes.js?v=0.5c"></script>
+  <script defer src="model-art.js?v=0.5c"></script>
+  <script defer src="signature-talents.js?v=0.5c"></script>
+  <script defer src="signature-rites.js?v=0.5c"></script>
+  <script defer src="academy.js?v=0.5c"></script>
+  <script defer src="devices.js?v=0.5c"></script>
+  <script defer src="combo-hud.js?v=0.5c"></script>
+  <script defer src="skill-ui.js?v=0.5c"></script>
+  <script defer src="battle-view.js?v=0.5c"></script>
+  <script defer src="spell-paths.js?v=0.5c"></script>
+  <script defer src="campaign.js?v=0.5c"></script>
+  <script defer src="strategy.js?v=0.5c"></script>
+  <script defer src="game.js?v=0.5c"></script>
+  <script defer src="court.js?v=0.5c"></script>
+  <script defer src="hud-guide.js?v=0.5c"></script>
+  <script defer src="grimoire.js?v=0.5c"></script>
+  <script defer src="shop.js?v=0.5c"></script>
 </head>
 <body>
 <main id="stage" aria-label="鋤DEE魔法守城">
@@ -91,13 +94,17 @@
     </aside>
   </div>
   <section id="overlay" class="title-screen" aria-label="遊戲選單">
+    <div id="court" aria-hidden="true"><canvas width="1881" height="836"></canvas></div>
+    <button id="scene-toggle" type="button" title="切換主畫面插畫" aria-label="切換主畫面插畫" aria-pressed="false">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M5 9h30v22H5zM6 28l10-11 7 8 4-4 8 8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="26" cy="15" r="3" fill="currentColor"/></svg>
+    </button>
     <div class="title-depth" aria-hidden="true"><i class="silk"></i><i class="planetarium"></i><i class="skyship"></i><i class="lamp"></i><i class="lamp second"></i><i class="marionette"></i></div>
-    <video id="title-film"  muted playsinline loop preload="metadata" poster="assets/title-invasion.webp" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.5b" type="video/mp4"></video>
+    <video id="title-film"  muted playsinline loop preload="none" aria-hidden="true"><source src="assets/invasion-loop.mp4?v=0.5c" type="video/mp4"></video>
     <div class="panel">
-      <div class="eyebrow" id="version">原型 · 0.5b</div>
+      <div class="eyebrow" id="version">原型 · 0.5c</div>
       <button type="button" id="roster-home" hidden aria-label="返回主目錄" title="返回主目錄 · Esc"><img src="assets/return-gate.webp" alt=""></button>
       <h1 id="heading"><img class="title-lettering" src="assets/title-lettering.webp" alt="鋤DEE魔法守城"></h1>
-      <p id="subheading">虛空撕開夜幕。城牆上，四人背水一戰。</p>
+      <p id="subheading">CASTLE MAGIC</p>
       <section id="owned-augments" hidden aria-label="本局已選增幅"></section>
       <section id="run-report" hidden aria-label="守城戰報" tabindex="0">
         <p id="result-stats"></p><p id="result-vault" role="status"></p><button id="vault-retry" data-ui="restart" type="button" hidden>重試入帳</button>
@@ -105,7 +112,7 @@
         <div><h2>結算裝備</h2><p id="result-gear"></p><h2>本局增幅</h2><p id="result-augments"></p></div></div>
       </section>
       <div id="shop-shelf" hidden></div>
-      <div id="actions"><button class="primary" id="start" data-ui="battle">開始守城</button><button id="restart" data-ui="restart" hidden>重新開始</button><button type="button" id="academy-open" data-ui="talent">天賦與技能</button><button type="button" id="grimoire-open" data-ui="book">牌型法術圖鑑</button><button type="button" id="bestiary-open" data-ui="beast">敵人圖鑑</button><button type="button" id="settings-open" data-ui="settings">設定</button></div>
+      <div id="actions"><button class="primary" id="start" data-ui="battle">開始守城</button><button id="restart" data-ui="restart" hidden>重新開始</button><button type="button" id="academy-open" data-ui="talent">天賦與技能</button><button type="button" id="grimoire-open" aria-label="牌型法術圖鑑" data-ui="book">法術圖鑑</button><button type="button" id="bestiary-open" data-ui="beast">敵人圖鑑</button><button type="button" id="settings-open" title="設定" data-ui="settings">設定</button></div>
       <span id="author-edition" hidden>作者試玩</span><small id="footnote">40 波守城 · 支援鍵鼠、觸控同手柄</small>
     </div>
   </section>

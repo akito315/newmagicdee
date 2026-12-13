@@ -12,7 +12,7 @@ function startSignatureRite(cast,type){
     if(tower)point=nearest(tower,game.enemies,towerRange()) || point;
   }
   game.riteEffects.push({node,x:point.x,y:point.y,angle:cast.angle,start:game.time,
-    radius:riteSizes[node.depth],power:ritePowers[node.depth]*game.power*cast.damageRate*multiplier(),
+    radius:riteSizes[node.depth],power:rankedPower(cast,ritePowers[node.depth]*game.power*cast.damageRate*multiplier()),
     weights:cast.weights,mask:cast.elementMask,color:elements[cast.element].light,hits:0});
 }
 
