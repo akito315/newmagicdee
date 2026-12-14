@@ -1,0 +1,4 @@
+33b2bde957b1b477e4056fc8e9ca07ebedc6fe640f9d30c857af52331e534c7d  CastleMagic-Windows.zip
+91a68953b967cd57b3d84721495e51b7f1af9219dfdb733cfdb6ae1f52f10acc  update.zip
+5e0c2e013cfbdd113c0ac8be18017d9a74e98857cdb481a317b246f312119e6a  CastleMagic/dist/films/0.5g-elements.mp4
+542424b3da4771f11f03013c29e4e84517c3db9b94d0b497221831eed04d599f  CastleMagic/dist/films/0.5g-spells.mp4
