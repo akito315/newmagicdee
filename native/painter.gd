@@ -1,0 +1,172 @@
+extends Node2D
+const GOLD=Color("ecc486")
+const IVORY=Color("fff0d0")
+const AQUA=Color("9ee5dc")
+const DIM=Color("b2b8cc")
+const INK=Color("111421")
+const RED=Color("fa7657")
+const COLORS=["e3b883","ff7734","72caff","c8f4ff","d79950","ff5726","a8ca96","ff8d46","72dec0","ff9575","51ebfa","c6befa","efd698","ffd593","7bd7c3","fff4c2"]
+const SUITS=["火","水","土","風"]
+const HERO=["apprentice","puppeteer","trap-mage","artificer"]
+const MAPS=["ruined-pass","chapter-2","chapter-3","chapter-4","chapter-5","chapter-6"]
+const MONSTERS=["raider","archer","void-bat","void-wolf","siege-ogre","overlord"]
+var app
+var g: Dictionary
+var t=0.0
+
+func pigment(mask):
+	return Color(COLORS[clampi(int(mask),0,15)])
+
+func tile(key:String,cols:int,rows:int,id:int,c:Vector2,w:float,h:float=0,tint:Color=Color.WHITE,theta:float=0,margin:float=1):
+	var tex=app.texture(key)
+	if tex==null:return
+	var cell=tex.get_size()/Vector2(cols,rows)
+	var src=Rect2(Vector2(id%cols,int(id/cols)%rows)*cell,cell).grow(-margin)
+	var size=Vector2(w,h if h else w)
+	if theta:
+		draw_set_transform(c,theta)
+		draw_texture_rect_region(tex,Rect2(-size/2,size),src,tint)
+		draw_set_transform(Vector2.ZERO)
+	else:
+		draw_texture_rect_region(tex,Rect2(c-size/2,size),src,tint)
+
+func image(key,box,tint=Color.WHITE):
+	var tx=app.texture(key)
+	if tx:draw_texture_rect(tx,box,false,tint)
+
+func line(a,b,color,width=1.0):
+	draw_line(a,b,color,width,true)
+
+func box(r,fill=INK,edge=GOLD,rad=5,weight=1):
+	var style=StyleBoxFlat.new()
+	style.bg_color=fill
+	style.border_color=edge
+	style.set_border_width_all(weight)
+	style.set_corner_radius_all(rad)
+	style.corner_detail=5
+	draw_style_box(style,r)
+
+func label(s,x,y,w,sz=18,color=IVORY,align=HORIZONTAL_ALIGNMENT_CENTER):
+	var font=app.font
+	var a=Vector2(x,y)
+	draw_string(font,a+Vector2(1,2),str(s),align,w,sz,Color(0,0,0,.82))
+	draw_string(font,a,str(s),align,w,sz,color)
+
+func copy(s,r,sz=16,color=DIM,align=HORIZONTAL_ALIGNMENT_CENTER):
+	draw_multiline_string(app.font,r.position+Vector2(0,sz),str(s),align,r.size.x,sz,
+		maxi(1,int(r.size.y/(sz*1.36))),color,TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE)
+
+func glint(at,r,color):
+	var tex=app.glow
+	draw_texture_rect(tex,Rect2(at-Vector2.ONE*r,Vector2.ONE*2*r),false,color)
+
+func bar(at,w,h,amount,col):
+	draw_rect(Rect2(at-Vector2(w*.5+1,1),Vector2(w+2,h+2)),Color("0b0913d9"))
+	draw_rect(Rect2(at-Vector2(w*.5,0),Vector2(w*clampf(amount,0,1),h)),col)
+
+func ring(at,r,color,width=1.4):
+	draw_arc(at,r,0,TAU,48,color,width,true)
+
+func shadow(at,w):
+	draw_set_transform(at,0,Vector2(1,.36))
+	draw_circle(Vector2.ZERO,w,Color("0c0a1399"))
+	draw_set_transform(Vector2.ZERO)
+
+const LIDS=[
+	[[102,31],[87,30,96],[76,32,87],[63,30,72],[58,31]],
+	[[60,17],[51,15,57],[45,15,51],[39,15,45],[36,17]],
+	[[100,28],[82,26,91],[78,28,88],[69,26,78],[60,28]],
+	[[103,32],[85,34,94],[74,35,86],[66,34,75],[57,32]]]
+
+func pose_region(key,rows,frame,foot,top,base,tilt,tint):
+	var tex=app.texture(key)
+	if not tex:return
+	var cell=tex.get_size()/Vector2(8,rows)
+	var source=Rect2(Vector2(frame%8,int(frame/8)+top)*cell,cell*Vector2(1,base-top))
+	source.position.x+=2
+	source.size.x-=4
+	draw_texture_rect_region(tex,Rect2(foot+Vector2(-39,-56+78*top)+tilt,Vector2(78,(base-top)*78)),source,tint)
+
+func actor(a,role,echo=false):
+	var at=Vector2(a[0],a[1])
+	var time=t+a[13]
+	var summon=role==1 and a[14]<a[6]
+	var age=a[14] if summon else a[6]
+	var kind="fixed" if summon else a[7]
+	var moving=a[4]
+	var acting=age>=0 and age<.36
+	var cue=.043 if kind=="auto" else .09 if kind=="fixed" and role==2 else [.068,.084,.072,.081][role]
+	var release=acting and age>=cue and age<(.183 if kind=="auto" else .245)
+	var prep=acting and age<cue and age>=cue*.33 and not moving and kind!="auto"
+	var tint=Color("a1eaffdc") if echo else Color.WHITE
+	var dir=int(a[2])%8
+	var feet=int(a[3])%8 if moving else dir
+	var idle=fposmod(time+role*.51,6.75+.64*role)
+	var accent=not moving and not acting and not app.reduce and idle>4. and idle<4.84
+	var row=2 if prep else 3 if release else 1 if accent or acting and age<.318 else 0
+	var pace=TAU*a[5]
+	var shift=sin(pace)*1.2 if moving else sin(time*1.45)*.57
+	var lift=sin(pace)*sin(pace)*1.82 if moving else 1.1*sin(time*2.95+role)
+	if app.reduce:
+		shift=0.
+		lift=0.
+	var delta=Vector2(shift,-lift)
+	var shoulder=Vector2.UP.rotated(dir*PI/4.)
+	if acting:
+		delta+=shoulder*2.8*sin(age*PI/.36)
+		glint(at+Vector2.UP*17+shoulder*23,28,Color(pigment(a[12]),.65))
+	shadow(at+Vector2(0,11),18)
+	if kind=="fixed" and release and not moving:
+		tile("cast-directions",8,4,role*8+(dir+4)%8,at+Vector2(0,-20),76,76,tint)
+	else:
+		var seam=.67 if role==1 else .64
+		var key=HERO[role]
+		var gait="puppeteer-conduct" if role==1 else key+("-stride" if moving else "-action")
+		var rows=12 if role==1 else 10 if moving else 4
+		var frame=feet+8*(int(a[5]*rows)%rows if moving else 0)
+		pose_region(gait,rows,frame,at,seam,1.,Vector2.ZERO,tint)
+		var upper=key+"-action"
+		var upper_rows=4
+		var index=dir+8*row
+		if role==1:
+			upper="puppeteer-conduct"
+			upper_rows=12
+			var flourish=4*pow(sin(PI*age/.36),2.) if acting else 0.
+			index=(feet if moving and not acting else dir)+8*(int(t*9+flourish)%12)
+		elif moving and not acting and feet==dir:
+			upper=gait
+			upper_rows=rows
+			index=frame
+		pose_region(upper,upper_rows,index,at,0.,seam+.04,delta,tint)
+		if not app.reduce and not moving and row==0 and dir>=2 and dir<=6 and not echo:
+			var blink=fposmod(time+role*.47,3.53+.28*role)
+			if blink>2.7 and blink<2.83:
+				var eye=LIDS[role][dir-2]
+				for ex in [eye[0],eye[2] if eye.size()==3 else 0]:
+					if ex:
+						var q=at+delta+Vector2(-39,-56)+Vector2(ex,eye[1])*78./(96. if role==1 else 160.)
+						draw_circle(q,1.6,Color("e3ab8a"))
+						line(q-Vector2(1.5,0),q+Vector2(1.5,0),Color("431e28"))
+	if echo:
+		bar(at-Vector2(0,63),46,3,a[8]/maxf(1,a[9]),AQUA)
+		bar(at-Vector2(0,69),46,2,a[10]/maxf(1,a[11]),GOLD)
+
+func monster(id:int,center,size,pose=0,dir=0,color=Color.WHITE,landed=false):
+	if id<6:tile(MONSTERS[id],4,2,pose,center,size,size,color,0,2)
+	elif id<14:tile("invaders",4,2,id-6,center,size,size,color,0,9)
+	else:
+		var key="crystal-clan" if id<26 else "crown-clan"
+		if id in [15,16,20,27,29,31,35,36,37]:
+			key="grounded" if landed else "flight-"+["front","se","side","ne","back"][abs(int(dir))%5]
+		tile(key,4,3,(id-14)%12,center,-size if dir<0 else size,size,color,0,22)
+
+func update_state(state):
+	g=state
+	t=g.get("time",0.0)
+	queue_redraw()
+
+# The same cell number refers to different items in the three original atlases.
+func draw_equipment(ordinary,vault,relic,pos,w):
+	if vault>=0:tile("treasury",6,4,int(vault),pos,w)
+	elif relic>=0:tile("reliquary",4,6,int(relic),pos,w)
+	elif ordinary>=0:tile("loot-relics",4,4,int(ordinary),pos,w)

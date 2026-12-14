@@ -1,0 +1,816 @@
+extends "res://painter.gd"
+var buttons=[]
+var last_hit=0
+var hit_pop=0.
+var last_mult=1.
+var rate_pop=0.
+var ratio_show=1.
+var shade=Color("0b0f20f1")
+var bronze=Color("a97b52")
+var seal=Color("433040")
+var last_click=0.0
+
+# Gold artwork from the 0.6h inline SVGs. Render the current speed with the game font.
+var glyphs={}
+const SYMBOLS={"speed":"""<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><defs>
+            <linearGradient id="speed-gilt" x2="0%" y2="100%">
+              <stop stop-color="#fffbdc"/><stop offset=".41" stop-color="#ffdc80"/><stop offset=".5" stop-color="#bf6f24"/><stop offset=".83" stop-color="#f4b340"/><stop offset="1" stop-color="#ffe4a2"/>
+            </linearGradient>
+            <linearGradient id="speed-brass" x2="0%" y2="100%">
+              <stop stop-color="#fff3ab"/><stop offset=".54" stop-color="#8c511c"/><stop offset="1" stop-color="#d99e4b"/>
+            </linearGradient>
+          </defs>
+          <path d="M6 23Q6 6 24 4Q42 6 42 23M9 30Q24 40 39 30" fill="none" stroke="url(#speed-brass)" stroke-width="1.8"/>
+          <path d="M24 2l3 4-3 4-3-4zM3 23l3-4 3 4-3 4zm36 0 3-4 3 4-3 4z" fill="url(#speed-gilt)"/>
+          <path d="M10 11l15 10-15 10 4-10zM23 11l15 10-15 10 4-10z" fill="url(#speed-gilt)" stroke="#ffd887" stroke-width=".9"/>
+          <path d="M12 13l11 8H15zm13 0 11 8h-8z" fill="#ffeda8" opacity=".7"/>
+          <path d="M11 35l5-5h16l5 5-3 9H14z" fill="#171022" stroke="url(#speed-brass)"/></svg>""","skip":"""<svg xmlns="http://www.w3.org/2000/svg" width="48" height="38" viewBox="0 0 48 38"><defs>
+            <linearGradient id="speed-gilt" x2="0%" y2="100%">
+              <stop stop-color="#fffbdc"/><stop offset=".41" stop-color="#ffdc80"/><stop offset=".5" stop-color="#bf6f24"/><stop offset=".83" stop-color="#f4b340"/><stop offset="1" stop-color="#ffe4a2"/>
+            </linearGradient>
+            <linearGradient id="speed-brass" x2="0%" y2="100%">
+              <stop stop-color="#fff3ab"/><stop offset=".54" stop-color="#8c511c"/><stop offset="1" stop-color="#d99e4b"/>
+            </linearGradient>
+          </defs>
+          <path d="M10 3h28l8 16-8 16H10L2 19Z" fill="#130e20" stroke="url(#speed-brass)" stroke-width="2"/>
+          <path d="M12 6h24l6 13-6 13H12L6 19Z" fill="#293045" stroke="#97734b"/>
+          <path d="M12 10l15 9-15 9 3-9Z M29 10h4v18h-4Z" fill="url(#speed-gilt)" stroke="#ffdf9a"/>
+          <path d="M24 1l3 3-3 3-3-3ZM24 31l3 3-3 3-3-3Z" fill="#98ffef" stroke="#497489"/></svg>"""}
+
+func emblem(action,r):
+	if not glyphs.has(action):
+		var img=Image.new()
+		if img.load_svg_from_string(SYMBOLS[action],3.0)!=OK:return
+		glyphs[action]=ImageTexture.create_from_image(img)
+	draw_texture_rect(glyphs[action],r,false)
+
+func hit_area(r,action,arg=null):
+	var hot=(app.nav==buttons.size()) if app.pad else r.has_point(app.pointing)
+	if action!="":buttons.append([r,action,arg])
+	return hot and action!=""
+
+func button(r,title,action,arg=null,icon=1,active=false):
+	var hot=hit_area(r,action,arg)
+	var edge=IVORY if hot else GOLD if active else Color("aa8864")
+	var fill=Color("835039") if active and hot else Color("593127") if active else Color("302d43") if hot else Color("14182aef")
+	if action=="":edge=Color("4c4650")
+	box(r,fill,edge,6,2 if hot or active else 1)
+	box(r.grow(-4),Color.TRANSPARENT,Color(edge,.33),4)
+	var size=minf(r.size.y-8,46)
+	if icon>=0:
+		var sheet="menu-relics"
+		if action in ["mute","pause"]:sheet="talent-relics"
+		elif icon==14:sheet="loot-relics"
+		elif icon>=16:
+			sheet="talent-relics"
+			icon-=16
+		var location=r.get_center() if title.is_empty() else r.position+Vector2(10+size*.5,r.size.y*.5)
+		var dest=Rect2(location-Vector2.ONE*size*.5,Vector2.ONE*size)
+		if action=="speed":
+			emblem(action,dest)
+			label(str(int(g.speed))+"×",dest.position.x,dest.position.y+.855*size,size,12,IVORY)
+		elif action=="skip":emblem(action,dest)
+		elif title=="返回":image("return-gate",dest)
+		else:tile(sheet,4,4,icon,location,size,size,Color.WHITE if action else DIM)
+	var offset=size+13 if icon>=0 else 0
+	var textsize=clampi(int((r.size.x-offset-9)/maxf(1,title.length()*.92)),12,21)
+	label(title,r.position.x+offset,r.get_center().y+textsize*.36,r.size.x-offset-5,textsize,IVORY if hot else (GOLD if active else DIM) if action else Color("848191"))
+	if active:
+		for dir in [-1,1]:
+			var p=r.get_center()+Vector2(r.size.x*.5*dir,0)
+			draw_colored_polygon(PackedVector2Array([p+Vector2(-5,0),p+Vector2(0,9),p+Vector2(5,0),p+Vector2(0,-9)]),edge)
+
+func crest(x,y,w):
+	line(Vector2(x-w/2,y),Vector2(x+w/2,y),Color(GOLD,.5))
+	for j in [-1,0,1]:
+		var p=Vector2(x+j*15,y)
+		var d=7 if j==0 else 3
+		draw_colored_polygon(PackedVector2Array([p+Vector2(-d,0),p+Vector2(0,d),p+Vector2(d,0),p+Vector2(0,-d)]),GOLD)
+
+func overlay(title,sub=""):
+	draw_rect(Rect2(-app.margin,0,1280+app.margin*2,720),Color("060716b8"))
+	box(Rect2(75,42,1130,636),shade,bronze,14,2)
+	box(Rect2(82,49,1116,622),Color.TRANSPARENT,Color("72533f"),9)
+	crest(640,68,232)
+	label(title,206,111,868,32,GOLD)
+	label(sub,160,146,960,17,AQUA)
+
+func back():
+	button(Rect2(103,69,141,47),"返回","menu" if g.has("player") else "home",null,12)
+
+func pages(count,per):
+	var last=maxi(0,ceili(count/float(per))-1)
+	app.page=min(app.page,last)
+	if last==0:return
+	button(Rect2(445,597,105,45),"上一頁","page" if app.page else "",-1,12)
+	label(str(app.page+1)+"  /  "+str(last+1),565,627,150,18,GOLD)
+	button(Rect2(730,597,105,45),"下一頁","page" if app.page<last else "",1,1)
+
+func _draw():
+	buttons.clear()
+	if not g.has("mode"):return
+	if not g.has("player"):
+		if app.screen=="roster":
+			# No menu backdrop behind the original four portrait cards.
+			draw_rect(Rect2(-app.margin,0,1280+2*app.margin,720),Color("080b15"))
+		else:
+			var zoom=1.0 if app.reduce else 1.+.009*sin(app.total_time*.45)
+			var scale_art=maxf(1.,(1280+2*app.margin)/1560.)*zoom
+			image("four-heroes-menu" if app.classic else "void-court",Rect2(640-780*scale_art,360-360*scale_art,1560*scale_art,720*scale_art))
+			if not app.reduce and not app.classic:menu_motion(scale_art)
+			if app.screen=="home":title()
+	else:
+		battle()
+		if app.screen!="" or g.mode!="playing":buttons.clear()
+		if app.screen=="":
+			match g.mode:
+				"paused":paused()
+				"reward","equipment":offer()
+				"shop":shop()
+				"win","lose":result_page()
+	match app.screen:
+		"roster":roster_page()
+		"settings":settings()
+		"pin","gold":keypad()
+		"academy":academy()
+		"library":library()
+		"inventory":inventory()
+		"report":report()
+		"import":import_page()
+		"guide":guide()
+		"replace","restart","confirm":confirm_page()
+	if g.trial:label("作者  ·  TEST MODE",5,712,158,13,AQUA)
+	if app.driver.save_failed:
+		label("其他視窗已更新存檔，請重新開啟遊戲" if app.driver.stale else "儲存失敗，請檢查儲存空間。",250,706,780,18,RED)
+		if not app.driver.stale and g.has("player"):button(Rect2(1034,673,188,44),"重試儲存","retry",null,10)
+
+func title():
+	for i in 48:
+		draw_rect(Rect2(16*i,0,16,720),Color(.019,.02,.064,.84*pow(1-i/48.,1.6)))
+	if not app.reduce:
+		for j in 46:
+			var q=Vector2(90+fposmod(j*289+33*sin(j+app.total_time),1100),686-fposmod(j*184+app.total_time*(22+j%15),630))
+			glint(q,3+j%5,Color(1,.57,.2,.3+.29*sin(j+app.total_time*2)))
+	label("C A S T L E    M A G I C     /     "+str(ProjectSettings.get_setting("application/config/version")),57,101,404,15,GOLD)
+	image("title-lettering",Rect2(56,120,419,219))
+	crest(265,365,374)
+	button(Rect2(77,399,375,68),"繼續守城" if g.slot else "開始守城","resume" if g.slot else "roster",null,0,true)
+	if g.slot:button(Rect2(77,478,375,49),"另開新局","replace",null,2)
+	var y=545 if g.slot else 488
+	button(Rect2(77,y,182,51),"天賦與技能","academy",null,11)
+	button(Rect2(270,y,182,51),"法術圖鑑","library",null,2)
+	button(Rect2(77,y+61,182,51),"敵人圖鑑","bestiary",null,3)
+	button(Rect2(1092,143,156,43),"操作指南","guide",null,8)
+	button(Rect2(270,y+61,182,51),"設定","settings",null,4)
+	button(Rect2(1092,90,156,43),"切換主圖","art",null,10)
+	box(Rect2(1068,28,184,46),shade,bronze,20)
+	tile("loot-relics",4,4,14,Vector2(1097,51),34)
+	label(str(int(g.profile.gold)),1118,58,114,18,GOLD)
+
+func roster_page():
+	overlay("選擇守城法師","先選擇角色，確認後出戰")
+	back()
+	for i in 4:
+		var selected=i==app.pick
+		var r=Rect2(114+i*266,173,253,346)
+		var hot=hit_area(r,"role",i)
+		var open=not i or g.trial or app.db.rolePurchases[i] in g.profile.owned
+		box(r,Color("191929"),GOLD if selected or hot else bronze,5,3 if selected else 1)
+		var tx=app.texture("hero-"+str(i))
+		draw_texture_rect_region(tx,Rect2(r.position+Vector2(6,6),Vector2(241,248)),Rect2(0,10,324,334),Color.WHITE if open else Color("77788c"))
+		if not open:
+			box(Rect2(r.position.x+25,373,203,43),shade,GOLD)
+			tile("loot-relics",4,4,14,Vector2(r.position.x+48,395),27)
+			label("150   ·   尚未解鎖",r.position.x+31,401,222,17,GOLD)
+		label(app.db.roster[i][0],r.position.x,464,253,24,GOLD)
+		label(app.db.roster[i][1],r.position.x,496,253,16,IVORY)
+	label(app.db.roster[app.pick][2],110,561,1060,17,AQUA)
+	var locked=app.pick!=0 and not g.trial and not app.db.rolePurchases[app.pick] in g.profile.owned
+	button(Rect2(500,589,280,60),"前往解鎖" if locked else "確認出戰","deploy",null,13,true)
+
+func settings():
+	overlay("設定",app.message if app.message else "音量按一下調高一級，最高後再按即靜音")
+	back()
+	button(Rect2(914,69,256,47),["1280 × 720","1920 × 1080","2560 × 1440"][app.display_preset],"resolution",null,3)
+	var opt=[[1,"一鍵出招",app.assist,"assist_opt"],[2,"選牌半速",app.slow,"slow_opt"],[9,"減少動態",app.reduce,"reduce"],[3,"全螢幕",DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN,"fullscreen"]]
+	for i in 4:
+		button(Rect2(202,186+89*i,385,66),opt[i][1]+("    開" if opt[i][2] else "    關"),opt[i][3],null,opt[i][0],opt[i][2])
+		if i<3:button(Rect2(686,186+89*i,385,66),["背景音樂","戰鬥音效","角色語音"][i]+"     "+str(roundi(100*app.score.gains[i]))+"%","volume",i,i+5)
+	button(Rect2(686,453,385,66),"語音    "+("日本語" if app.score.language=="ja" else "English"),"voice",null,10)
+	if not g.has("player"):
+		if app.driver.can_import():button(Rect2(649,568,317,55),"貼上網頁版金庫備份","read_vault",null,14)
+		button(Rect2(340,568,280,55),"退出作者試玩" if g.trial else "作者試玩","author" if g.trial else "pin",null,7)
+		if g.trial:button(Rect2(641,568,257,55),"調整測試金庫","gold",null,14)
+	else:
+		button(Rect2(370 if g.trial else 503,568,260,56),"查看操作","guide",null,10)
+		if g.trial:button(Rect2(650,568,260,56),"調整本局金幣","gold",null,14)
+
+func keypad():
+	overlay(("本局試玩金幣" if g.has("player") else "測試金庫") if app.screen=="gold" else "作者試玩",app.message)
+	button(Rect2(115,71,130,47),"返回","settings",null,12)
+	label(app.pin if app.screen=="gold" else "• ".repeat(app.pin.length()),406,216,468,32,AQUA)
+	for i in 12:
+		var k=(i+1)%11
+		button(Rect2(412+154*(i%3),246+92*int(i/3),138,76),("刪除" if i==9 else "確認" if i==11 else str(k)),("del" if i==9 else "pin_ok" if i==11 else "digit"),k,12 if i==9 else 13 if i==11 else -1,i==11)
+
+func guide():
+	overlay("守城指南","電腦版支援鍵鼠及手掣")
+	back()
+	var rows=[["移動","WASD 或方向鍵移動。站定每秒回復 3 HP。","左搖桿"],["選牌","點手牌或按 1–9，C 找牌型。再點一下取消該張。","右搖桿上選下取消，按 R3 找牌"],["施法","揀好牌後按空白鍵，移動滑鼠瞄準，左鍵確認。","按住 R2 瞄準，放手出牌"],["快捷","X 或右鍵取消。F 一鍵出牌，須在設定開啟。","B 取消，LT 一鍵出牌"],["固有技","Q 使用。宿敵按住蓄力，女主角自動操偶。","X 固有技，Y 查技能"],["其他技能","E 使用第二招，岩壁需選地點。R 放置已解鎖力場。","A 第二技，LB ＋ 下力場"],["商店與暫停","B 開商店，T 切換兩倍速，Esc 暫停或返回。","View 商店，Start 暫停"]]
+	for i in rows.size():
+		var y=201+56*i
+		line(Vector2(135,y+19),Vector2(1145,y+19),Color(bronze,.32))
+		label(rows[i][0],136,y,159,18,GOLD)
+		label(rows[i][1],313,y,600,17,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+		label(rows[i][2],868,y,283,16,AQUA)
+	label("選單手掣 B 確認、A 返回。勝負結算帶走 25% 金幣，放棄本局沒有獎勵。",130,629,1020,19,GOLD)
+
+
+func tabrow(tabs):
+	var width=1048./tabs.size()
+	for i in tabs.size():button(Rect2(116+i*width,163,width-8,45),tabs[i],"tab",i,([8,10,3,9,7] if tabs.size()==5 else [11,16,17,18,19,1])[i],app.chapter==i)
+
+func academy():
+	overlay("天賦與技能","金庫  "+str(int(g.profile.gold))+"     "+g.info)
+	back()
+	tabrow(["共同","主角","女主角","宿敵","跟班","角色解鎖"])
+	var ids=[]
+	for i in app.db.studies.size():
+		var s=app.db.studies[i]
+		if (5 if s.has("role") else int(s.get("hero",-1))+1)==app.chapter:ids.append(i)
+	var per=15
+	for j in mini(per,ids.size()-app.page*per):
+		var idx=ids[app.page*per+j]
+		var item=app.db.studies[idx]
+		var r=Rect2(117+138*(j%5),224+121*int(j/5),129,113)
+		var hot=hit_area(r,"inspect",idx)
+		var got=owned(item)
+		box(r,Color("132631") if got else INK,GOLD if hot or idx==app.examine else Color("49455a"))
+		if item.has("role"):tile("hero-skills",2,2,int(item.role),r.get_center()-Vector2(0,25),48)
+		elif item.has("column"):tile("specialty-"+str(int(item.hero)),5,4,int(item.column)*5+int(item.depth),r.get_center()-Vector2(0,25),49)
+		elif item.has("hero"):tile("talent-relics",4,4,int(item.hero),r.get_center()-Vector2(0,25),49)
+		else:image("academy-"+item.id,Rect2(r.get_center()-Vector2(25,50),Vector2(50,50)))
+		label(item.name,r.position.x,r.position.y+76,129,16,IVORY)
+		if not got:tile("loot-relics",4,4,14,r.position+Vector2(41,95),20)
+		label("已解鎖" if got else str(int(item.cost)),r.position.x+(0 if got else 13),r.position.y+101,129,14,AQUA if got else GOLD)
+	box(Rect2(824,224,337,355),Color("1c1c2c"),bronze)
+	if not app.examine in ids:app.examine=ids[0]
+	var k=app.db.studies[app.examine]
+	label(k.name,835,269,318,24,GOLD)
+	copy(k.detail,Rect2(843,293,297,103),18,IVORY)
+	if k.has("requires"):
+		var parent=""
+		for node in app.db.studies:
+			if node.id==k.requires:parent=node.name
+		label("前置 · "+parent,840,420,305,17,AQUA)
+	if k.has("branch"):label(k.branch+" · 第 "+str(int(k.depth)+1)+" 階",840,454,305,17,DIM)
+	var use=owned(k)
+	var equip=use and k.has("cd") and k.id!=g.profile.equipped
+	var msg=("裝備此招" if equip else ("已裝備" if k.id==g.profile.equipped else "已解鎖")) if use else ("解鎖   "+str(int(k.cost)))
+	button(Rect2(860,493,268,57),msg,"purchase" if not use or equip else "",k.id,13 if use else 14,true)
+	pages(ids.size(),per)
+
+func owned(item):
+	if item.has("role"):return g.trial or item.role==0 or app.db.rolePurchases[int(item.role)] in g.profile.owned
+	return item.id in g.profile.owned
+
+func library():
+	overlay("魔法圖鑑","出牌後整手更新。牌點由 3 至 2，主牌點數最高加傷 30%。")
+	back()
+	tabrow(["牌型射程","元素配方","魔物圖鑑","全場法術","角色施法"])
+	if app.chapter in [0,1]:
+		button(Rect2(867,596,291,46),"0.5g 示範影片（本機）","clip",app.chapter,10)
+	if app.chapter>=3:
+		reference_page()
+		return
+	var n=[8,15,app.db.enemySpecies.size()][app.chapter]
+	for j in mini(4,n-4*app.page):
+		var i=j+4*app.page
+		var y=226+88*j
+		var pos=Vector2(165,y+39)
+		var title=""
+		var sub=""
+		var desc=""
+		box(Rect2(114,y,1052,82),Color("181b2b"),Color("554653"))
+		match app.chapter:
+			0:
+				var key=["single","pair","triple","straight","flush","house","four","royal"][i]
+				var s=app.db.spells[key]
+				title=s.name+"  ·  "+str(int(s.cost))+" MP"
+				sub=["一張","兩張同點","三張同點","五張連號","同屬性五張","三條加一對","四張同點，可加一張","同屬性五張連號"][i]
+				desc=["窄直線 370","闊直線 365，兩段命中","三道直線散射，射程 405","S 形貫穿 500，命中後可彈跳一次。紫色沙塵暴加三風二土或二風三土可發動全場技。","範圍 425 內選點，全場攻擊並清除敵彈。水系直接發動 8 秒暴風雪。","射程 470 的扇形爆發","正北 300、350、400、450 由闊至窄逐段橫掃，近身有空隙。","全場四段並清除敵彈，水系發動暴風雪。"][i]
+				tile("augment-sigils",4,5,i,pos,69)
+			1:
+				var mat=app.db.spellMaterials[i+1]
+				title=mat.name
+				for b in 4:
+					if (i+1)&(1<<b):sub+=(" ＋ " if sub else "")+SUITS[b]
+				desc=["短延時餘燼爆破","短時間緩速","蒸汽遮蔽視線","短暫破甲","熔岩灼燒","泥流拖慢敵人","火山爆發","小幅擊退","烈風捲起燃燒","水龍捲吸引敵人","蒸汽風暴","沙塵遮蔽","熔岩風暴","大地洪流","四象共鳴"][i]
+				tile("volume-"+str(i+1),6,5,13,pos,75)
+			2:
+				var e=app.db.enemySpecies[i]
+				title=e.name
+				sub=SUITS[int(e.element)]+" 屬性   ·   弱 "+SUITS[int(app.db.weaknessOf[int(e.element)])]
+				desc=e.tactics
+				monster(i,pos,76)
+		label(title,226,y+35,292,20,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+		label(sub,226,y+62,300,16,AQUA,HORIZONTAL_ALIGNMENT_LEFT)
+		copy(desc,Rect2(530,y+11,611,68),15,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+	pages(n,4)
+
+func confirm_page():
+	overlay("放棄目前進度？","這局不會結算金幣。已經存入金庫的金幣和天賦會保留。")
+	tile("menu-relics",4,4,10,Vector2(640,300),162)
+	button(Rect2(339,468,287,66),"返回","home" if app.screen=="replace" else "menu",null,12,true)
+	button(Rect2(653,468,287,66),"確認放棄","roster" if app.screen=="replace" else "restart_ok" if app.screen=="restart" else "back","forfeit",6)
+
+func vacant_slot(i,at,radius):
+	var ink=Color("a89889")
+	if i==0:
+		for side in [-1,1]:
+			var v=Vector2(side,-1).normalized()
+			var cross=v.orthogonal()
+			var h=at-v*radius*.55
+			line(h-cross*radius*.43,h+cross*radius*.43,bronze,2)
+			line(at-v*radius,h,bronze,2.5)
+			line(h,at+v*radius,ink,2)
+	else:
+		draw_arc(at,radius*.91,0,TAU,7 if i==1 else 5,ink,1.6,true)
+
+func paused():
+	if app.inspected_slot>=0:
+		var i=app.inspected_slot
+		var item=g.gear[i]
+		var slot=["武器","防具","飾品"][i]
+		overlay(item[0] if item else slot+"欄",item[3]+" · "+slot if item else "尚未裝備")
+		if item:gear_icon(item,Vector2(640,295),144)
+		else:vacant_slot(i,Vector2(640,295),49)
+		copy(item[1] if item else "拾取後自動裝備",Rect2(299,400,682,109),22,IVORY)
+		button(Rect2(470,528,340,62),"繼續守城","pause",null,13,true)
+		return
+	overlay("暫停","第 %d 波   ·   擊倒 %d   ·   本局增幅 %d"%[g.wave,g.defeated,g.augments.size()])
+	for i in 3:
+		var k=g.gear[i]
+		var x=125+i*350
+		box(Rect2(x,185,332,150),INK,bronze)
+		if k:gear_icon(k,Vector2(x+46,232),62)
+		else:vacant_slot(i,Vector2(x+46,232),18)
+		label(k[0] if k else ["武器","防具","飾品"][i]+"欄空置",x+74,237,246,19,GOLD)
+		if k:copy(k[1],Rect2(x+16,266,300,64),15,IVORY)
+	for i in mini(13,g.augments.size()):
+		var a=g.augments[i]
+		sigil(int(a[2]),Vector2(171+i*78,384),55)
+	button(Rect2(118,449,263,58),"增幅與疲勞","inventory",null,1)
+	button(Rect2(395,449,476,58),"繼續守城","pause",null,13,true)
+	button(Rect2(884,449,268,58),"設定","settings",null,4)
+	button(Rect2(118,537,288,62),"儲存並離開","back","save",10)
+	button(Rect2(486,537,294,62),"重新開始","restart",null,2)
+	button(Rect2(856,537,296,62),"放棄本局","confirm",null,12)
+
+func inventory():
+	var fatigue=""
+	for i in 4:fatigue+=SUITS[i]+" "+str(int(g.fatigue[i]))+"   "
+	overlay("本局增幅","元素疲勞   "+fatigue+"   同屬性連用會降低傷害及 HIT 收益")
+	back()
+	for j in mini(8,g.augments.size()-app.page*8):
+		var a=g.augments[app.page*8+j]
+		var r=Rect2(112+(j%2)*532,172+int(j/2)*102,521,93)
+		box(r,INK,Color(a[3]))
+		sigil(int(a[2]),r.position+Vector2(54,46),68)
+		label(a[0],r.position.x+108,r.position.y+28,380,18,Color(a[3]),HORIZONTAL_ALIGNMENT_LEFT)
+		copy(a[1],Rect2(r.position+Vector2(107,36),Vector2(398,54)),15,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+	pages(g.augments.size(),8)
+	label("涉及元素各加 1 層，其餘減 1 層，上限 5。按牌數加權",118,645,1044,14,DIM)
+	label("第 0–5 層   ·   傷害 100 / 100 / 95 / 90 / 85 / 80%    ·    HIT 100 / 90 / 70 / 50 / 30 / 20%",118,664,1044,14,AQUA)
+
+func offer():
+	overlay("元素導流器" if g.choices.size()==4 else g.title,g.subtitle)
+	var n=g.choices.size()
+	var width=1032./maxi(n,1)
+	for i in n:
+		var option=g.choices[i]
+		var col=Color(option[2])
+		var parts=option[0].split("\n")
+		var r=Rect2(128+i*width,198,width-14,396)
+		var hot=hit_area(r,"choice",i)
+		var at=r.get_center()
+		box(r,INK.lightened(.095 if hot else .02),col,10,3 if hot else 1)
+		box(r.grow(-7),Color.TRANSPARENT,Color(col,.47))
+		glint(at-Vector2(0,92),130,Color(col,.37))
+		var icon=int(option[3])
+		if g.mode=="equipment":gear_icon(["","",icon,"",option[4],option[5]],at-Vector2(0,94),122)
+		else:sigil(icon,at-Vector2(0,94),122)
+		crest(at.x,377,width*.68)
+		label(parts[0],r.position.x+8,416,r.size.x-16,24,col)
+		copy("\n".join(parts.slice(1)),Rect2(r.position.x+19,433,r.size.x-38,140),17,IVORY)
+	label("點選一項繼續  ·  方向鍵切換  ·  Enter 確認",214,641,852,16,DIM)
+
+func shop():
+	overlay("城門商店","本局金幣  %d    ·    符鐵  %d"%[g.gold,g.shards])
+	for j in 2:
+		var x=148+510*j
+		box(Rect2(x,190,475,213),INK,bronze)
+		var row=g.shop[0][j]
+		if row[1]>=0 or row[2]>=0:gear_icon(["","",row[1],"",row[2],row[3]],Vector2(x+79,292),112)
+		else:tile("talent-relics",4,4,8+app.driver.rules.v_shopSlots.find(app.driver.rules.v_shopSlot),Vector2(x+79,292),84)
+		copy(row[0],Rect2(x+153,211,305,183),18,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+	label(g.shop[1],120,447,1040,16,AQUA)
+	var n=g.choices.size()
+	for i in n:
+		var opt=g.choices[i]
+		var per=mini(n,4)
+		var width=1020./per
+		button(Rect2(130+width*(i%per),484+int(i/per)*74,width-12,60),opt[0],"" if opt[1] else "choice",i,([12,13] if n==2 else [24,25,26,29,28,6,12])[i])
+
+func result_page():
+	overlay("裂縫已封閉" if g.mode=="win" else "守城失敗","第 %d 波    ·    Lv %d    ·    擊倒 %d    ·    出牌 %d 次"%[g.wave,g.level,g.defeated,g.played])
+	tile("loot-relics",4,4,14,Vector2(640,285),170)
+	label("帶走  +%d 金幣"%g.income,128,419,1024,34,GOLD)
+	label("本局餘額 %d   ×   25%%       金庫現有 %d 金幣"%[g.gold,g.profile.gold],100,466,1080,19,AQUA)
+	button(Rect2(167,543,301,63),"再守一局","restart_ok",null,2,true)
+	button(Rect2(489,543,301,63),"戰況與傷害","report",null,10)
+	button(Rect2(810,543,301,63),"返回主選單","back","forfeit",12)
+	var detail="成功守住" if g.mode=="win" else ("法師倒下" if g.gate else "城門失守")
+	label("%s  ·  %s    %02d:%02d   ·   城門 %d%%   ·   最佳守住 %d 波"%[app.db.roster[int(g.role)][0],detail,int(t/60),int(t)%60,g.gate,g.profile.best[int(g.role)]],153,502,974,18,IVORY)
+
+const EMBLEM=["fire","water","earth","wind"]
+const GUIDE={"single":"ffd88e","pair":"76dcff","triple":"d2a0ff","straight":"72efb8","flush":"ffa6cd","house":"ff926d","four":"93aaff","royal":"f5f895"}
+func card(id:int,at:Vector2,angle,alpha,selected=false,valid=true,hint="",seal=false):
+	var rank=int(id/4)
+	var suit=id%4
+	var c=Color(["ad301d","22608f","725024","216751"][suit])
+	var accent=pigment(1<<suit)
+	if selected:glint(at,88,Color(accent,.7))
+	draw_set_transform(at,angle,Vector2.ONE*hand_scale())
+	var paper=Rect2(-36,-46,72,92)
+	var tint=Color(1,1,1,alpha)
+	box(paper.grow(1),Color("352319",alpha),Color(IVORY if selected else bronze,alpha),5,2)
+	var art=app.paper(id)
+	if art:
+		var rect=Rect2(0,0,art.get_width(),art.get_height()) if id==51 else Rect2(rank*184,suit*236,184,236)
+		draw_texture_rect_region(art,paper,rect,tint)
+	var face=["3","4","5","6","7","8","9","10","J","Q","K","A","2"][rank]
+	var ink=alpha if valid else alpha*.55
+	draw_string(app.font,Vector2(-34,-23),face,HORIZONTAL_ALIGNMENT_CENTER,26,22,Color(c,ink))
+	image(EMBLEM[suit],Rect2(-28,-21,16,16),Color(1,1,1,ink))
+	if seal:tile("device-sigils",4,4,suit,Vector2(-21,1),15)
+	if hint!="":
+		var edge=Color(GUIDE[hint],alpha)
+		draw_rect(Rect2(-36,-45,4,90),edge)
+		draw_rect(Rect2(-32,-45,4,90),Color(edge,.32*alpha))
+	if selected:
+		box(paper.grow(2),Color.TRANSPARENT,accent,5,3)
+		box(paper.grow(4),Color.TRANSPARENT,IVORY,6,1)
+	draw_set_transform(Vector2.ZERO)
+
+func over_object(pos):
+	if absf(g.player[0]-pos.x)<63 and g.player[1]>pos.y-67:return true
+	for list in [g.clones,g.units,g.towers,g.bullets,g.mortars,g.drops]:
+		for a in list:
+			if absf(a[0]-pos.x)<55 and a[1]>pos.y-63:return true
+	return false
+
+# Match the web cap of 90 * .78 px at 1080p. Maintain that logical size
+# above 1080p so the corner ranks remain legible on a higher-density display.
+func hand_scale():
+	var pixel_scale=clampf(get_window().size.y/720.,1.,1.5)
+	return minf(1280*.063,90./pixel_scale)*.78/72.
+
+func hand_position(k,frac,n):
+	var scale=hand_scale()
+	var dx=minf(42,332./maxf(1,n-1))
+	return Vector2(1025+app.margin+k*dx,700-scale*(53+13*(1-frac*frac)))
+
+func hand():
+	var age=t-g.release.time if g.release else 1.
+	for i in g.hand.size():
+		var v=g.hand[i]
+		var k=i-(g.hand.size()-1)*.5
+		var frac=k/maxf(1.,(g.hand.size()-1)*.5)
+		var pos=hand_position(k,frac,g.hand.size())
+		if v[1]:pos.y-=19
+		var hot=hit_area(Rect2(pos-Vector2(36,50)*hand_scale(),Vector2(72,105)*hand_scale()),"select",i)
+		var focus=(app.pad and app.cursor==i) or (not app.pad and hot and (app.pointing.x<pos.x+2 or i+1==g.hand.size()))
+		if focus:pos.y-=8
+		var opacity=.55 if over_object(pos) and not focus else 1.
+		if not app.reduce and age<.5 and not focus and not v[1]:
+			var f=smoothstep(i*.013,.30+i*.013,age)
+			opacity*=.32+.68*f
+			pos.y+=8*(1.-f)
+			if f>0 and f<1:glint(pos+Vector2(-19,-24),23,Color(IVORY,sin(f*PI)*.65))
+		card(int(v[0]),pos,frac*.145,opacity,v[1] or focus,v[2] or v[1],v[3],v[4])
+	if not g.release or app.reduce:return
+	var total=g.release.hand.size()
+	for i in total:
+		var id=int(g.release.hand[i])
+		var k=i-(total-1)*.5
+		var frac=k/maxf(1.,(total-1)*.5)
+		var pos=hand_position(k,frac,total)
+		var index=g.release.used.find(id)
+		if index==-1:
+			var ghost=smoothstep(.0,.39,age)
+			pos.y-=19*ghost
+			if not over_object(pos):card(id,pos,frac*.145,.50*(1.-ghost))
+			continue
+		var u=clampf((age-index*(.035 if g.release.get("type")=="straight" else .014))/.39,0,1)
+		var lift=22 if absf(g.player[0]-pos.x)<91 else 48
+		pos.y-=19+lift*smoothstep(0,.78,u)
+		if u>=1. or over_object(pos):continue
+		var alpha=1.-smoothstep(.14,1.,u)
+		card(id,pos,frac*.145,alpha)
+		var m=1<<(id%4)
+		var pos2=pos+Vector2(0,30-60*u)
+		tile("volume-"+str(m),6,5,int(u*29),pos2,68,74,Color(1,1,1,sin(PI*u)*.72))
+
+
+func orb(x,val,ratio,ink,caption):
+	var pos=Vector2(x,671)
+	draw_circle(pos,38,Color("120e20"))
+	ring(pos,36,GOLD,2)
+	ring(pos,32,bronze,1)
+	var h=clampf(ratio,.001,.999)
+	var phase=acos(1-2*h)
+	var pts=PackedVector2Array()
+	for j in 37:
+		pts.append(pos+Vector2.DOWN.rotated(phase*(j/18.-1))*31)
+	if not app.reduce and h>.05 and h<.95:
+		var top=pts[0].y
+		var r=sin(phase)*31
+		var d=signf(pts[-1].x-pos.x)
+		for i in range(1,15):
+			var u=i/15.
+			pts.append(Vector2(pos.x+d*r*(1-2*u),top+sin(t*3.+x+7*u)*2.2*sin(PI*u)))
+	draw_colored_polygon(pts,Color(ink))
+	glint(pos+Vector2(-5,-14),25,Color(IVORY,.28))
+	label(val,x-35,674,70,20,IVORY)
+	label(caption,x-35,693,70,12,IVORY)
+
+func shortcut(y,action,key,caption,index,cd=0):
+	var r=Rect2(1190+app.margin,y,71,71)
+	var hot=hit_area(r,action)
+	if app.detail:hot=app.guide_actions()[app.guide_pos%app.guide_actions().size()]==action
+	box(r,INK,IVORY if hot else GOLD,9,2)
+	var art={"assist":"assist-cast","find":"find-hand","cancel":"cancel-hand"}
+	if action=="extra" and not g.extraId:tile("talent-relics",4,4,11,r.get_center(),56)
+	elif action=="extra" and g.extraId:image("academy-"+g.extraId,r.grow(-3))
+	elif action in art:image(art[action],r.grow(-3))
+	else:
+		tile("hero-skills" if action=="skill" else "menu-relics",2 if action=="skill" else 4,2 if action=="skill" else 4,index,r.get_center(),61)
+	if cd>0:
+		box(r.grow(-3),Color("0b0918aa"),Color.TRANSPARENT)
+		label(str(ceili(cd)),1190+app.margin,y+41,71,25,IVORY)
+	box(Rect2(1186+app.margin,y+47,25,24),INK,bronze,4)
+	label(key,1186+app.margin,y+65,25,15,GOLD)
+	if hot or (action=="skill" and app.held and not app.detail):
+		hover_tip(action,y,caption)
+
+func battle():
+	var clock=app.total_time
+	if g.hit!=last_hit:
+		last_hit=g.hit;hit_pop=clock
+	if g.ratio!=last_mult:
+		if floorf(g.ratio*2)>floorf(last_mult*2):
+			ratio_show=g.ratio;rate_pop=clock
+		last_mult=g.ratio
+	var kick=clampf(1-(clock-hit_pop)*5,0,1) if not app.reduce else 0
+	button(Rect2(16-app.margin,15,57,50),"","pause",null,4)
+	button(Rect2(81-app.margin,15,63,50),"","mute",null,6 if app.muted else 5)
+	button(Rect2(152-app.margin,15,57,50),"","speed",null,9,g.speed>1)
+	image("combo-crest",Rect2(9-app.margin,83,206,98))
+	combo_type("HIT",132-app.margin,100,19,92,true)
+	combo_type(str(int(g.hit)),132-app.margin,129,30+kick*10,112,false)
+	bar(Vector2(132-app.margin,145),110,2,(int(g.hit)%20)/20.,GOLD)
+	combo_type("×%.2f"%g.ratio,132-app.margin,158,21,103,true)
+	if rate_pop>0 and clock-rate_pop<.7:
+		var a=(clock-rate_pop)/.7
+		var swell=1. if app.reduce else 1.-.37*exp(-a*9.)*cos(19*a)
+		combo_type("×%.1f"%ratio_show,640,326,139*swell,586,true,.30*minf(1.,(1.-a)*2.3))
+	label("第 %d 波    %02d:%02d"%[g.wave,int(t/60),int(t)%60],410,42,460,20)
+	if g.trial and not g.transition and g.wave<60:button(Rect2(768,17,118,37),"跳波  N","skip",null,1)
+	var odds=app.driver.rules.v_biasText()
+	if odds:label(odds,9-app.margin,202,206,16,AQUA)
+	if g.fields:
+		var line_items=[]
+		for f in g.fields:
+			var style=app.driver.rules.v_fieldStyles.get(f[0])
+			if style:line_items.append("%s  %ds"%[style[0],maxi(0,ceili(style[2]-f[1]))])
+		label("   ".join(line_items),248,187,784,16,AQUA)
+	if g.mask:
+		box(Rect2(408,54,464,41),Color("0d0b1c91"),Color(pigment(g.mask),.72),7)
+		var s=g.castName+"    "+g.hint if g.type else "繼續揀牌"
+		if not g.type and g.hand:
+			for v in g.hand:
+				if v[3]!="":
+					s="跟光揀"+app.db.spells[v[3]].name+"   ·   %d MP"%app.db.spells[v[3]].cost
+					break
+		label(app.db.spellMaterials[int(g.mask)].name+"   ·   "+s,409,81,462,17,pigment(g.mask))
+		label("   ".join(g.hintCards)+("   +%d%%"%roundi(100*g.ratioBonus) if g.ratioBonus else ""),377,116,526,15,IVORY)
+	if g.slow:
+		draw_rect(Rect2(-app.margin,0,1280+app.margin*2,720),Color("75dafa37"),false,6)
+		label("慢速   × 0.5",869,80,150,16,AQUA)
+	if g.notice:label(g.notice,282,154,716,17,GOLD)
+	# Scale the complete coin control about its left centre, including the hit box.
+	var coin_scale=.7
+	var coin_size=Vector2(151,60)*coin_scale
+	var coin=Rect2(Vector2(18-app.margin,670-coin_size.y*.5),coin_size)
+	var pointed=hit_area(coin,"shop")
+	var amount=str(int(g.gold))
+	box(coin,Color("302d43") if pointed else Color("14182aef"),IVORY if pointed else bronze,5,1)
+	box(coin.grow(-2.8),Color.TRANSPARENT,Color(GOLD,.29),3)
+	tile("loot-relics",4,4,14,coin.position+Vector2(33,30)*coin_scale,46*coin_scale)
+	var digits=15 if amount.length()<7 else 12
+	label(amount,coin.position.x+40,coin.get_center().y+digits*.36,60,digits,IVORY if pointed else GOLD)
+	for i in g.gear.size():
+		var a=g.gear[i]
+		var r=Rect2(coin.end.x+12+58*i,646,48,48)
+		var hover=hit_area(r,"equipment_detail",i)
+		box(r,INK,IVORY if hover else bronze)
+		if a:gear_icon(a,r.get_center(),45)
+		else:vacant_slot(i,r.get_center(),14)
+	orb(546,str(ceili(g.player[8])),g.player[8]/g.player[9],"9b1732","HP")
+	orb(734,"%d/%d"%[g.mana,g.maxMana],g.mana/float(g.maxMana),"174ba0","MP")
+	label("Lv. %d"%g.level,586,654,108,16,GOLD)
+	bar(Vector2(640,663),92,5,g.xp,AQUA)
+	label("城門 %d%%"%ceili(g.gate),580,689,120,16,IVORY)
+	if app.peek_range and g.role==3 and g.units.is_empty():
+		ring(Vector2(g.player[0],514),g.towerReach,Color(AQUA,.76),2)
+	if not g.transition:
+		var warn=app.driver.rules.v_game
+		if warn.get("intermission")!=null:label("本波已清場",410,186,460,25,GOLD)
+	hand()
+	shortcut(18,"skill","Q",g.roleTitle+"  Lv.%d"%g.tier,int(g.role),g.wait if g.role==0 else 0)
+	if g.role>=1:
+		box(Rect2(1215+app.margin,67,49,23),INK,bronze,4)
+		label("自動" if g.role==1 else "%d/%d"%[g.charge,g.cap],1216+app.margin,84,47,14,AQUA)
+	shortcut(105,"extra","E",g.extra if g.extra else "未裝備第二技能",6 if g.extra else 11,g.extraWait)
+	if g.role>=2 and g.chargeWait>0:label("%.1f"%g.chargeWait,1163+app.margin,45,41,15,GOLD)
+	if g.projector:shortcut(191,"field","R","元素力場",5,g.zoneWait)
+	if app.assist:shortcut(279,"assist","F","一鍵出牌",2,g.cool)
+	shortcut(368,"find","C","找牌型",4)
+	shortcut(457,"cancel","X","取消選牌",12)
+	if g.type:label("左鍵施法   ·   右鍵取消" if g.aim else "SPACE   瞄準",770+app.margin,552,390,16,AQUA)
+	var current=app.driver.rules.v_game.siege
+	var remaining=(current.get("protectUntil") if g.role==1 else current.get("phaseEnd") if g.role==2 else null)
+	if remaining and remaining>t:label(("護城 " if g.role==1 else "虛化 ")+str(ceili(remaining-t))+"s",589,597,102,16,AQUA)
+	if g.role==2 and g.guard:label("護盾 %d"%g.guard,492,619,107,15,AQUA)
+	if g.wave<=3 and app.assist and not g.notice and not g.mask and t<8:
+		label("多用不同牌型。重複單張或一對，法術威力會下降。",270,94,740,17,GOLD)
+	if g.transition:
+		var step=int(g.transition.chapter)
+		if not app.reduce:invasion(step,g.transition.elapsed)
+		draw_rect(Rect2(-app.margin,0,1280+app.margin*2,720),Color("0a0c1a83"))
+		crest(640,261,399)
+		label("第 %d 章"%(step+1),350,307,580,22,AQUA)
+		label(app.db.chapters[step],226,375,828,43,GOLD)
+		buttons.clear()
+		button(Rect2(1023,616,186,57),"略過  SPACE","skip",null,1)
+
+
+const WEATHER=[
+	["天火雨","火同花  ·  3 MP","6 秒內火雨逐漸加強。施放時清除場上遠程攻擊。",1],
+	["暴風雪","水同花或水同花順","不用增幅。全場 8 秒低傷，地面怪減速 50%。",2],
+	["裂地震波","土同花  ·  3 MP","地面破裂，推遲敵軍射擊和攻城。",4],
+	["逆風嘯","風同花  ·  3 MP","旋風全場移動 4 秒，出招及每秒清彈。",8],
+	["沙塵暴","專屬紫增幅及土風蛇","兩土三風或三土兩風。8 秒致盲，地面怪減速 20%。",12],
+	["焚天星雨","火同花順  ·  5 MP","全場四段，按尾牌加傷，附加餘燼。",1],
+	["地脈崩裂","土同花順  ·  5 MP","全場四段，按尾牌加傷，短時間破甲。",4],
+	["白虎風暴","風同花順  ·  5 MP","全場四段，按尾牌加傷，小幅擊退。",8]]
+const TECH=[
+	["主角","幻影分身","分身在側後方出現，複製施放時的能力、裝備及增幅。獨立 HP，造成 90% 傷害，承傷 110%，同步跟牌。",0],
+	["女主角","超頻操偶","沿牆巡守 18 個身位，射程 450。火找密集敵群、水追快敵、土打重甲、風優先對空。五張牌使對應傀儡超頻 3 秒，射程 550、攻速加 50%。",1],
+	["宿敵","元素地雷","短按投到牆前，蓄力最遠 400。碰雷往北彈 112，直到空位或邊界。投一格 1 枚，紫增幅 3 枚，配倍化 6 枚。",2],
+	["跟班","元素戰塔","短按在牆前架塔，長按查射程。向敵人出牌指揮照射，最多 11 跳。空地出牌封鎖路線。Lv.2 起每塔獨立減傷 60–80%。",3],
+	["緊急護城","城牆前 150 內有 5 敵","全隊攻速加 40%，普攻對周圍 72 內其他目標追加 25%。持續 5 秒，冷卻 15 秒。",1],
+	["傀儡合擊","基礎傀儡限定","相距 200 內有同伴可命中同一敵人，30% 合擊。先打 150%，半徑 300 再爆 100%，冷卻 2 秒。進階傀儡獨立行動。",1],
+	["虛空反饋","蓄滿元素雷攔兩發普通彈","命中每次回盾 4 點，每秒最多 14 點，上限為 HP 的 35%。14 秒未命中才衰減。HP 低於 25% 虛化 3 秒並補至 6 格。",2],
+	["連鎖爆破","相距 180 內的蓄滿地雷","最多四爆，順序為 150%、135%、120%、105%。每秒增加基礎半徑的 10%，5 秒長滿。",2]]
+func reference_page():
+	var data=WEATHER if app.chapter==3 else TECH
+	for j in 4:
+		var row=data[4*app.page+j]
+		var y=222+91*j
+		box(Rect2(114,y,1052,87),Color("181b2b"),Color("554653"))
+		var p=Vector2(164,y+43)
+		if app.chapter==3:tile("volume-"+str(row[3]),6,5,14,p,80)
+		else:tile("hero-skills",2,2,row[3],p,69)
+		label(row[0],215,y+34,292,20,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+		label(row[1],215,y+63,310,16,AQUA,HORIZONTAL_ALIGNMENT_LEFT)
+		copy(row[2],Rect2(522,y+7,620,77),16,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+	pages(8,4)
+
+func hover_tip(action,y,caption):
+	var d=""
+	match action:
+		"skill":
+			d=TECH[int(g.role)][2]
+			if g.role==3:d="射程 %d　每 %.2f 秒照射。"%[g.towerReach,app.driver.rules.v_towerInterval(app.driver.rules.v_game.siege)]+d
+		"extra":d=g.extraDetail if g.extra else "在天賦與技能解鎖並裝備。"
+		"field":d="最多兩座。兩個不同元素注入交界處會觸發融合。"
+		"assist":d="優先打出所選牌型，未選時自動找牌對敵施法。"
+		"cancel":d="取消手牌、蓄力或瞄準，恢復正常時間。"
+		"find":d="選出可用牌型，再按可切換。按空白鍵開始瞄準。"
+	var r=Rect2(787+app.margin,minf(362,y+2),388,148)
+	box(r,shade,bronze,7,2)
+	label(caption,r.position.x+18,r.position.y+32,350,19,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+	copy(d,Rect2(r.position+Vector2(18,42),Vector2(353,98)),15,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+
+func menu_motion(zoom):
+	var clock=app.total_time
+	var factor=Vector2(1560./1881.,720./836.)*zoom
+	var base=Vector2(640,360)-Vector2(780,360)*zoom
+	for entry in [[937,190,183,-.24,.49,.28,AQUA],[985,390,62,1.04,.66,-1.1,GOLD],[657,478,75,-1.19,.50,.88,GOLD]]:
+		var at=base+Vector2(entry[0],entry[1])*factor
+		glint(at,105,Color(entry[6],.22+.09*sin(3*clock)))
+		draw_set_transform(at,entry[3],factor*Vector2(1,entry[4]))
+		for j in 12:
+			var a=clock*entry[5]+TAU*j/12.
+			draw_arc(Vector2.ZERO,entry[2],a+.05,a+.44,12,Color(entry[6],.63),2,true)
+			draw_circle(Vector2.from_angle(a)*entry[2],4,IVORY)
+		draw_set_transform(Vector2.ZERO)
+	for j in 4:
+		var u=fposmod(clock*.68+.27*j,1.)
+		var pt=Vector2(1512+20*j,68-5*j).lerp([Vector2(1489,230),Vector2(1543,267),Vector2(1582,255),Vector2(1662,284)][j],u)
+		glint(base+pt*factor,21,GOLD)
+	for lid in [[1383,341,30,-.44,0,4.76],[1335,369,19,-.59,0,4.76],[1665,118,22,-.47,1.7,5.2],[1641,135,11,-.61,1.7,5.2],[1178,157,19,-.36,3.3,4.47],[780,448,14,-.56,2.8,6.1]]:
+		var u=fposmod(clock+lid[4],lid[5])
+		if u>.18:continue
+		var depth=sin(PI*u/.18)
+		draw_set_transform(base+Vector2(lid[0],lid[1])*factor,lid[3],factor*lid[2])
+		draw_rect(Rect2(-.48,-.21,.96,.47*depth),Color("db966e"))
+		line(Vector2(-.48,.4*depth-.2),Vector2(.48,.4*depth-.2),Color("491b20"),.08)
+		draw_set_transform(Vector2.ZERO)
+
+func invasion(step,age):
+	var k=smoothstep(0,.8,age)*(1.-smoothstep(2.5,4.3,age))
+	if k<=0:return
+	var p=Vector2(640,153)
+	var c=pigment([0,2,1,8,4,10][step])
+	glint(p,220,Color(c,.5*k))
+	for i in 18:
+		var r=Vector2.from_angle(TAU*i/18.+age*.54*step)
+		var v=p+r*Vector2(390,112)*(1.-.65*k)
+		line(v,v+r*Vector2(102,24)*k,Color(c,.56*k),2.3)
+		glint(v,22,Color(c,k))
+	monster([0,8,12,13,25,37][step],p,135+55*k,int(age*10)%4,0,Color(1,1,1,k))
+
+func gear_icon(a,pos,w):
+	draw_equipment(a[2],a[4],a[5],pos,w)
+
+func sigil(index,pos,w):
+	if index in [44,45]:tile("siege-legends",2,1,index-44,pos,w)
+	elif index>=32:tile("treasury",6,4,index-32,pos,w)
+	elif index>=20:tile("device-sigils",4,4,index-20,pos,w)
+	else:tile("augment-sigils",4,5,index,pos,w)
+
+
+func report():
+	var damage=app.driver.rules.v_game.damageTotals.items.duplicate()
+	damage.sort_custom(func(a,b):return a[1]>b[1])
+	var total=0.
+	for row in damage:total+=row[1]
+	var equipment=[]
+	for item in g.gear:
+		if item:equipment.append(item[0])
+	overlay("戰況與傷害","裝備   ·   "+("、".join(equipment) if equipment else "未裝備"))
+	back()
+	label("總傷害  %d"%roundi(total),128,193,612,23,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+	label("本局增幅  %d"%g.augments.size(),775,193,358,23,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+	var counts={}
+	for a in g.augments:counts[a[0]]=counts.get(a[0],0)+1
+	var names=counts.keys()
+	var n=app.page*8
+	for i in 8:
+		var y=226+46*i
+		if n+i<damage.size():
+			var a=damage[n+i]
+			var frac=a[1]/maxf(1.,total)
+			bar(Vector2(425,y+9),590,5,frac,GOLD)
+			label(a[0],130,y,352,17,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+			label("%d   ·   %d%%"%[roundi(a[1]),roundi(100*frac)],482,y,240,17,AQUA,HORIZONTAL_ALIGNMENT_RIGHT)
+		if n+i<names.size():
+			var key=names[n+i]
+			label(key+(" × %d"%counts[key] if counts[key]>1 else ""),775,y,375,17,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+	pages(maxi(damage.size(),names.size()),8)
+
+func import_page():
+	var p=app.proposed.profile
+	overlay("帶入網頁版金庫","只會寫入這部電腦的全新玩家金庫。網頁版繼續獨立存檔。")
+	tile("loot-relics",4,4,14,Vector2(640,256),128)
+	label("金幣  %d   ·   已購項目  %d"%( [p.gold,p.owned.size()] ),141,364,998,27,GOLD)
+	label("四角最佳波數   %d  /  %d  /  %d  /  %d"%p.best,145,416,990,20,AQUA)
+	label("只帶入長期進度，未完的一局仍可在網頁版繼續。請先核對金額。",140,469,1000,18,IVORY)
+	button(Rect2(339,532,287,66),"取消","settings",null,12)
+	button(Rect2(653,532,287,66),"確認匯入","accept_vault",null,14,true)
+
+func combo_type(text,x,y,height,width,gold,opacity=1.):
+	var letters=app.texture("combo-letters")
+	var crop={".":[21,24],"I":[3,36],"H":[0,63],"T":[0,61]}
+	var count=0
+	for c in text:count+=crop.get(c,[0,59])[1]
+	var k=minf(height/84.,width/float(count))
+	var left=x-count*k*.5
+	for c in text:
+		var glyph=crop.get(c,[0,59])
+		var uv=Rect2("0123456789×.HIT".find(c)*144+glyph[0]*2,168 if gold else 0,glyph[1]*2,168)
+		draw_texture_rect_region(letters,Rect2(left,y-42*k,glyph[1]*k,84*k),uv,Color(1,1,1,opacity))
+		left+=glyph[1]*k

@@ -1,0 +1,689 @@
+extends Node2D
+var driver=preload("res://combat.gd").new()
+var score=preload("res://score.gd").new()
+var hud=preload("res://hud.gd").new()
+var layers=[]
+var g:Dictionary
+var db:Dictionary
+var images={}
+var root=""
+var font:Font
+var glow:GradientTexture2D
+var screen="home"
+var pointing=Vector2(640,275)
+var commands=[]
+var assist=false
+var slow=true
+var reduce=false
+var peek_range=false
+var pick=0
+var page=0
+var chapter=0
+var examine=-1
+var inspected_slot=-1
+var cursor=-1
+var held=false
+var hold_at=0.
+var detail=false
+var guide_pos=0
+var wall_pad=false
+var paper_views={}
+var mouse_start=Vector2.ZERO
+var drag=false
+var deselect=-1
+var bench_mode=false
+var sample_tick=0
+var pad=false
+var nav=0
+var stick_latch=false
+var pin=""
+var opts=ConfigFile.new()
+var test=false
+var test_clock=0
+var test_part=-1
+var last_us=0
+var start_us=0
+var test_data=[]
+var import_text=""
+var proposed={}
+var muted=false
+var display_preset=0
+const SIZES=[Vector2i(1280,720),Vector2i(1920,1080),Vector2i(2560,1440)]
+var message=""
+var cachedir=""
+var margin=0.
+var classic=false
+var load_score=0.
+var frugal=false
+var total_time=0.0
+var loader=Thread.new()
+var waiting=Mutex.new()
+var pending=[]
+var stop_load=false
+
+func _ready():
+	test=OS.get_cmdline_user_args().has("--native-test")
+	get_tree().auto_accept_quit=false
+	get_window().min_size=Vector2i(800,450)
+	Engine.max_fps=120
+	g=driver.open(test)
+	if driver.failed!="":
+		push_error(driver.failed)
+		OS.alert(driver.failed,"鋤DEE魔法守城")
+		get_tree().quit(1)
+		return
+	db=driver.database
+	root=driver.path+"assets/"
+	if OS.has_feature("editor") and not DirAccess.dir_exists_absolute(root):root=ProjectSettings.globalize_path("res://../assets/")
+	var face=FontFile.new()
+	if face.load_dynamic_font(driver.path+"noto.otf")==OK:font=face
+	else:
+		var f=SystemFont.new()
+		f.font_names=PackedStringArray(["Microsoft JhengHei","Noto Sans CJK TC","PingFang TC"])
+		font=f
+	glow=GradientTexture2D.new()
+	glow.width=96;glow.height=96
+	glow.fill=GradientTexture2D.FILL_RADIAL
+	glow.fill_from=Vector2(.5,.5);glow.fill_to=Vector2(.5,0)
+	var grad=Gradient.new()
+	grad.offsets=PackedFloat32Array([0,.13,.38,1])
+	grad.colors=PackedColorArray([Color.WHITE,Color(1,1,1,.67),Color(1,1,1,.20),Color(1,1,1,0)])
+	glow.gradient=grad
+	add_child(score)
+	score.configure(driver.path)
+	if not test and opts.load("user://settings.ini")==OK:
+		assist=opts.get_value("pc","assist",false)
+		slow=opts.get_value("pc","slow",true)
+		muted=opts.get_value("pc","muted",false)
+		AudioServer.set_bus_mute(0,muted)
+		classic=opts.get_value("pc","classic",false)
+		reduce=opts.get_value("pc","reduce",false)
+		score.language=opts.get_value("pc","voice","ja")
+		score.gains=opts.get_value("pc","volume",[.38,.57,.67])
+	if not test and DisplayServer.get_name()!="headless":
+		var px=DisplayServer.screen_get_size(get_window().current_screen)
+		var best=2 if px.x>=2560 and px.y>=1440 else (1 if px.x>=1920 and px.y>=1080 else 0)
+		display_preset=clampi(opts.get_value("pc","resolution",best),0,best)
+		choose_size()
+	var sky=preload("res://effects.gd").new()
+	sky.sky=true
+	layers=[preload("res://world.gd").new(),sky,preload("res://effects.gd").new(),preload("res://facets.gd").new(),preload("res://front.gd").new(),hud]
+	for layer in layers:
+		layer.app=self
+		add_child(layer)
+	for key in ["four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
+	loader.start(_warmup)
+	if DisplayServer.get_name()!="headless":
+		for name in ["grimoire-deck","wind-white-tiger"]:prepare_paper(name)
+
+# Bake the original HTML display layers once on the GPU, separately from the
+# unmodified source files. The HUD then samples only the required rectangle.
+func prepare_paper(key):
+	var tx=texture(key)
+	var v=SubViewport.new()
+	v.size=tx.get_size()
+	v.disable_3d=true
+	v.transparent_bg=true
+	v.render_target_update_mode=SubViewport.UPDATE_ONCE
+	add_child(v)
+	var layer=Sprite2D.new()
+	layer.centered=false
+	layer.texture=tx
+	var mat=ShaderMaterial.new()
+	mat.shader=preload("res://parchment.gdshader")
+	mat.set_shader_parameter("tiger",key=="wind-white-tiger")
+	layer.material=mat
+	v.add_child(layer)
+	paper_views[key]=v.get_texture()
+
+func paper(id):
+	var key="wind-white-tiger" if id==51 else "grimoire-deck"
+	return paper_views[key] if paper_views.has(key) else texture(key)
+
+func _warmup():
+	var names=["apprentice-stride","cast-directions","turret-heads","archer","invaders","void-bat","puppeteer-conduct","puppet-directions","puppet-gait","rune-snare","emplacements","tempest-fire","tempest-frost","tempest-gale","tempest-sand","tempest-quake"]
+	for n in [1,2,4,8,3,5,6,9,10,12,7,11,13,14,15]:
+		for part in ["volume-","bloom-","flow-","crest-"]:names.append(part+str(n))
+	for key in names:
+		if stop_load:return
+		var img=Image.load_from_file(root+key+(".png" if key in ["assist-cast","find-hand"] else ".webp"))
+		if img:
+			waiting.lock()
+			pending.append([key,img])
+			waiting.unlock()
+
+func texture(key):
+	if not images.has(key):
+		var img=Image.load_from_file(root+key+(".png" if key in ["assist-cast","find-hand"] else ".webp"))
+		if img:images[key]=ImageTexture.create_from_image(img)
+		else:images[key]=null
+	return images[key]
+
+var closing=false
+func finish_app():
+	if closing:return
+	closing=true
+	set_process(false)
+	set_process_input(false)
+	score.silence()
+	# Fixed-step clients must let the real audio mixer finish its last buffer.
+	var drain=Time.get_ticks_msec()+180
+	while Time.get_ticks_msec()<drain:
+		OS.delay_msec(5)
+		await get_tree().process_frame
+	get_tree().quit()
+
+func _exit_tree():
+	stop_load=true
+	if loader.is_started():loader.wait_to_finish()
+	driver.shutdown()
+
+func _notification(n):
+	if n==NOTIFICATION_WM_CLOSE_REQUEST:
+		if not test and g.has("player"):driver.exchange({"commands":[["save"]]})
+		finish_app()
+	if n==NOTIFICATION_APPLICATION_FOCUS_OUT and not test and g.get("mode")=="playing":
+		commands.append(["pause"])
+		drag=false;held=false
+
+func choose_size():
+	var win=get_window()
+	var work=DisplayServer.screen_get_usable_rect(win.current_screen)
+	var px=DisplayServer.screen_get_size(win.current_screen)
+	var target=SIZES[display_preset]
+	if target.x>work.size.x or target.y>work.size.y:
+		if target.x<=px.x and target.y<=px.y:win.mode=Window.MODE_FULLSCREEN
+		return
+	win.mode=Window.MODE_WINDOWED
+	win.size=target
+	win.position=work.position+(work.size-target)/2
+
+func save_settings():
+	if test:return
+	for v in [["resolution",display_preset],["muted",muted],["classic",classic],["assist",assist],["slow",slow],["reduce",reduce],["voice",score.language],["volume",score.gains]]:
+		opts.set_value("pc",v[0],v[1])
+	opts.save("user://settings.ini")
+
+func go(to):
+	if to!="import":
+		import_text=""
+		proposed={}
+	screen=to;page=0;chapter=0;examine=-1;nav=0;message="";pin=""
+	hud.buttons=[]
+
+func act(a,b=null):
+	if a=="":return
+	match a:
+		"home","roster","settings","library","academy","pin","gold","confirm","restart","replace","inventory","guide","report":
+			go(a)
+		"bestiary":
+			go("library");chapter=2
+		"clip":
+			if not test:
+				var name="0.5g-"+("elements" if b==1 else "spells")+".mp4"
+				var path=driver.path+"films/"+name
+				if OS.has_feature("editor") and not FileAccess.file_exists(path):path=ProjectSettings.globalize_path("res://../design/"+name)
+				OS.shell_open(path)
+		"resolution":
+			var px=DisplayServer.screen_get_size(get_window().current_screen)
+			var best=2 if px.x>=2560 and px.y>=1440 else (1 if px.x>=1920 and px.y>=1080 else 0)
+			display_preset=(display_preset+1)%(best+1)
+			choose_size()
+			save_settings()
+		"mute":
+			muted=not muted
+			AudioServer.set_bus_mute(0,muted)
+			save_settings()
+		"retry":
+			commands.append(["save"])
+		"read_vault":
+			if not driver.can_import():return
+			import_text=DisplayServer.clipboard_get()
+			proposed=driver.web_profile(import_text)
+			if proposed:
+				go("import")
+			else:
+				import_text=""
+				message="請複製網頁版玩家金庫備份完整內容"
+		"accept_vault":
+			if driver.import_web(import_text):
+				g=driver.connect_slot(false)
+				go("home")
+			else:
+				go("settings")
+				message="未能匯入，已保留原檔"
+		"menu":
+			go("")
+		"roster_check":
+			go("replace" if g.slot else "roster")
+		"role":
+			pick=int(b)
+		"deploy":
+			if pick>0 and not g.trial and not db.rolePurchases[pick] in g.profile.owned:
+				go("academy");chapter=5;examine=db.studies.size()-4+pick
+			else:
+				go("");commands.append(["start",pick])
+		"resume":
+			go("");commands.append(["resume"])
+		"restart_ok":
+			go("");commands.append(["start",int(g.role)])
+		"back":
+			go("home");commands.append(["back",b])
+		"page":
+			page=maxi(0,int(page+b));examine=-1;nav=0
+		"tab":
+			chapter=b;page=0;examine=-1;nav=0
+		"inspect":
+			examine=b
+		"author":
+			g=driver.connect_slot(false);go("settings")
+		"pin_ok":
+			if screen=="gold":
+				if pin.is_valid_int():commands.append(["credit",int(pin)])
+				go("" if g.has("player") else "settings")
+			elif pin.sha256_text()=="3dae35a974004d9515fef8861fab0acb4d8774bfdf5b1fa29e9f0e27c0ed4b23":
+				g=driver.connect_slot(true);go("settings")
+			else:
+				pin="";message="密碼不正確"
+		"digit":
+			if pin.length()<8:pin+=str(b)
+		"del":pin=pin.left(-1)
+		"volume":
+			score.gains[b]=fmod(snappedf(score.gains[b],.2)+.2,1.2)
+			if score.gains[b]>1.01:score.gains[b]=0
+			save_settings()
+		"voice":
+			score.language="en" if score.language=="ja" else "ja";save_settings()
+		"assist_opt":
+			assist=not assist;save_settings()
+		"slow_opt":
+			slow=not slow;save_settings()
+		"reduce":
+			reduce=not reduce;save_settings()
+		"art":
+			classic=not classic;save_settings()
+		"fullscreen":
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode()==DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
+		"skill":
+			held=true;hold_at=total_time
+			if g.role!=3:commands.append([a])
+		"release":
+			if g.role!=3:commands.append([a])
+			elif held and total_time-hold_at<.38:commands.append(["skill"])
+		"cancel":
+			held=false;drag=false;detail=false
+			commands.append(["cancel"])
+		"equipment_detail":
+			if g.mode=="playing":
+				inspected_slot=int(b)
+				commands.append(["pause"])
+		"pause":
+			go("");commands.append([a])
+		_:
+			commands.append([a,b])
+	if a not in ["release","select","cast","aim","assist"]:score.sample("select",1,.09)
+
+func cancel():
+	if screen!="":
+		if screen in ["inventory","confirm","restart","report"]:go("")
+		elif screen in ["pin","gold","import"]:go("settings")
+		elif screen in ["settings","guide"] and g.has("player"):go("")
+		elif screen!="home":go("home")
+	elif g.mode=="playing" and (g.aim or g.placing or g.mask):act("cancel")
+	elif g.mode in ["win","lose"]:act("back")
+	else:act("pause")
+
+func _input(e):
+	if e is InputEventMouseMotion:
+		pad=false
+		pointing=get_local_mouse_position()
+	if e is InputEventMouseButton:
+		pad=false;pointing=get_local_mouse_position()
+		if not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			if held:act("release");held=false
+			if drag and pointing.y<570 and pointing.distance_to(mouse_start)>14:
+				act("aim");act("cast")
+			elif drag and deselect>=0:act("select",deselect)
+			drag=false
+			return
+		if not e.pressed:return
+		if e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and screen in ["library","inventory","academy","report"]:
+			var target=1 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1
+			for b in hud.buttons:
+				if b[1]=="page" and b[2]==target:act("page",target);break
+			return
+		if e.button_index==MOUSE_BUTTON_RIGHT:
+			if g.mode=="playing":act("cancel")
+			else:cancel()
+			return
+		if e.button_index!=MOUSE_BUTTON_LEFT:return
+		for i in range(hud.buttons.size()-1,-1,-1):
+			var b=hud.buttons[i]
+			if b[0].has_point(pointing):
+				if b[1]=="select":
+					mouse_start=pointing;drag=true;deselect=-1
+					if g.hand[int(b[2])][1]:
+						deselect=int(b[2]);return
+				act(b[1],b[2])
+				return
+		if g.mode=="playing" and screen=="":act("cast")
+	if e is InputEventKey:
+		if e.echo:return
+		if e.keycode==KEY_Q and not e.pressed:
+			if held:act("release");held=false
+			return
+		if not e.pressed:return
+		if e.keycode==KEY_M:act("mute");return
+		if e.keycode==KEY_F11:act("fullscreen");return
+		if e.keycode==KEY_ESCAPE:cancel();return
+		if screen in ["pin","gold"]:
+			if e.keycode==KEY_BACKSPACE:act("del")
+			elif e.keycode==KEY_ENTER:act("pin_ok")
+			elif e.unicode>=48 and e.unicode<=57:act("digit",e.unicode-48)
+			return
+		if screen!="" or g.mode!="playing":
+			if e.keycode>=KEY_1 and e.keycode<=KEY_3 and g.mode in ["equipment","reward"]:act("choice",e.keycode-KEY_1);return
+			if e.keycode in [KEY_LEFT,KEY_UP,KEY_RIGHT,KEY_DOWN,KEY_ENTER,KEY_TAB]:
+				nav_action(0 if e.keycode==KEY_ENTER else (-1 if e.keycode in [KEY_LEFT,KEY_UP] else 1))
+			return
+		match e.keycode:
+			KEY_C:act("find")
+			KEY_X:act("cancel")
+			KEY_F:if assist:act("assist")
+			KEY_Q:act("skill")
+			KEY_E:act("extra")
+			KEY_R:act("field")
+			KEY_SPACE:act("skip" if g.transition else "aim")
+			KEY_P:act("pause")
+			KEY_B:act("shop")
+			KEY_T:act("speed")
+			KEY_N:if g.trial:act("skip")
+			_:if e.keycode>=KEY_1 and e.keycode<=KEY_9 and e.keycode-KEY_1<g.hand.size():act("select",e.keycode-KEY_1)
+	if e is InputEventJoypadButton:
+		pad=true
+		if not e.pressed:
+			if e.button_index==JOY_BUTTON_A and wall_pad:
+				wall_pad=false
+				if g.mode=="playing" and g.wall:act("cast")
+			if e.button_index==JOY_BUTTON_X and held:act("release");held=false
+			return
+		var k=e.button_index
+		if screen=="" and g.mode in ["playing","paused","shop"] and k==JOY_BUTTON_BACK:
+			act("pause" if g.mode=="shop" else "shop")
+			return
+		if screen!="" or g.mode!="playing":
+			if k==JOY_BUTTON_A or k==JOY_BUTTON_START:cancel()
+			elif k==JOY_BUTTON_B:nav_action(0)
+			elif k in [JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_LEFT]:nav_action(-1)
+			elif k in [JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_RIGHT]:nav_action(1)
+			return
+		if g.transition:
+			if k in [JOY_BUTTON_A,JOY_BUTTON_X]:act("skip")
+			return
+		if detail:
+			if k in [JOY_BUTTON_B,JOY_BUTTON_A,JOY_BUTTON_Y,JOY_BUTTON_START]:
+				detail=false
+				if k==JOY_BUTTON_START:act("pause")
+			elif k in [JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_LEFT]:guide_pos=posmod(guide_pos-1,guide_actions().size())
+			elif k in [JOY_BUTTON_DPAD_DOWN,JOY_BUTTON_DPAD_RIGHT]:guide_pos=(guide_pos+1)%guide_actions().size()
+			return
+		var lb=Input.is_joy_button_pressed(e.device,JOY_BUTTON_LEFT_SHOULDER)
+		match k:
+			JOY_BUTTON_X:act("skill")
+			JOY_BUTTON_Y:
+				guide_pos=0;detail=true
+			JOY_BUTTON_A:
+				if g.extraId=="rampart":
+					pointing=Vector2(g.player[0],385)
+					wall_pad=true
+				act("extra")
+			JOY_BUTTON_B:wall_pad=false;act("cancel")
+			JOY_BUTTON_START:act("pause")
+			JOY_BUTTON_DPAD_DOWN:
+				if lb:act("field")
+			JOY_BUTTON_DPAD_UP:
+				if lb:act("speed")
+			JOY_BUTTON_RIGHT_STICK:act("find")
+			JOY_BUTTON_LEFT_STICK:
+				cursor=clampi(cursor,0,g.hand.size()-1)
+				act("select",cursor)
+			JOY_BUTTON_LEFT_SHOULDER:cursor=g.hand.size()-1 if cursor<0 else posmod(cursor-1,g.hand.size())
+			JOY_BUTTON_RIGHT_SHOULDER:cursor=posmod(cursor+1,g.hand.size())
+	if e is InputEventJoypadMotion and g.mode=="playing":
+		if e.axis in [JOY_AXIS_TRIGGER_LEFT,JOY_AXIS_TRIGGER_RIGHT]:
+			var down=e.axis_value>.55
+			if down!=triggered[e.axis]:
+				triggered[e.axis]=down
+				if e.axis==JOY_AXIS_TRIGGER_LEFT and down:act("assist" if assist else "pause")
+				if e.axis==JOY_AXIS_TRIGGER_RIGHT and not detail and not wall_pad:
+					if down and g.type:pointing=Vector2(g.player[0],g.player[1]-.7*db.spells[g.type].reach)
+					if down or g.aim:act("aim" if down else "cast")
+
+var triggered={JOY_AXIS_TRIGGER_LEFT:false,JOY_AXIS_TRIGGER_RIGHT:false}
+
+func guide_actions():
+	var keys=["skill","extra"]
+	if g.projector:keys.append("field")
+	if assist:keys.append("assist")
+	keys.append_array(["find","cancel"])
+	return keys
+
+func nav_action(d):
+	pad=true
+	if not hud.buttons:return
+	nav=posmod(nav+d,hud.buttons.size())
+	var b=hud.buttons[nav]
+	if d==0:act(b[1],b[2])
+
+func motion(dt):
+	var v=Vector2(float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
+	for id in Input.get_connected_joypads().slice(0,1):
+		var step=Vector2(Input.get_joy_axis(id,JOY_AXIS_LEFT_X),Input.get_joy_axis(id,JOY_AXIS_LEFT_Y))
+		if step.length()>.2:v+=step
+		if not detail and not Input.is_joy_button_pressed(id,JOY_BUTTON_LEFT_SHOULDER):
+			v+=Vector2(int(Input.is_joy_button_pressed(id,JOY_BUTTON_DPAD_RIGHT))-int(Input.is_joy_button_pressed(id,JOY_BUTTON_DPAD_LEFT)),int(Input.is_joy_button_pressed(id,JOY_BUTTON_DPAD_DOWN))-int(Input.is_joy_button_pressed(id,JOY_BUTTON_DPAD_UP)))
+		var a=Vector2(Input.get_joy_axis(id,JOY_AXIS_RIGHT_X),Input.get_joy_axis(id,JOY_AXIS_RIGHT_Y))
+		if a.length()>.25 and g.mode=="playing":
+			pad=true
+			if detail:
+				if not stick_latch and a.length()>.55:
+					stick_latch=true
+					guide_pos=posmod(guide_pos+int(sign(a.x if abs(a.x)>abs(a.y) else a.y)),guide_actions().size())
+			elif g.aim or g.wall:pointing=(pointing+a*dt*416).clamp(Vector2(driver.rules.v_LEFT,24),Vector2(driver.rules.v_RIGHT,635))
+			elif not held and not stick_latch and a.length()>.62:
+				stick_latch=true
+				cursor=clampi(cursor,0,g.hand.size()-1)
+				if abs(a.x)>abs(a.y):cursor=posmod(cursor+signi(int(a.x*10)),g.hand.size())
+				elif g.hand[cursor][1]!=(a.y<0):act("select",cursor)
+		else:stick_latch=false
+	return v.limit_length()
+
+func align_camera():
+	var screen_size=get_window().size
+	if screen_size.y<1:return
+	var cam=clampf(roundf((screen_size.x*720./screen_size.y-1280.)*.5),0,960)
+	var side=cam
+	if margin==side:return
+	margin=side
+	position.x=margin
+	get_window().content_scale_size=Vector2i(1280+2*int(margin),720)
+	driver.rules.v_measureIngress()
+	for layer in layers:layer.queue_redraw()
+
+func _process(dt):
+	if driver.failed!="":
+		set_process(false)
+		push_error(driver.failed)
+		if test:get_tree().quit(1)
+		else:OS.alert(driver.failed,"鋤DEE魔法守城")
+		return
+	align_camera()
+	total_time+=dt
+	var busy=g.has("player") and (g.spells.size()>=4 or g.sparks.size()>=16 or (g.fields and g.enemies.size()>=24))
+	var stamp=Time.get_ticks_usec()
+	if last_us>0:
+		var late=stamp-last_us>32333
+		load_score=clampf(load_score+(1.0 if busy and late else (-.13 if busy else -.5)),0.,14.)
+		if load_score>=3:frugal=true
+		elif load_score<=0:frugal=false
+	last_us=stamp
+	waiting.lock()
+	var next=pending.pop_front()
+	waiting.unlock()
+	if next and not images.has(next[0]):images[next[0]]=ImageTexture.create_from_image(next[1])
+	if test:bench_mode=OS.get_cmdline_user_args().has("--bench")
+	if test:exercise()
+	if closing:return
+	var move=motion(dt)
+	peek_range=held and total_time-hold_at>=.38 and g.get("role")==3
+	var last=g.mode
+	if last=="playing" or commands:
+		var frame=driver.exchange({"bench":test_part,"dt":1./60 if test else dt,"commands":commands,"x":pointing.x,"y":pointing.y,"dx":move.x,"dy":move.y,"slow":slow,"assist":assist})
+		commands=[]
+		if frame.is_empty():return
+		g=frame
+		if g.mode!="paused":inspected_slot=-1
+		if last!=g.mode:
+			nav=0;held=false;drag=false;detail=false
+		for layer in layers:layer.update_state(g)
+		score.play_events(g.events)
+	else:
+		hud.update_state(g)
+		if not g.has("player") and layers[0].g.has("player"):
+			for layer in layers:layer.update_state(g)
+	score.advance(dt,g)
+
+func exercise():
+	test_clock+=1
+	if test_clock==3:print("Window ",get_window().size," logical ",get_window().content_scale_size)
+	if "--compare" in OS.get_cmdline_user_args():
+		if test_clock==12:
+			var ice=0
+			for i in driver.rules.v_rewards.size():
+				if driver.rules.v_rewards[i].name=="冰之書":ice=i
+			driver.rules.v_displayReward({"source":"opening","picks":[{"id":ice,"rarity":0},{"id":0,"rarity":0},{"id":1,"rarity":0}]})
+		if test_clock==20:
+			var deck=driver.rules.v_freshDeck()
+			deck.sort_custom(func(a,b):return a.id<b.id)
+			var ids=[0,1,2,3,16,25,30,43,51]
+			driver.rules.v_game.hand=ids.map(func(i):return deck[i])
+			driver.rules.v_game.deck=deck.filter(func(c):return c.id not in ids)
+			driver.rules.v_renderHand()
+		if test_clock==98:act("equipment_detail",1)
+		if test_clock==102:
+			print("Equipment detail ",g.mode," slot ",inspected_slot)
+			act("pause")
+		if test_clock in [3,6,11,33,100,122,130,152,157,161,165,213]:
+			get_viewport().get_texture().get_image().save_jpg("user://compare-%d.jpg"%test_clock,.96)
+	if "--layout" in OS.get_cmdline_user_args():
+		if test_clock in [25,47,69,90]:
+			var sim=driver.rules
+			var track=sim.v_walkableWall
+			if sim.v_LEFT!=128. or sim.v_RIGHT!=1152. or track.left!=152. or track.right!=1128.:
+				push_error("Changed playfield")
+				get_tree().quit(1)
+				return
+			var frame=get_viewport().get_texture().get_image()
+			if frame:
+				var path="user://layout-%d-%d.jpg"%[frame.get_width(),test_clock]
+				frame.save_jpg(path,.94)
+				print("Layout ",frame.get_size()," cards ",g.hand.size()," aim ",g.aim.size()," action buttons ",hud.buttons.size())
+		if test_clock==54:
+			act("cancel")
+			driver.rules.v_game.handLimit=13
+			driver.rules.v_drawHand()
+		if test_clock==76:act("find")
+		if test_clock==80:act("aim")
+		if test_clock==93:finish_app()
+	if test_clock==4:act("roster")
+	if test_clock==8:act("deploy")
+	if test_clock==13:act("choice",0)
+	if "--encounters" in OS.get_cmdline_user_args():
+		if test_clock>=18:
+			if test_clock>=18+24*4:
+				print("Frontier 14-37 visual windups completed")
+				finish_app()
+				return
+			if test_clock%4==2:
+				var sim=driver.rules
+				var battle=sim.v_game
+				var foe_id=14+int((test_clock-18)/4)
+				battle.wave=42 if foe_id<26 else 54
+				battle.map=int(battle.wave/10)
+				battle.enemies.clear()
+				battle.nextSpawn=100.
+				battle.spawned=0
+				battle.siege.nextAuto=999.
+				sim.v_spawnFrontier(640)
+				battle.enemies.resize(1)
+				var e=battle.enemies[0]
+				e.skin=foe_id
+				e.x=650;e.y=sim.v_WALL_TOP-40
+				e.hp=1000;e.maxHp=2200
+				var state=sim.v_vanguard()
+				state.nextDanger=0
+				state.shells=[{"x":450.,"y":250.,"until":battle.time+2.}]
+				sim.v_prepareArt(e)
+				battle.rampart={"x":520.,"y":345.,"start":battle.time-.28,"end":battle.time+2.,"hp":23.}
+				if foe_id==37:sim.v_component(e,"pod",520,100,.3,{"x":640,"y":500},1.3)
+		return
+	if bench_mode:benchmark();return
+	if test_clock==40:act("find")
+	if test_clock==42:act("aim")
+	if test_clock==50:act("cast")
+	if test_clock==90:act("skill")
+	if test_clock==91:act("release");held=false
+	if test_clock==120:act("shop")
+	if test_clock==123:act("pause")
+	if test_clock==127:act("pause")
+	if test_clock==131:act("inventory")
+	if test_clock==133:go("")
+	if test_clock==138:act("back","save")
+	if test_clock==142:act("resume")
+	if test_clock==145:act("pause")
+	if test_clock==147:act("back","forfeit")
+	if test_clock==151:go("settings")
+	if test_clock==153:go("guide")
+	if test_clock==155:go("academy")
+	if test_clock in range(156,162):act("tab",test_clock-156)
+	if test_clock==162:go("library");act("tab",4)
+	if test_clock==163:go("library");act("tab",3)
+	if test_clock in range(164,167):act("tab",test_clock-164)
+	if test_clock in range(167,176):act("page",1)
+	if test_clock==177:g=driver.connect_slot(true);go("")
+	for idx in 4:
+		var index=test_clock-180-idx*45
+		if index==0:pick=idx;act("deploy")
+		if index==2:act("choice",0)
+		if index==4:act("skill")
+		if index==9:act("release")
+		if index==10:act("find")
+		if index==12:act("aim")
+		if index==15:act("cast")
+		if index==18:detail=true
+		if index==19:act("skip")
+		if index==22:driver.rules.v_game.handLimit=13;driver.rules.v_drawHand()
+		if index==25:driver.rules.v_game.wave=10;driver.rules.v_enterChapter()
+		if index==29:act("skip")
+		if index==31:driver.rules.v_finish(idx%2==1);commands.append(["save"])
+		if index==32:go("report")
+		if index==34:go("")
+		if index==36:act("back","forfeit")
+	if test_clock==177:print("Exercised menu, reward, shop, pause, journal and catalog")
+	if test_clock==365:
+		print("PC scene test completed through four roles, return mode ",g.mode)
+		finish_app()
+
+func benchmark():
+	if test_clock<90:return
+	var tick=Time.get_ticks_usec()
+	if test_part>=0:test_data.append((tick-sample_tick)*.001)
+	sample_tick=tick
+	if test_data.size()==120:
+		test_data.sort()
+		print("Load %d enemies %d mode %s FPS %.2f median %.2f ms p95 %.2f ms"%[test_part,g.enemies.size(),g.mode,120000000./(tick-start_us),test_data[59],test_data[113]])
+		test_data.clear()
+	elif test_part>=0:return
+	test_part+=1
+	start_us=tick
+	if test_part>2:test_part=-1;finish_app()

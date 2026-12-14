@@ -1,5 +1,11 @@
 # 鋤DEE魔法守城 · Prototype 0.6h
 
+## 0.7.0-pc1 · Windows x64 原生試玩版
+
+[下載及版本說明](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc1) · [操作及金庫匯入](native/PLAY.txt) · [實作及驗證](native/README.md) · [HTML 對照報告](design/0.7.0-pc.md)
+
+此分支在 `native/` 加入 Godot 4.7.2 桌面版。解壓整個 CastleMagic 資料夾後開啟 CastleMagic.exe。網頁版仍在 main，網址及瀏覽器金庫不變。兩邊獨立存檔，如要帶入網頁金庫，請在首次開局前先看匯入指引。
+
 ## 0.6h · 守住正門
 
 六章地面部隊沿陸路進攻，繞開建築、崖邊及障礙。敵人抵達兩翼後會沿牆逼近正門。只有正中鐵閘受擊才會扣城門耐久，兩側工事仍可攔截。
