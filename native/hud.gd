@@ -639,10 +639,10 @@ func battle():
 			var caption="   ".join(line_items)
 			var baseline=187 if g.map<3 else (262 if g.mask else 98)
 			var width=minf(784.,app.font.get_string_size(caption,HORIZONTAL_ALIGNMENT_CENTER,-1,16).x+24.)
-			box(Rect2(640-width*.5,baseline-18,width,24),Color("090f1cc0"),Color("6ccfd860"),8)
+			box(Rect2(640-width*.5,baseline-18,width,24),Color("090f1c4d"),Color("6ccfd860"),8)
 			label(caption,248,baseline,784,16,AQUA)
 	if g.mask:
-		box(Rect2(408,80,464,38),Color("0d0b1c91"),Color(pigment(g.mask),.72),7)
+		box(Rect2(408,80,464,38),Color("0d0b1c4d"),Color(pigment(g.mask),.72),7)
 		var s=g.castName+"    "+g.hint if g.type else "繼續揀牌"
 		if not g.type and g.hand:
 			for v in g.hand:
@@ -652,7 +652,6 @@ func battle():
 		label(app.db.spellMaterials[int(g.mask)].name+"   ·   "+s,409,105,462,17,pigment(g.mask))
 		label("   ".join(g.hintCards)+("   +%d%%"%roundi(100*g.ratioBonus) if g.ratioBonus else ""),377,136,526,15,IVORY)
 	if g.slow:
-		draw_rect(Rect2(-app.margin,0,1280+app.margin*2,720),Color("75dafa37"),false,6)
 		label("慢速   × 0.5",869,80,150,16,AQUA)
 	var clear=not g.transition and app.driver.rules.v_game.get("intermission")!=null
 	var message=g.notice if g.notice else ""
@@ -663,7 +662,7 @@ func battle():
 		while sz>13 and app.font.get_string_size(message,HORIZONTAL_ALIGNMENT_CENTER,-1,sz).x>776.:sz-=1
 		if clear:
 			var width=minf(800.,app.font.get_string_size(message,HORIZONTAL_ALIGNMENT_CENTER,-1,sz).x+24.)
-			box(Rect2(640-width*.5,baseline-19,width,26),Color("100e18be"),Color("bca27191"),8)
+			box(Rect2(640-width*.5,baseline-19,width,26),Color("100e184d"),Color("bca27191"),8)
 		label(message,248,baseline,784,sz,GOLD)
 	# Scale the complete coin control about its left centre, including the hit box.
 	var coin_scale=.7
@@ -762,7 +761,7 @@ func hover_tip(action,y,caption):
 		"cancel":d="取消手牌、蓄力或瞄準，恢復正常時間。"
 		"find":d="選出可用牌型，再按可切換。按空白鍵開始瞄準。"
 	var r=Rect2(787+app.margin,minf(362,y+2),388,148)
-	box(r,shade,bronze,7,2)
+	box(r,Color(shade,.30),bronze,7,2)
 	label(caption,r.position.x+18,r.position.y+32,350,19,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
 	copy(d,Rect2(r.position+Vector2(18,42),Vector2(353,98)),15,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
 

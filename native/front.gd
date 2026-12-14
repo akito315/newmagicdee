@@ -1,5 +1,131 @@
 extends "res://painter.gd"
 
+var focus=ColorRect.new()
+var shots=Node2D.new()
+var intensity=0.
+
+func _ready():
+	focus.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	focus.show_behind_parent=true
+	focus.material=ShaderMaterial.new()
+	focus.material.shader=preload("res://focus.gdshader")
+	focus.hide()
+	add_child(focus)
+	shots.material=ShaderMaterial.new()
+	shots.material.shader=preload("res://hostile.gdshader")
+	shots.draw.connect(draw_shots)
+	add_child(shots)
+
+func update_state(state):
+	super.update_state(state)
+	shots.queue_redraw()
+	shots.visible=g.has("player")
+	if not shots.visible or g.mode!="playing" or g.transition:
+		intensity=0.
+		shots.material.set_shader_parameter("focus",0.)
+		focus.hide()
+		return
+	focus.position=Vector2(-app.margin,0)
+	focus.size=Vector2(1280+app.margin*2,720)
+	focus.material.set_shader_parameter("aspect",focus.size.x/720.)
+	for node in [focus,shots]:
+		node.material.set_shader_parameter("quiet",app.reduce)
+		node.material.set_shader_parameter("clock",t if node==focus else floor(t*30.)/30.)
+
+func _process(dt):
+	if not g.has("player") or g.mode!="playing" or g.transition:return
+	var target=1. if g.slow else 0.
+	if intensity==target:return
+	intensity=target if app.reduce else move_toward(intensity,target,dt/.18)
+	focus.visible=intensity>0.
+	focus.material.set_shader_parameter("strength",intensity)
+	shots.material.set_shader_parameter("focus",intensity if not app.reduce else 0.)
+
+func draw_shots():
+	if not g.has("player"):return
+	# Shared shader, one tiny oriented patch per shot. Vertex data encodes
+	# element, available tail length, and a stable phase per projectile.
+	for a in g.bullets:
+		var r=a[2]
+		var age=t-a[5] if a.size()>5 else 1.
+		shots.draw_set_transform(Vector2(a[0],a[1]),a[4])
+		shots.draw_texture_rect(app.glow,Rect2(-11.5*r,-3.5*r,15.*r,7.*r),false,Color(a[3]/3.,clampf(age*4.4,0.,1.),fposmod(a[4]*7.,1.),1.))
+	shots.draw_set_transform(Vector2.ZERO)
+
+func forecast(p,angle,offsets,u,boss):
+	var near=35. if boss else 23.
+	var far=(102. if boss else 70.)*(.89+.11*u)
+	for off in offsets:
+		var d=Vector2.from_angle(angle+off)
+		var n=d.orthogonal()
+		var end=p+d*far
+		var head=p+d*near
+		var ember=Color(1.,.48+.37*u,.15+.39*u,.66+.34*u)
+		line(head,end,Color(.21,.066,.05,.44),3.3)
+		line(head,end,Color(1.,.51,.22,.64),1.25)
+		line(head,head.lerp(end,u),ember,1.8)
+		draw_colored_polygon(PackedVector2Array([end+d*3.,end-d*6.+n*2.8,end-d*4.,end-d*6.-n*2.8]),ember)
+		if not app.reduce:glint(end,6.+u*4.,Color(1.,.42,.12,u*.59))
+
+func charge_art(e):
+	var p=Vector2(e[0],e[1])
+	var angle=e[12]
+	var u=e[18] if e.size()>18 else 0.
+	var id=int(e[2])
+	var burst=e[11]>=0. and e[11]<.21
+	if angle==null and not burst and u==0.:return
+	var tint=pigment(1<<int(e[9]))
+	var d=Vector2.from_angle(angle if angle!=null else (e[20] if e.size()>20 else PI/2))
+	var origin=p+Vector2.UP*e[3]*1.27
+	if id==1:origin=p+Vector2(signf(d.x) if absf(d.x)>.01 else 1.,-4.4)*e[3]*.39+d*1.56*e[3]
+	if id==7:origin+=Vector2(.91,-.82*u)*e[3]
+	if id==11:origin+=Vector2.UP*e[3]*.46
+	if burst:
+		var a=e[11]/.21
+		var energy=1.-a
+		glint(origin,26.+12.*a,Color(tint,energy))
+		if id==11:
+			for i in 2:
+				draw_arc(origin+d*(9.+15*i)*a,9.+a*(22.+i*9),d.angle()-1.12,d.angle()+1.12,22,Color("b3faff",energy*.86),1.85,true)
+		if e.size()>20 and id in [1,5,7,11,12,13] and a<.58 and id!=7:
+			line(origin,p+d*e[11]*210,Color(tint,.7*energy),2.6)
+			line(origin,p+d*e[11]*210,Color(1.,.97,.84,.88*energy),1.1)
+	if u>0.:
+		glint(origin,10.+e[3]*1.1*u,Color(tint,.27+.6*u))
+		if not app.reduce:
+			for j in (7 if e[7] else 4):
+				var ray=Vector2.from_angle(j*2.4+u*2.75)
+				var mote=origin+ray*(1.-u)*e[3]*1.3
+				line(mote,mote+ray*4,Color(tint,.27+u*.72),1.55)
+		glint(origin,3.+u*7.,Color(1.,.98,.9,.85))
+	if angle!=null and e.size()>19:
+		forecast(p,angle,e[19],u,e[7] and e[19].size()>3)
+
+func mortar(a):
+	var p=Vector2(a[0],a[1])
+	var u=clampf(1.-a[3]/1.08,0.,1.)
+	var start=Vector2(a[4],a[5])+Vector2(13,-24)
+	var c=pigment(1<<int(a[6])) if a.size()>6 else AQUA
+	warn(p,a[2],u)
+	ring(p,a[2]*(1.-u),Color(1.,.77,.34,.96),1.7)
+	if u<=0.:return
+	var point=start.lerp(p,u)+Vector2.UP*110.*sin(PI*u)
+	var tangent=p-start-Vector2.DOWN*110.*PI*cos(PI*u)
+	shadow(start.lerp(p,u),6.+3.*sin(PI*u))
+	if not app.reduce:
+		for j in range(1,10):
+			var v=maxf(0.,u-j*.011)
+			var crest=start.lerp(p,v)+Vector2.UP*110.*sin(PI*v)
+			var offset=tangent.normalized().orthogonal()*sin(j*.67+t*18.)*j*.74
+			for side in [-1,1]:
+				glint(crest+side*offset,10.-.48*j,Color(c,.8-.068*j))
+	glint(point,18.,Color(c,.69))
+	tile("volume-"+str(1<<int(a[6])),6,5,int(u*28.),point,37.,34.,Color.WHITE,tangent.angle())
+	draw_circle(point,6.5,Color("21182c"))
+	draw_circle(point,5.7,c)
+	draw_circle(point+Vector2(-1,-1),3.6,IVORY)
+	draw_arc(point,8.,t*11.,t*11.+4.25,23,Color("ffd483"),1.75,true)
+
 func _draw():
 	if not g.has("player"):return
 	for f in g.floaters:
@@ -28,41 +154,15 @@ func _draw():
 				var v=Vector2(a[0],a[1])
 				line(Vector2(g.player[0],g.player[1]-30),v,Color(AQUA,.6),1.7)
 				ring(v,30,AQUA)
-	for e in g.enemies:
-		var p=Vector2(e[0],e[1])
-		if e[12]!=null:line(p,p+Vector2.RIGHT.rotated(e[12])*540,Color("ffab619a"),1.3)
+	for e in g.enemies:charge_art(e)
 	var data=app.driver.rules.v_game
-	if data:hazards(data)
-	for a in g.mortars:
-		var p=Vector2(a[0],a[1])
-		danger(p,a[2],a[3])
-		var u=clampf(1-a[3]/1.08,0,1)
-		draw_circle(Vector2(a[4],a[5]).lerp(p,u)+Vector2.UP*100*sin(PI*u),7,Color("ff995a"))
-	for a in g.bullets:
-		var p=Vector2(a[0],a[1])
-		var vec=Vector2.RIGHT.rotated(a[4])
-		var hue=pigment(1<<int(a[3]))
-		var rr=a[2]+1.4
-		var tail=p-vec*rr*2
-		var side=vec.orthogonal()
-		tile("volume-"+str(1<<int(a[3])),6,5,int(t*30)%30,tail,rr*6,rr*5,Color(1,1,1,.83),vec.angle())
-		match int(a[3]):
-			1:line(tail-vec*7,tail+vec*7,Color("83e1ff"),4)
-			2:draw_colored_polygon(PackedVector2Array([p,tail+side*4,tail-vec*8,tail-side*4]),hue)
-			3:
-				for signum in [-1,1]:
-					line(p,tail+side*signum*7,Color("b3ffdd"),2)
-		line(p-vec*24,p,Color("fa4f2777"),5)
-		line(p-vec*14,p,Color(hue,.94),3)
-		draw_circle(p,rr+2.2,Color("491233"))
-		draw_circle(p,rr+1,Color("ff633d"))
-		draw_circle(p,rr*.74,hue)
-		draw_circle(p,rr*.38,Color("fffad7"))
-
-func danger(p,r,u):
-	draw_circle(p,r,Color("f95a1a26"))
-	ring(p,r,Color("ff7732"),2)
-	ring(p,r*clampf(1.-u/1.8,.01,1),Color("ffcd67"),2.3)
+	if data:
+		hazards(data)
+		for pending in data.get("volley",[]):
+			if pending.due<=t or pending.due-t>.26 or pending.e.hp<=0:continue
+			if app.driver.rules.v_blinded(pending.e) or app.driver.rules.v_stunned(pending.e):continue
+			forecast(xy(pending.e),pending.angle,app.driver.rules.followup_offsets(pending.e),1.-(pending.due-t)/.26,pending.e.get("boss",false))
+	for a in g.mortars:mortar(a)
 
 func aim_art():
 	var a=g.aim

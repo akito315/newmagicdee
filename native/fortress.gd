@@ -28,7 +28,8 @@ var hold_at=0.
 var detail=false
 var guide_pos=0
 var wall_pad=false
-var paper_views={}
+var wall_key=false
+var atlas_views={}
 var mouse_start=Vector2.ZERO
 var drag=false
 var deselect=-1
@@ -114,11 +115,12 @@ func _ready():
 	loader.start(_warmup)
 	if DisplayServer.get_name()!="headless":
 		flight.prepare(self)
-		for name in ["grimoire-deck","wind-white-tiger"]:prepare_paper(name)
+		for name in ["grimoire-deck","wind-white-tiger","siege-ogre","void-wolf","overlord"]:
+			prepare_atlas(name)
 
 # Bake the original HTML display layers once on the GPU, separately from the
 # unmodified source files. The HUD then samples only the required rectangle.
-func prepare_paper(key):
+func prepare_atlas(key):
 	var tx=texture(key)
 	var v=SubViewport.new()
 	v.size=tx.get_size()
@@ -130,15 +132,19 @@ func prepare_paper(key):
 	layer.centered=false
 	layer.texture=tx
 	var mat=ShaderMaterial.new()
-	mat.shader=preload("res://parchment.gdshader")
-	mat.set_shader_parameter("tiger",key=="wind-white-tiger")
+	if key in ["grimoire-deck","wind-white-tiger"]:
+		mat.shader=preload("res://parchment.gdshader")
+		mat.set_shader_parameter("tiger",key=="wind-white-tiger")
+	else:mat.shader=preload("res://actor_edge.gdshader")
 	layer.material=mat
 	v.add_child(layer)
-	paper_views[key]=v.get_texture()
+	atlas_views[key]=v.get_texture()
 
 func paper(id):
-	var key="wind-white-tiger" if id==51 else "grimoire-deck"
-	return paper_views[key] if paper_views.has(key) else texture(key)
+	return atlas("wind-white-tiger" if id==51 else "grimoire-deck")
+
+func atlas(key):
+	return atlas_views[key] if atlas_views.has(key) else texture(key)
 
 func _warmup():
 	var names=["apprentice-stride","flight-front","flight-side","flight-back","grounded","cast-directions","turret-heads","archer","invaders","void-bat","puppeteer-conduct","puppet-directions","puppet-gait","rune-snare","emplacements","tempest-fire","tempest-frost","tempest-gale","tempest-sand","tempest-quake"]
@@ -213,6 +219,13 @@ func go(to):
 
 func act(a,b=null):
 	if a=="":return
+	# Only a press that started the current aim can commit on RT release.
+	if a in ["pause","back","shop","end_preview","cancel","skill","extra","select","find","assist","cast","aim"]:
+		rt_armed=false
+	if a in ["pause","back","shop","end_preview","cancel"]:
+		wall_key=false
+		wall_pad=false
+		if a=="end_preview":held=false;drag=false
 	match a:
 		"home","roster","settings","library","academy","pin","gold","confirm","restart","replace","inventory","guide","report":
 			go(a)
@@ -329,7 +342,7 @@ func cancel():
 		elif screen in ["pin","gold","import"]:go("settings")
 		elif screen in ["settings","guide"] and g.has("player"):go("")
 		elif screen!="home":go("home")
-	elif g.mode=="playing" and (g.aim or g.placing or g.mask):act("cancel")
+	elif g.mode=="playing" and (g.aim or g.placing):act("end_preview")
 	elif g.mode in ["win","lose"]:act("back")
 	else:act("pause")
 
@@ -369,6 +382,10 @@ func _input(e):
 		if g.mode=="playing" and screen=="":act("cast")
 	if e is InputEventKey:
 		if e.echo:return
+		if e.keycode==KEY_E and not e.pressed:
+			if wall_key:act("wall_release")
+			wall_key=false
+			return
 		if e.keycode==KEY_Q and not e.pressed:
 			if held:act("release");held=false
 			return
@@ -391,7 +408,11 @@ func _input(e):
 			KEY_X:act("cancel")
 			KEY_F:if assist:act("assist")
 			KEY_Q:act("skill")
-			KEY_E:act("extra")
+			KEY_E:
+				if g.extraId=="rampart" and not g.wall and not g.placing:
+					wall_key=true
+					pointing=Vector2(clampf(g.player[0],driver.rules.v_LEFT+200,driver.rules.v_RIGHT-200),driver.rules.v_WALL_TOP-112)
+				act("extra","key")
 			KEY_R:act("field")
 			KEY_SPACE:act("skip" if g.transition else "aim")
 			KEY_P:act("pause")
@@ -404,7 +425,7 @@ func _input(e):
 		if not e.pressed:
 			if e.button_index==JOY_BUTTON_A and wall_pad:
 				wall_pad=false
-				if g.mode=="playing" and g.wall:act("cast")
+				if g.mode=="playing":act("wall_release")
 			if e.button_index==JOY_BUTTON_X and held:act("release");held=false
 			return
 		var k=e.button_index
@@ -433,8 +454,8 @@ func _input(e):
 			JOY_BUTTON_Y:
 				guide_pos=0;detail=true
 			JOY_BUTTON_A:
-				if g.extraId=="rampart":
-					pointing=Vector2(g.player[0],385)
+				if g.extraId=="rampart" and not g.wall and not g.placing:
+					pointing=Vector2(clampf(g.player[0],driver.rules.v_LEFT+200,driver.rules.v_RIGHT-200),driver.rules.v_WALL_TOP-112)
 					wall_pad=true
 				act("extra")
 			JOY_BUTTON_B:wall_pad=false;act("cancel")
@@ -443,8 +464,9 @@ func _input(e):
 				if lb:act("field")
 			JOY_BUTTON_DPAD_UP:
 				if lb:act("speed")
-			JOY_BUTTON_RIGHT_STICK:act("find")
+			JOY_BUTTON_RIGHT_STICK:if not (g.aim or rt_armed):act("find")
 			JOY_BUTTON_LEFT_STICK:
+				if g.aim or rt_armed:return
 				cursor=clampi(cursor,0,g.hand.size()-1)
 				act("select",cursor)
 			JOY_BUTTON_LEFT_SHOULDER:cursor=g.hand.size()-1 if cursor<0 else posmod(cursor-1,g.hand.size())
@@ -460,12 +482,13 @@ func _input(e):
 				if e.axis==JOY_AXIS_TRIGGER_LEFT and down:act("assist" if assist else "pause")
 				if e.axis==JOY_AXIS_TRIGGER_RIGHT:
 					var release=rt_armed and not down
-					rt_armed=down and not detail and not wall_pad and g.type!=null and g.type!=""
-					if detail or wall_pad:return
-					if rt_armed:
+					rt_armed=false
+					if detail or wall_pad or wall_key or g.placing:return
+					if down and g.type!=null and g.type!="":
 						pointing=Vector2(g.player[0],g.player[1]-.7*db.spells[g.type].reach)
 						act("aim")
-					elif release and g.aim:act("cast")
+						rt_armed=true
+					elif release:act("cast")
 
 var rt_armed=false
 var triggered={JOY_AXIS_TRIGGER_LEFT:false,JOY_AXIS_TRIGGER_RIGHT:false}
@@ -485,7 +508,11 @@ func nav_action(d):
 	if d==0:act(b[1],b[2])
 
 func motion(dt):
+	if wall_key and g.mode=="playing":
+		var arrows=Vector2(int(Input.is_key_pressed(KEY_RIGHT))-int(Input.is_key_pressed(KEY_LEFT)),int(Input.is_key_pressed(KEY_DOWN))-int(Input.is_key_pressed(KEY_UP)))
+		pointing+=arrows*Vector2(730,415)*dt
 	var v=Vector2(float(Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT))-float(Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)),float(Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN))-float(Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)))
+	if wall_key:v=Vector2(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W)))
 	for id in Input.get_connected_joypads().slice(0,1):
 		var step=Vector2(Input.get_joy_axis(id,JOY_AXIS_LEFT_X),Input.get_joy_axis(id,JOY_AXIS_LEFT_Y))
 		if step.length()>.2:v+=step
@@ -505,6 +532,9 @@ func motion(dt):
 				if abs(a.x)>abs(a.y):cursor=posmod(cursor+signi(int(a.x*10)),g.hand.size())
 				elif g.hand[cursor][1]!=(a.y<0):act("select",cursor)
 		else:stick_latch=false
+	if wall_key or wall_pad:
+		var sim=driver.rules
+		pointing=pointing.clamp(Vector2(sim.v_LEFT+200,sim.v_WALL_TOP*.5),Vector2(sim.v_RIGHT-200,sim.v_WALL_TOP-12))
 	return v.limit_length()
 
 func align_camera():
@@ -552,6 +582,8 @@ func _process(dt):
 		commands=[]
 		if frame.is_empty():return
 		g=frame
+		if not g.get("wall"):wall_pad=false;wall_key=false
+		if not g.get("aim"):rt_armed=false
 		if g.mode!="paused":inspected_slot=-1
 		if last!=g.mode:
 			nav=0;held=false;drag=false;detail=false;rt_armed=false

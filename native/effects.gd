@@ -64,6 +64,19 @@ func _draw():
 		var at=Vector2(f.x,f.y)
 		bloom(f.m,at,f.size*(1.3-k*.75),age,k)
 		glint(at,f.size*.5,Color(pigment(f.m),k))
+		if age<.32 and not app.reduce and not f.get("melee"):
+			var u=clampf(age/.32,0.,1.)
+			var tint=pigment(f.m)
+			var forward=Vector2.from_angle(f.angle)
+			var lead=at+forward*(f.size*.28*u)
+			draw_arc(lead,3.+f.size*.31*u,f.angle-1.18,f.angle+1.18,19,Color(tint,k*.79),1.55,true)
+			for j in (5 if app.frugal else 9):
+				var angle=f.angle+sin(3.11*f.at+j*3.8)*1.31
+				var ray=Vector2.from_angle(angle)
+				var tip=at+ray*f.size*(.28+.48*fposmod(j*.618,1.))*(1.-pow(1.-u,2.6))
+				var tail=tip-ray*(3.+f.size*.15)*(1.-u)
+				line(tip,tail,Color(tint,k*.87),1.92)
+				glint(tip,3.6,Color(IVORY,k))
 	for f in g.shatter:
 		var age=t-f.start
 		if age>.36:continue

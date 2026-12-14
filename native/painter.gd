@@ -18,7 +18,7 @@ func pigment(mask):
 	return Color(COLORS[clampi(int(mask),0,15)])
 
 func tile(key:String,cols:int,rows:int,id:int,c:Vector2,w:float,h:float=0,tint:Color=Color.WHITE,theta:float=0,margin:float=1):
-	var tex=app.texture(key)
+	var tex=app.atlas(key)
 	if tex==null:return
 	var cell=tex.get_size()/Vector2(cols,rows)
 	var src=Rect2(Vector2(id%cols,int(id/cols)%rows)*cell,cell).grow(-margin)

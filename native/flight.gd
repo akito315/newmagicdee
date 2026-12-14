@@ -73,7 +73,7 @@ static func pose(f,now:float)->Vector4:
 	return Vector4(minf(1.,1.-fall*fall+rise*rise),fall,rise,squash)
 
 func draw(canvas,slot:int,e,pos:Vector2,tint:Color):
-	var now=canvas.t
+	var now=preload("res://enemy_motion.gd").sample_time(canvas.t)
 	var still=canvas.app.reduce
 	var rig=RIG[slot]
 	var f=e[17]
@@ -81,6 +81,7 @@ func draw(canvas,slot:int,e,pos:Vector2,tint:Color):
 	var down=motion.y>=1. and motion.z<.38
 	var r=e[3]
 	var size=r*4.05
+	var charge=smoothstep(0.,.9,e[18]) if e.size()>18 else 0.
 	var phase=e[15]+now*TAU*rig[5]
 	var side=-1. if e[16]<0 else 1.
 	var height=motion.x*r*(.87 if still else .87+.08*cos(now*7.+e[15]))
@@ -98,11 +99,14 @@ func draw(canvas,slot:int,e,pos:Vector2,tint:Color):
 		var tex=sheet(canvas.app,index)
 		var bank=0. if still or not f else sin(motion.y*PI)*rig[3]*f.side*(1.-motion.z)
 		center.y+=size*(-.44+(0. if still else .014*sin(phase)))
+		if not still:
+			center.y-=charge*r*.37
+			bank+=charge*.088*side
 		var mesh=skin(index,slot)
 		var verts:PackedVector2Array=mesh[0].duplicate()
 		for wing in [-1,1]:
 			var pivot=(.5-rig[0])*wing
-			var angle=0. if still else rig[1]*(sin(phase+wing*rig[2])*.72+motion.y*(1.-motion.z)*wing*.96)
+			var angle=0. if still else rig[1]*(sin(phase+wing*rig[2])*.72-charge*.62+motion.y*(1.-motion.z)*wing*.96)
 			var stretch=1.-.23*(1.-cos(angle*2.))
 			var dx=wing*rig[0]*stretch
 			for j in [0,4,8]:

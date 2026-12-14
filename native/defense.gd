@@ -2911,6 +2911,11 @@ func v_planVolley(p_e: Variant = null, p_angle: Variant = null):
 		while (_value(v_i_loc3) <= _value(v_count)):
 			_push(v_game.get("volley"), [{"e": p_e, "angle": p_angle, "due": _plus(v_game.get("time"), (v_i_loc3 * 0.29))}])
 			v_i_loc3 += 1
+	return volley_offsets(p_e)
+
+# Preview and firing read exactly the same locked pattern. No scheduling on read.
+func volley_offsets(p_e):
+	if p_e.skin==7:return []
 	if _ok(p_e.get("boss")):
 		return (_last if _test(p_e.get("lockedFan")) else v_bossPattern(p_e))
 	if ((_ok(p_e.get("captain")) or _ok(p_e.get("rare"))) or (((_value(v_game.get("wave")) >= _value(4)) and (not _ok(p_e.get("pack")))) and (_same(p_e.get("skin"), 1)))):
@@ -2940,12 +2945,16 @@ func part_updateVolleys_101912(p_b):
 					v_registerContact(v_actor, (_bits(1) << _bits(p_b.get("element"))), false, null, true)
 	return false
 
+func followup_offsets(e):
+	if not e.get("boss"):return [0.]
+	return [-.39,-.26,-.13,.13,.26,.39] if e.hp<e.maxHp*.5 else [-.22,-.08,.08,.22]
+
 func v_updateVolleys():
 	for u_101589 in _items(v_game.get("volley")):
 		var v_v = u_101589
 		if ((((_value(v_v.get("due")) > _value(v_game.get("time"))) or (_value(v_v.get("e").get("hp")) <= _value(0))) or _ok(v_blinded(v_v.get("e")))) or _ok(v_stunned(v_v.get("e")))):
 			continue
-		v_attack(v_v.get("e"), v_v.get("angle"), (([(-0.39), (-0.26), (-0.13), 0.13, 0.26, 0.39] if _ok((_value(v_v.get("e").get("hp")) < _value((_value(v_v.get("e").get("maxHp")) * 0.5)))) else [(-0.22), (-0.08), 0.08, 0.22]) if _ok(v_v.get("e").get("boss")) else [0]))
+		v_attack(v_v.e,v_v.angle,followup_offsets(v_v.e))
 	v_game["volley"] = _filter(v_game.get("volley"), part_updateVolleys_101844)
 	v_game["mortars"] = _filter(v_game.get("mortars"), part_updateVolleys_101912)
 
@@ -4570,7 +4579,7 @@ func v_puppetTarget(p_u: Variant = null, p_range: Variant = null, p_assigned: Va
 		var v_urgent = (_last if _test((_last if _test((not _same(v_e.get("breachStart"), null))) else (not _same(v_e.get("fuse"), null)))) else ((_value(v_e.get("y")) >= _value((v_WALL_TOP - 100))) if _test((not _same(v_e.get("siegeTime"), null))) else _last))
 		var v_score = (_value(_plus((50 if _ok(v_urgent) else 0), (_value(v_e.get("y")) / float(200)))) - (v_gap / float(p_range)))
 		if _ok(v_isOrdinaryPuppet(p_u)):
-			match p_u.get("element"):
+			match int(p_u.element):
 				0:
 					var v_cluster = [0]
 					for u_150380 in _items(v_candidates):
@@ -5501,6 +5510,7 @@ func v_enemyAim(p_enemy: Variant = null):
 func v_attack(p_enemy: Variant = null, p_lockedAngle: Variant = null, p_burst: Variant = null):
 	p_enemy["attackedAt"] = v_game.get("time")
 	var v_angle = (_last if _defined((_last if _defined(p_lockedAngle) else p_enemy.get("aimAngle"))) else v_enemyAim(p_enemy))
+	p_enemy["releaseBearing"] = v_angle
 	var v_angles = (_last if _test(p_burst) else v_planVolley(p_enemy, v_angle))
 	_invoke(v_soundscape.get("creature"), [p_enemy, "attack"])
 	_invoke(v_soundscape.get("play"), ["enemy", p_enemy.get("element")])
@@ -6587,7 +6597,17 @@ func v_input(p_cmd: Variant = null, p_r: Variant = null):
 		v_game["speedFactor"] = (2 if _ok((_same(v_battleSpeed(), 1))) else 1)
 	if (_same(v_a, "shop")):
 		v_openShop()
-	if (_same(v_a, "cancel")):
+	if v_a=="end_preview":
+		v_wallAim=null
+		v_s.placing=false
+		v_aimingPC=false
+		return
+	if v_a=="wall_release":
+		if v_wallAim and v_legalRampart(v_p):v_useExtraSkill(v_p)
+		v_wallAim=null
+		return
+	if v_a in ["select","find","assist","aim"] and (v_wallAim or v_s.get("placing")):return
+	if v_a=="cancel":
 		v_wallAim = null
 		v_s["placing"] = false
 		v_aimingPC = false
@@ -6604,7 +6624,12 @@ func v_input(p_cmd: Variant = null, p_r: Variant = null):
 	if ((_same(v_a, "assist")) and _ok(p_r.get("assist"))):
 		v_castAssistedHand()
 	if (_same(v_a, "aim")):
-		v_aimingPC = (not _ok((not _ok(v_handType(v_chosenCards.call())))))
+		var spell=_read(v_spells,v_handType(v_chosenCards.call()))
+		v_aimingPC=_ok(spell)
+		if v_aimingPC and v_game.player.mana<spell.cost:
+			v_aimingPC=false
+			v_reject("MP 不足")
+			return
 		if (not _ok(v_aimingPC)):
 			v_reject("請先組成合法牌型")
 	if (_same(v_a, "cast")):
@@ -6617,13 +6642,17 @@ func v_input(p_cmd: Variant = null, p_r: Variant = null):
 		else:
 			if (_ok(v_aimingPC) and _ok(v_insideCastArea(v_p))):
 				v_castAt(v_p)
-	if (_same(v_a, "skill")):
+	if v_a=="skill":
+		if v_wallAim:return
+		v_aimingPC=false
 		v_beginClone()
 	if (_same(v_a, "release")):
 		v_releaseMine()
-	if (_same(v_a, "extra")):
-		if (_same(_read(v_game.get("extraSkill"), "id"), "rampart")):
-			v_wallAim = (null if _ok(v_wallAim) else {"input": "mouse"})
+	if v_a=="extra":
+		if v_s.get("placing") or v_wallAim or v_game.get("extraReady",0)>v_game.time:return
+		v_aimingPC=false
+		if _read(v_game.get("extraSkill"),"id")=="rampart":
+			if not v_castStillCooling():v_wallAim={"input":v_b}
 		else:
 			v_useExtraSkill(v_p)
 	if (_same(v_a, "field")):
@@ -6660,7 +6689,17 @@ func part_snapshot_227380(p_e, from_t, from_tele):
 	if _ok(p_e.get("telegraph")):
 		var v_a = p_e.get("telegraph")
 		_push(from_tele, [[v_a.get("x",p_e.x), v_a.get("y",p_e.y), (v_a.get("at",from_t) - from_t), p_e.get("skin"), (_last if _test(v_a.get("columns")) else []), p_e.get("x"), p_e.get("y")]])
-	return [p_e.get("x"), p_e.get("y"), p_e.get("skin"), (_value(p_e.get("radius")) * v_enemyZoom.call(p_e)), (_value(p_e.get("hp")) / float(_value(p_e.get("maxHp")))), (_last if _defined(p_e.get("stride")) else p_e.get("phase")), (_value(p_e.get("flash")) > _value(0)), (_last if _test((_last if _test(p_e.get("boss")) else p_e.get("captain"))) else false), (_last if _test(p_e.get("part")) else ""), p_e.get("element"), v_stunned(p_e), (from_t - _value((_last if _defined(p_e.get("attackedAt")) else (-5)))), (_last if _defined(p_e.get("aimAngle")) else null), ((_value(p_e.get("fuse")) - from_t) if _ok(p_e.get("fuse")) else 0), (_last if _test(p_e.get("shield")) else 0), p_e.get("phase"), (_last if _test(p_e.get("direction")) else 0), p_e.get("fallState")]
+	return [p_e.get("x"), p_e.get("y"), p_e.get("skin"), (_value(p_e.get("radius")) * v_enemyZoom.call(p_e)), (_value(p_e.get("hp")) / float(_value(p_e.get("maxHp")))), (_last if _defined(p_e.get("stride")) else p_e.get("phase")), (_value(p_e.get("flash")) > _value(0)), (_last if _test((_last if _test(p_e.get("boss")) else p_e.get("captain"))) else false), (_last if _test(p_e.get("part")) else ""), p_e.get("element"), v_stunned(p_e), (from_t - _value((_last if _defined(p_e.get("attackedAt")) else (-5)))), (_last if _defined(p_e.get("aimAngle")) else null), ((_value(p_e.get("fuse")) - from_t) if _ok(p_e.get("fuse")) else 0), (_last if _test(p_e.get("shield")) else 0), p_e.get("phase"), (_last if _test(p_e.get("direction")) else 0), p_e.get("fallState"), windup(p_e,from_t), volley_offsets(p_e) if p_e.get("aimAngle")!=null else [], p_e.get("releaseBearing",PI/2.)]
+
+func windup(e,clock):
+	if e.get("aimAngle")!=null:
+		return clampf(1.-e.shot/(.72 if e.get("boss") else .55),0.,1.)
+	var mark=e.get("telegraph")
+	if mark and mark.has("at") and mark.has("start"):
+		return clampf((clock-mark.start)/maxf(.001,mark.at-mark.start),0.,1.)
+	if e.get("prayer"):return clampf(1.-(e.prayer.end-clock)/1.6,0.,1.)
+	if e.get("fuse"):return clampf(1.-(e.fuse-clock)/1.8,0.,1.)
+	return 0.
 
 func part_snapshot_227771(p_f, from_t):
 	return [p_f.get("type"), (_last if _test(p_f.get("mask")) else (_bits(1) << _bits(p_f.get("element")))), (from_t - _value(p_f.get("start"))), p_f.get("ox"), p_f.get("oy"), (_last if _defined(_read(p_f.get("target"), "x")) else p_f.get("x")), (_last if _defined(_read(p_f.get("target"), "y")) else p_f.get("y")), v_geom(p_f.get("geometry")), p_f.get("turn"), (_last if _test(p_f.get("blastRadius")) else 0), (not _ok((not _ok(p_f.get("echo"))))), (_last if _test(_read(p_f.get("geometry"), "sweepTimes")) else [0.14, 0.28, 0.42, 0.56])]
@@ -6701,10 +6740,10 @@ func part_snapshot_230277(p_d):
 	return [p_d.get("x"), p_d.get("y"), (_last if _test(p_d.get("gold")) else 0), (not _ok((not _ok(p_d.get("gear")))))]
 
 func part_snapshot_230337(p_b):
-	return [p_b.get("x"), p_b.get("y"), p_b.get("r"), p_b.get("element"), atan2(p_b.get("vy"), p_b.get("vx"))]
+	return [p_b.get("x"), p_b.get("y"), p_b.get("r"), p_b.get("element"), atan2(p_b.get("vy"), p_b.get("vx")), p_b.get("birth",-1.), p_b.get("skin",-1)]
 
 func part_snapshot_230414(p_b, from_t):
-	return [p_b.get("x"), p_b.get("y"), p_b.get("r"), (_value(_plus(_plus(p_b.get("start"), p_b.get("delay")), 1.08)) - from_t), p_b.get("origin").get("x"), p_b.get("origin").get("y")]
+	return [p_b.get("x"), p_b.get("y"), p_b.get("r"), (_value(_plus(_plus(p_b.get("start"), p_b.get("delay")), 1.08)) - from_t), p_b.get("origin").get("x"), p_b.get("origin").get("y"),p_b.get("element",1)]
 
 func part_snapshot_230521(p_c, from_t):
 	return [p_c.get("target").get("x"), p_c.get("target").get("y"), p_c.get("mask"), (from_t - _value(p_c.get("start"))), (not _ok((not _ok(p_c.get("weak"))))), (_last if _test(p_c.get("dir")) else 0), (_last if _test(p_c.get("travel")) else 0), (not _ok((not _ok((_last if _test(p_c.get("weather")) else p_c.get("mapOnly"))))))]
@@ -6775,7 +6814,7 @@ func v_snapshot(p_r: Variant = null):
 			_push(v_beams, [[v_a_loc25.get("x"), v_a_loc25.get("y"), v_b.get("x"), v_b.get("y"), v_f.get("mask"), (v_t - _value(v_f.get("start")))]])
 			v_i += 1
 	var v_projected = (v_g.get("release") if _ok(((_value((v_t - _value(v_g.get("release").get("time")))) < _value(0.5)) if _test(v_g.get("release")) else _last)) else null)
-	return _merge(v_message, {"time": v_t, "map": (_last if _test(v_g.get("map")) else 0), "wave": _plus(v_g.get("wave"), 1), "transition": (_last if _test(v_g.get("transition")) else null), "gate": v_g.get("gate"), "gateFlash": (v_t - _value((_last if _defined(v_g.get("gateHitAt")) else (-2)))), "floaters": v_floaters, "role": v_role, "player": v_actor(v_p, v_t), "level": v_g.get("level"), "xp": (_value(v_g.get("xp")) / float(_value(v_g.get("xpNeeded")))), "mana": v_p.get("mana"), "maxMana": v_p.get("maxMana"), "gold": v_g.get("gold"), "shards": v_g.get("shards"), "hit": v_g.get("hit"), "ratio": v_ratio, "title": _read(v_panel, 0), "subtitle": _read(v_panel, 1), "choices": v_choices, "gear": v_items, "augments": _map(v_g.get("augments"), part_snapshot_229115), "fatigue": v_g.get("fatigue"), "extra": (_last if _test(_read(v_g.get("extraSkill"), "name")) else ""), "extraWait": max(0, (_value(v_g.get("extraReady")) - v_t)), "extraId": (_last if _test(_read(v_g.get("extraSkill"), "id")) else ""), "projector": (not _ok((not _ok(v_g.get("projector"))))), "zoneWait": (_value(v_g.get("zoneReady")) - v_t), "tier": _plus(v_s.get("tier"), 1), "wait": max(0, (_value(v_s.get("cloneReady")) - v_t)), "charge": v_s.get("deployCharges"), "cap": v_chargeCapacity.call(v_s), "roleTitle": _read(v_kitNames, v_role), "cool": v_castWait(true), "defeated": v_g.get("defeated"), "played": v_g.get("handsPlayed"), "income": (_last if _test(v_g.get("income")) else 0), "speed": v_battleSpeed(), "notice": (v_g.get("message") if _ok((_value(v_g.get("messageUntil")) > _value(v_t))) else ""), "hand": _map(v_g.get("hand"), part_snapshot_229606), "mask": v_mask, "type": (_last if _test(v_type) else ""), "aim": v_aim, "placing": v_indicator, "wall": (not _ok((not _ok(v_wallAim)))), "castName": (_read(_read(v_fieldStyles, v_field), 0) if _ok(v_field) else (_last if _test(_read(v_ability, "name")) else "")), "hint": (_plus(_plus(v_ability.get("cost"), " MP · "), (_plus(_plus("全場 ", _read(_read(v_fieldStyles, v_field), 2)), " 秒") if _ok(v_field) else ("全場" if _ok((_same(v_ability.get("shape"), "global"))) else _plus((_last if _test(_read(v_aim, 3)) else v_ability.get("reach")), " 射程")))) if _ok(v_ability) else ""), "release": v_projected, "enemies": v_enemies, "tele": v_tele, "units": v_units, "beams": v_beams, "spells": v_spellsOut, "clones": _map(v_s.get("clones"), part_snapshot_230004.bind(v_t)), "towers": _map(v_s.get("towers"), part_snapshot_230039), "fence": v_s.get("fence"), "rampart": ([v_g.get("rampart").get("x"), v_g.get("rampart").get("y")] if _ok(v_g.get("rampart")) else []), "zones": _map(v_g.get("zones"), part_snapshot_230170), "fields": _map(v_s.get("fields"), part_snapshot_230216.bind(v_t)), "drops": _map(v_g.get("drops"), part_snapshot_230277), "bullets": _map(v_g.get("bullets"), part_snapshot_230337), "mortars": _map(v_g.get("mortars"), part_snapshot_230414.bind(v_t)), "sparks": _map(_slice((_last if _test(v_s.get("contacts")) else []), (-60)), part_snapshot_230521.bind(v_t)), "fx": _map(v_g.get("riteEffects"), part_snapshot_230647.bind(v_t)), "slow": ((not _ok((not _ok((_last if _test((_last if _test(_read(v_selected, "size")) else v_wallAim)) else v_s.get("placing")))))) if _test((not _ok((not _ok(p_r.get("slow")))))) else _last), "hurt": v_g.get("impact"), "shield": (_value(v_g.get("wardUntil")) > _value(v_t)), "guard": (_last if _test(v_s.get("shield")) else 0), "towerReach": v_towerRange()})
+	return _merge(v_message, {"time": v_t, "map": (_last if _test(v_g.get("map")) else 0), "wave": _plus(v_g.get("wave"), 1), "transition": (_last if _test(v_g.get("transition")) else null), "gate": v_g.get("gate"), "gateFlash": (v_t - _value((_last if _defined(v_g.get("gateHitAt")) else (-2)))), "floaters": v_floaters, "role": v_role, "player": v_actor(v_p, v_t), "level": v_g.get("level"), "xp": (_value(v_g.get("xp")) / float(_value(v_g.get("xpNeeded")))), "mana": v_p.get("mana"), "maxMana": v_p.get("maxMana"), "gold": v_g.get("gold"), "shards": v_g.get("shards"), "hit": v_g.get("hit"), "ratio": v_ratio, "title": _read(v_panel, 0), "subtitle": _read(v_panel, 1), "choices": v_choices, "gear": v_items, "augments": _map(v_g.get("augments"), part_snapshot_229115), "fatigue": v_g.get("fatigue"), "extra": (_last if _test(_read(v_g.get("extraSkill"), "name")) else ""), "extraWait": max(0, (_value(v_g.get("extraReady")) - v_t)), "extraId": (_last if _test(_read(v_g.get("extraSkill"), "id")) else ""), "projector": (not _ok((not _ok(v_g.get("projector"))))), "zoneWait": (_value(v_g.get("zoneReady")) - v_t), "tier": _plus(v_s.get("tier"), 1), "wait": max(0, (_value(v_s.get("cloneReady")) - v_t)), "charge": v_s.get("deployCharges"), "cap": v_chargeCapacity.call(v_s), "roleTitle": _read(v_kitNames, v_role), "cool": v_castWait(true), "defeated": v_g.get("defeated"), "played": v_g.get("handsPlayed"), "income": (_last if _test(v_g.get("income")) else 0), "speed": v_battleSpeed(), "notice": (v_g.get("message") if _ok((_value(v_g.get("messageUntil")) > _value(v_t))) else ""), "hand": _map(v_g.get("hand"), part_snapshot_229606), "mask": v_mask, "type": (_last if _test(v_type) else ""), "aim": v_aim, "placing": v_indicator, "wall": (not _ok((not _ok(v_wallAim)))), "castName": (_read(_read(v_fieldStyles, v_field), 0) if _ok(v_field) else (_last if _test(_read(v_ability, "name")) else "")), "hint": (_plus(_plus(v_ability.get("cost"), " MP · "), (_plus(_plus("全場 ", _read(_read(v_fieldStyles, v_field), 2)), " 秒") if _ok(v_field) else ("全場" if _ok((_same(v_ability.get("shape"), "global"))) else _plus((_last if _test(_read(v_aim, 3)) else v_ability.get("reach")), " 射程")))) if _ok(v_ability) else ""), "release": v_projected, "enemies": v_enemies, "tele": v_tele, "units": v_units, "beams": v_beams, "spells": v_spellsOut, "clones": _map(v_s.get("clones"), part_snapshot_230004.bind(v_t)), "towers": _map(v_s.get("towers"), part_snapshot_230039), "fence": v_s.get("fence"), "rampart": ([v_g.get("rampart").get("x"), v_g.get("rampart").get("y")] if _ok(v_g.get("rampart")) else []), "zones": _map(v_g.get("zones"), part_snapshot_230170), "fields": _map(v_s.get("fields"), part_snapshot_230216.bind(v_t)), "drops": _map(v_g.get("drops"), part_snapshot_230277), "bullets": _map(v_g.get("bullets"), part_snapshot_230337), "mortars": _map(v_g.get("mortars"), part_snapshot_230414.bind(v_t)), "sparks": _map(_slice((_last if _test(v_s.get("contacts")) else []), (-60)), part_snapshot_230521.bind(v_t)), "fx": _map(v_g.get("riteEffects"), part_snapshot_230647.bind(v_t)), "slow": v_mode=="playing" and not v_g.get("transition") and _ok(p_r.get("slow")) and (_ok(_read(v_selected,"size")) or _ok(v_wallAim) or _ok(v_s.get("placing"))), "hurt": v_g.get("impact"), "shield": (_value(v_g.get("wardUntil")) > _value(v_t)), "guard": (_last if _test(v_s.get("shield")) else 0), "towerReach": v_towerRange()})
 
 # Advance at most 1/60 simulation second per substep. Chapter cuts freeze game time.
 func v_tick(p_r: Variant = null):
@@ -6797,6 +6836,10 @@ func v_tick(p_r: Variant = null):
 		var v_steps = v_battleSpeed()
 		var v_dt = min(0.1, (_last if _test(p_r.get("dt")) else 0))
 		_change(v_game, "playElapsedMs", "+=", ((v_dt * 1000) * v_steps))
+		# Chapter cinematics use real frame time once, independent of selection and speed.
+		if v_game.get("transition"):
+			v_advanceChapter(v_dt)
+			return v_snapshot(p_r)
 		var v_n = max(1, ceili((v_dt * 60)))
 		var v_i = 0
 		while ((_value(v_i) < _value((v_steps * v_n))) and (_same(v_mode, "playing"))):

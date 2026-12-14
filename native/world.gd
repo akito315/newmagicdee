@@ -1,5 +1,6 @@
 extends "res://painter.gd"
 
+var motion=preload("res://enemy_motion.gd").new()
 var backdrop=Node2D.new()
 var details=Node2D.new()
 var landscape:Texture2D
@@ -181,24 +182,16 @@ func _draw():
 		var pos=Vector2(e[0],e[1])
 		var size=e[3]*4.15
 		var id=int(e[2])
-		var phase=e[5]*TAU
 		if e[8]:
-			tile("volume-"+str(1<<int(e[9])),6,5,int(30*t)%30,pos,58)
+			var pose_clock=motion.sample_time(t)
+			tile("volume-"+str(1<<int(e[9])),6,5,roundi(30*pose_clock)%30,pos,58)
 			ring(pos,19,RED)
 			continue
-		var frame=int(e[5]*4)%4
-		if e[12]!=null:frame=4
-		if e[11]<.31:frame=5
-		if e[6]:frame=6
 		var slot=app.driver.rules.v_wingIds.find(id)
 		var tint=Color(1.52,1.25,1.18) if e[6] else Color.WHITE
 		if slot>=0:
 			app.flight.draw(self,slot,e,pos,tint)
-		else:
-			shadow(pos+Vector2(0,e[3]*.7),e[3])
-			var bob=-abs(sin(phase))*2
-			if e[11]<.3:bob+=sin(e[11]*10)*6
-			monster(id,pos+Vector2(0,bob-size*.26),size,frame,e[16],tint)
+		else:motion.draw(self,e,pos,tint)
 		if e[14]:ring(pos-Vector2(0,9),size*.36,Color("a3cdf2ac"))
 		if e[4]<.999 or e[7]:
 			bar(pos+Vector2(0,maxf(17-pos.y,-size*.7)),size*.65,4 if e[7] else 3,e[4],GOLD if e[7] else RED)

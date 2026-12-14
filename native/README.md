@@ -1,6 +1,6 @@
-# 鋤DEE魔法守城 · Godot PC 0.7.0-pc3
+# 鋤DEE魔法守城 · Godot PC 0.7.0-pc4
 
-[玩家操作及金庫匯入方法](PLAY.txt) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
+[玩家操作及金庫匯入方法](PLAY.txt) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
 
 遊戲入口是 `project.godot` 和 `fortress.tscn`。此目錄為獨立的 Godot 4 專案。外層的 0.6h 網頁遊戲不會進入 PCK。程式使用 GDScript，渲染用 Godot Compatibility、CanvasItem 與一個透明的 3D SubViewport。桌面版不需要 Node、瀏覽器、QuickJS 或其他戰鬥程序。選擇觀看舊示範影片時才會由系統開啟離線 MP4。
 
@@ -55,3 +55,13 @@ python3 native/package_pc.py /path/to/templates/windows_release_x86_64.exe nativ
 - `score.gd` 使用既有音訊及 `soundtrack.json` 的時間標記。Godot 和 Noto 授權見 licenses，既有語音來源和製作說明見倉庫 design 及發行包 licenses。
 
 - `flight.gd` 共用飛行圖格、翼部動作及墜落時間軸。`spell_layer.gd` 管理高負載時的法術合成。兩個 PC3 測試留在開發專案以外，後者須有圖形輸出。
+
+
+## PC4 新增測試
+
+從倉庫根目錄執行。動作測試需圖形輸出，按 1280 × 720 取樣。每格只計算圖像雜湊，另存一張全員靜圖供覆核。
+
+```sh
+godot --headless --path native --script "$PWD/tests/pc4-combat.gd" -- --native-test
+godot --path native --resolution 1280x720 --fixed-fps 60 --script "$PWD/tests/pc4-motion.gd" -- --native-test
+```
