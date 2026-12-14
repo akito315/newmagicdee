@@ -6,6 +6,7 @@ extends "res://battle_types.gd"
 # p_ arguments are explicit and from_ values are captured by Callable.bind.
 
 
+var deal = preload("res://deal.gd").new()
 var v_CAST_LIMIT
 var v_H
 var v_LEFT
@@ -232,8 +233,8 @@ func _init():
 	v_cloneVulnerability = 1.1
 	v_characterWidth = 32
 	v_twinSpacing = (6.5 * v_characterWidth)
-	v_royalNames = ["焚天星雨", "暴風雪", "地脈崩裂", "白虎風暴"]
-	v_fieldStyles = {"frost": ["暴風雪", 4, 8, 3], "sand": ["沙塵暴", 6, 8, 3], "fire": ["天火雨", 0, 6, 7], "gale": ["逆風嘯", 3, 4, 6], "quake": ["裂地震波", 2, 1, 34]}
+	v_royalNames = ["焚天星雨", "強化暴風雪", "地脈崩裂", "白虎風暴"]
+	v_fieldStyles = {"frost": ["暴風雪", 4, 5, 3], "sand": ["沙塵暴", 6, 8, 3], "fire": ["天火雨", 0, 5, 7], "gale": ["逆風嘯", 3, 4, 6], "quake": ["裂地震波", 2, 2.5, 34]}
 	v_autoRange = 280
 	v_towerShotInterval = 1.45
 	v_rangedArts = Ledger.new(false, [16, 17, 19, 20, 22, 23, 24, 25, 29, 30, 31, 32, 33, 36, 37])
@@ -861,10 +862,8 @@ func part_fieldType_19181(p_c):
 
 func v_fieldType(p_type: Variant = null, p_cards: Variant = null):
 	var v_element = _read(_read(p_cards, 0), "element")
-	if (_same(p_type, "flush")):
+	if p_type in ["flush","royal"]:
 		return _read(["fire", "frost", "quake", "gale"], v_element)
-	if ((_same(p_type, "royal")) and (_same(v_element, 1))):
-		return "frost"
 	if ((_same(p_type, "straight")) and _ok(_every(p_cards, part_fieldType_19126))):
 		var v_earth = _length(_filter(p_cards, part_fieldType_19181))
 		if (_ok(v_game.get("siege").get("sand")) and ((_same(v_earth, 2)) or (_same(v_earth, 3)))):
@@ -1147,10 +1146,40 @@ func part_pulseField_28856(arg0):
 	var v_y = _read(u_28857, "y")
 	return {"x": v_x, "y": v_y, "start": v_game.get("time")}
 
+const SKY_ORDER = ["fire","frost","quake","gale"]
+
+func field_name(kind,royal: bool):
+	return v_royalNames[SKY_ORDER.find(kind)] if royal and kind in SKY_ORDER else v_fieldStyles[kind][0]
+
+func field_duration(kind,royal: bool):
+	return v_fieldStyles[kind][2] * (2 if royal else 1)
+
+func wind_step(e: Dictionary):
+	# One move per field pulse, never per tornado sprite. Clip the segment
+	# at the first blocked footprint instead of pushing through a ridge.
+	var flying = v_airborne(e)
+	var distance = 20. * v_controlScale(e) * (.35 if e.get("boss") else 1.)
+	var dest = maxf(24. if flying else v_groundStart(e),e.y-distance)
+	if dest >= e.y: return
+	if flying:
+		e.y = dest
+		return
+	var pad = v_footRadius(e)
+	var y: float = e.y
+	while y>dest:
+		e.y = maxf(dest,y-2.)
+		var lane = v_terrainLane(v_mapChapter(),e.y,pad)
+		if e.x<lane.lo or e.x>lane.hi or v_avoidRidge(e,e.x,lane.lo,lane.hi)!=e.x:
+			e.y = y
+			break
+		y = e.y
+
 func v_pulseField(p_field: Variant = null):
 	var u_28632 = _read(v_fieldStyles, p_field.get("kind"))
 	var v_art = _read(u_28632,1)
-	var v_power = _read(u_28632,3)
+	var v_power = _read(u_28632,3) * (2. if p_field.get("royal") else 1.)
+	var pulse = int(p_field.get("pulsesDone",0))
+	p_field.pulsesDone = pulse+1
 	_invoke(v_soundscape.get("play"), [_plus("element", _read({"frost": 2, "sand": 12, "fire": 1, "gale": 8, "quake": 4}, p_field.get("kind")))])
 	if (_same(p_field.get("kind"), "gale")):
 		if _ok(_length(v_game.get("bullets"))):
@@ -1163,12 +1192,18 @@ func v_pulseField(p_field: Variant = null):
 		if (_same(p_field.get("kind"), "quake")):
 			v_enemy["shot"] = max(v_enemy.get("shot"), (1.5 * v_controlScale(v_enemy)))
 			v_enemy["siegeTime"] = _plus(v_game.get("time"), (2 * v_controlScale(v_enemy)))
+		if p_field.kind=="gale" and not p_field.get("legacy"):
+			wind_step(v_enemy)
 		var v_contactMask = _read({"frost": 2, "sand": 12, "fire": 1, "gale": 8, "quake": 4}, p_field.get("kind"))
 		v_registerContact(v_enemy, v_contactMask, false, p_field.get("kind"))
 		_write(v_enemy.get("contact"), "seed", _plus((_value(p_field.get("turn")) * v_TAU), (_value(v_enemy.get("x")) * 0.028)))
-		var v_ramp = (_plus(1, (0.2 * _value((_value(v_game.get("time")) - _value(p_field.get("start")))))) if _ok((_same(p_field.get("kind"), "fire"))) else 1)
+		# The 10-pulse fire curve has the same mean as the 5-pulse curve.
+		var v_ramp = 1.
+		if p_field.kind=="fire":
+			v_ramp += .8*pulse/maxf(1.,p_field.end-p_field.start-1.)
+			if p_field.get("legacy"): v_ramp = 1.+.2*(v_game.time-p_field.start)
 		var v_hp = v_enemy.get("hp")
-		v_strike(v_enemy, (_value(((v_power * v_ramp) * _value(p_field.get("power")))) * _value(v_spellAffinity(p_field.get("weights"), v_enemy))), (_last if _test(_read(_read(v_elements, v_art), "light")) else "#d1dffe"), p_field.get("hit"), _read(_read(v_fieldStyles, p_field.get("kind")), 0), true)
+		v_strike(v_enemy, (_value(((v_power * v_ramp) * _value(p_field.get("power")))) * _value(v_spellAffinity(p_field.get("weights"), v_enemy))), (_last if _test(_read(_read(v_elements, v_art), "light")) else "#d1dffe"), p_field.get("hit"), field_name(p_field.kind,p_field.get("royal",false)), true)
 		for u_29582 in _items((_last if _test(_read(v_enemy.get("telegraph"), "gills")) else [])):
 			var v_gill = u_29582
 			if (not _ok(v_gill.get("done"))):
@@ -1198,7 +1233,7 @@ func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Vari
 	v_chargeFields(p_cast, v_kind)
 	var v_global = (_same(p_type, "royal"))
 	var v_directTool = ((_last if _test(v_global) else (not _ok(v_nearest(p_cast.get("point"), v_s.get("units"), 30)))) if _test((_same(v_s.get("role"), 3))) else _last)
-	if ((not _ok(v_kind)) and ((not _same(v_s.get("role"), 3)) or _ok(v_directTool))):
+	if v_global or (not _ok(v_kind) and (v_s.role != 3 or _ok(v_directTool))):
 		var v_event = v_queueBattleSpell(p_cast.get("origin"), p_cast.get("point"), p_type, p_cast.get("element"), p_cast.get("elementMask"))
 		p_cast["fxSeed"] = v_event.get("turn")
 		v_event["geometry"] = p_cast
@@ -1213,9 +1248,6 @@ func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Vari
 		else:
 			if ((_ok(v_global) or (_same(v_s.get("role"), 0))) or (_same(v_s.get("role"), 2))):
 				_push(v_game.get("casts"), [p_cast])
-	if (_ok(v_global) and (not _ok(v_kind))):
-		_invoke(v_soundscape.get("play"), ["drum", 2])
-		v_showNotice(_plus(_read(v_royalNames, p_cast.get("element")), " · 全場四段"))
 	if _ok(_length(p_echoes)):
 		p_cast["fusedTargets"] = Ledger.new(false, [])
 	for u_31124 in _items(p_echoes):
@@ -1250,14 +1282,17 @@ func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Vari
 		var v_weather_loc15 = _read(u_32521,0)
 		var v_power_loc16 = _read(u_32521,1)
 		v_s["fields"] = _filter(v_s.get("fields"), part_launchMagic_32585.bind(v_weather_loc15))
-		var v_field = {"kind": v_weather_loc15, "turn": v_runRandom(), "weights": p_cast.get("weights"), "start": v_game.get("time"), "end": _plus(v_game.get("time"), _read(_read(v_fieldStyles, v_weather_loc15), 2)), "next": _plus(v_game.get("time"), 1), "power": v_rankedPower(p_cast, v_power_loc16), "hit": p_cast.get("hitRate")}
+		var v_field = {"kind":v_weather_loc15, "turn":v_runRandom(), "weights":p_cast.weights,
+			"start":v_game.time,"end":v_game.time+field_duration(v_weather_loc15,v_global),
+			"next":v_game.time+1., "royal":v_global, "pulsesDone":0,
+			"power":v_rankedPower(p_cast,v_power_loc16),"hit":p_cast.hitRate}
 		if (_same(v_weather_loc15, "gale")):
 			v_field["shards"] = (_last if _test(p_cast.get("dispelled")) else [])
 		_push(v_s.get("fields"), [v_field])
 		_invoke(v_soundscape.get("play"), ["field", p_cast.get("element"), v_weather_loc15])
 		_invoke(v_soundscape.get("play"), ["drum", 2])
 		v_pulseField(v_field)
-		v_showNotice(_read(_read(v_fieldStyles, v_weather_loc15), 0))
+		v_showNotice(field_name(v_weather_loc15,v_global))
 
 func v_addTower(p_kind: Variant = null):
 	var v_towers = v_game.get("siege").get("towers")
@@ -1419,9 +1454,9 @@ func v_tickSiege(p_dt: Variant = null):
 	v_s["fields"] = _filter(v_s.get("fields"), part_tickSiege_37929.bind(v_time))
 	for u_37947 in _items(v_s.get("fields")):
 		var v_f = u_37947
-		if (_value(v_time) >= _value(v_f.get("next"))):
+		while v_f.next < v_f.end-.000001 and v_time+.000001>=v_f.next:
 			v_pulseField(v_f)
-			_change(v_f, "next", "+=", 1)
+			v_f.next += 1.
 	if _ok(v_s.get("contacts")):
 		v_s["contacts"] = _filter(v_s.get("contacts"), part_tickSiege_38076.bind(v_time))
 	v_s["falls"] = _filter(v_s.get("falls"), part_tickSiege_38219.bind(v_time))
@@ -3131,6 +3166,7 @@ func v_biasText():
 func part_chooseConduit_107411(from_i):
 	v_game.erase("choosingElement")
 	v_game["bias"] = from_i
+	deal.warm(v_game)
 	if _ok(_length(v_game.get("rewards"))):
 		v_displayReward()
 	else:
@@ -5000,11 +5036,15 @@ func v_drawHand(p_delay: Variant = null):
 	if p_delay == null: p_delay = 0
 	_clear(v_selected)
 	v_padCursor = (-1)
+	var prefix = v_game.hand.size()
+	if prefix + v_game.deck.size() < v_game.handLimit:
+		prefix += v_game.deck.size()
 	while (_value(_length(v_game.get("hand"))) < _value(v_game.get("handLimit"))):
 		if (not _ok(_length(v_game.get("deck")))):
 			v_game["deck"] = _splice(v_game.get("discard"), 0)
 			v_shuffle(v_game.get("deck"))
 		_push(v_game.get("hand"), [v_drawWeighted(v_game.get("deck"))])
+	deal.limit(v_game,prefix,v_runRandom)
 	_sort(v_game.get("hand"), part_drawHand_164029)
 	_invoke(v_renderHand, [true, p_delay])
 
@@ -5378,7 +5418,7 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 		_push(v_game.get("followUps"), [{"cast": _combine([v_cast, {"point": p_point}]), "type": v_type, "cards": _slice(p_cards), "echoes": _filter(v_echoes, part_castAt_177141), "due": _plus(v_game.get("time"), 0.35)}])
 	if _ok(v_cast.get("mapOnly")):
 		var v_debris = v_dispelBarrage()
-		if ((_same(v_type, "flush")) and (_same(v_element, 3))):
+		if v_type in ["flush","royal"] and v_element==3:
 			v_cast["dispelled"] = v_debris
 	v_startSignatureRite(v_cast, v_type)
 	v_triggerHandDevices(v_cast, v_type, p_cards)
@@ -5395,8 +5435,10 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 	_invoke(v_soundscape.get("play"), ["cast", v_element])
 	_invoke(v_soundscape.get("play"), [_read(["release", "hiss", "cloth", "release", "splash", "trigger", "phase", "summon"], _indexOf(_keys(v_spells), v_type)), v_element])
 	v_animateHandRelease(v_type, p_cards)
+	deal.advance(v_game,v_type)
 	v_replaceHand()
 	v_drawHand(85)
+	deal.warm(v_game)
 	_invoke(v_soundscape.get("play"), ["draw"])
 
 func v_reject(p_message: Variant = null):
@@ -5655,6 +5697,7 @@ func v_collect(p_drop: Variant = null):
 			if (_value(v_runRandom()) < _value((_value(v_game.get("levelsSinceHandGrowth")) / float(4)))):
 				_bump(v_game, "handLimit", 1, false)
 				v_game["levelsSinceHandGrowth"] = 0
+				deal.warm(v_game)
 		if ((_same(_mod(v_game.get("level"), 6), 0)) and (_value(v_game.get("level")) <= _value(18))):
 			var v_s = v_game.get("siege")
 			_bump(v_s, "tier", 1, false)
@@ -6529,6 +6572,9 @@ func v_resumeSlot():
 	if (not _ok(v_slot)):
 		return null
 	v_game = v_unpack(v_slot.get("nodes"))
+	for f in v_game.siege.fields:
+		if not f.has("royal"): f.legacy = true
+	deal.warm(v_game)
 	v_resizeBattlefield()
 	v_selected = Ledger.new(false, v_slot.get("selected"))
 	v_renderHand()
@@ -6804,7 +6850,7 @@ func part_snapshot_230170(p_c):
 	return [p_c.get("x"), p_c.get("y"), p_c.get("mask")]
 
 func part_snapshot_230216(p_f, from_t):
-	return [p_f.get("kind"), (from_t - _value(p_f.get("start"))), (_value(p_f.get("end")) - from_t), p_f.get("turn")]
+	return [p_f.get("kind"), (from_t - _value(p_f.get("start"))), (_value(p_f.get("end")) - from_t), p_f.get("turn"),p_f.get("royal",false)]
 
 func part_snapshot_230277(p_d):
 	return [p_d.get("x"), p_d.get("y"), (_last if _test(p_d.get("gold")) else 0), (not _ok((not _ok(p_d.get("gear")))))]
@@ -6886,7 +6932,7 @@ func v_snapshot(p_r: Variant = null):
 			_push(v_beams, [[v_a_loc25.get("x"), v_a_loc25.get("y"), v_b.get("x"), v_b.get("y"), v_f.get("mask"), (v_t - _value(v_f.get("start")))]])
 			v_i += 1
 	var v_projected = (v_g.get("release") if _ok(((_value((v_t - _value(v_g.get("release").get("time")))) < _value(0.5)) if _test(v_g.get("release")) else _last)) else null)
-	return _merge(v_message, {"time": v_t, "map": (_last if _test(v_g.get("map")) else 0), "wave": _plus(v_g.get("wave"), 1), "transition": (_last if _test(v_g.get("transition")) else null), "gate": v_g.get("gate"), "gateFlash": (v_t - _value((_last if _defined(v_g.get("gateHitAt")) else (-2)))), "floaters": v_floaters, "role": v_role, "player": v_actor(v_p, v_t), "level": v_g.get("level"), "xp": (_value(v_g.get("xp")) / float(_value(v_g.get("xpNeeded")))), "mana": v_p.get("mana"), "maxMana": v_p.get("maxMana"), "gold": v_g.get("gold"), "shards": v_g.get("shards"), "hit": v_g.get("hit"), "ratio": v_ratio, "title": _read(v_panel, 0), "subtitle": _read(v_panel, 1), "choices": v_choices, "gear": v_items, "augments": _map(v_g.get("augments"), part_snapshot_229115), "fatigue": v_g.get("fatigue"), "extra": (_last if _test(_read(v_g.get("extraSkill"), "name")) else ""), "extraWait": max(0, (_value(v_g.get("extraReady")) - v_t)), "extraId": (_last if _test(_read(v_g.get("extraSkill"), "id")) else ""), "projector": (not _ok((not _ok(v_g.get("projector"))))), "zoneWait": (_value(v_g.get("zoneReady")) - v_t), "tier": _plus(v_s.get("tier"), 1), "wait": max(0, (_value(v_s.get("cloneReady")) - v_t)), "charge": v_s.get("deployCharges"), "cap": v_chargeCapacity.call(v_s), "roleTitle": _read(v_kitNames, v_role), "cool": v_castWait(true), "defeated": v_g.get("defeated"), "played": v_g.get("handsPlayed"), "income": (_last if _test(v_g.get("income")) else 0), "speed": v_battleSpeed(), "notice": (v_g.get("message") if _ok((_value(v_g.get("messageUntil")) > _value(v_t))) else ""), "hand": _map(v_g.get("hand"), part_snapshot_229606), "mask": v_mask, "type": (_last if _test(v_type) else ""), "aim": v_aim, "placing": v_indicator, "wall": (not _ok((not _ok(v_wallAim)))), "castName": (_read(_read(v_fieldStyles, v_field), 0) if _ok(v_field) else (_last if _test(_read(v_ability, "name")) else "")), "hint": (_plus(_plus(v_ability.get("cost"), " MP · "), (_plus(_plus("全場 ", _read(_read(v_fieldStyles, v_field), 2)), " 秒") if _ok(v_field) else ("全場" if _ok((_same(v_ability.get("shape"), "global"))) else _plus((_last if _test(_read(v_aim, 3)) else v_ability.get("reach")), " 射程")))) if _ok(v_ability) else ""), "release": v_projected, "enemies": v_enemies, "tele": v_tele, "units": v_units, "beams": v_beams, "spells": v_spellsOut, "clones": _map(v_s.get("clones"), part_snapshot_230004.bind(v_t)), "towers": _map(v_s.get("towers"), part_snapshot_230039), "fence": v_s.get("fence"), "rampart": ([v_g.get("rampart").get("x"), v_g.get("rampart").get("y")] if _ok(v_g.get("rampart")) else []), "zones": _map(v_g.get("zones"), part_snapshot_230170), "fields": _map(v_s.get("fields"), part_snapshot_230216.bind(v_t)), "drops": _map(v_g.get("drops"), part_snapshot_230277), "bullets": _map(v_g.get("bullets"), part_snapshot_230337), "mortars": _map(v_g.get("mortars"), part_snapshot_230414.bind(v_t)), "sparks": _map(_slice((_last if _test(v_s.get("contacts")) else []), (-60)), part_snapshot_230521.bind(v_t)), "fx": _map(v_g.get("riteEffects"), part_snapshot_230647.bind(v_t)), "slow": v_mode=="playing" and not v_g.get("transition") and _ok(p_r.get("slow")) and (_ok(_read(v_selected,"size")) or _ok(v_wallAim) or _ok(v_s.get("placing"))), "hurt": v_g.get("impact"), "shield": (_value(v_g.get("wardUntil")) > _value(v_t)), "guard": (_last if _test(v_s.get("shield")) else 0), "towerReach": v_towerRange()})
+	return _merge(v_message, {"time": v_t, "map": (_last if _test(v_g.get("map")) else 0), "wave": _plus(v_g.get("wave"), 1), "transition": (_last if _test(v_g.get("transition")) else null), "gate": v_g.get("gate"), "gateFlash": (v_t - _value((_last if _defined(v_g.get("gateHitAt")) else (-2)))), "floaters": v_floaters, "role": v_role, "player": v_actor(v_p, v_t), "level": v_g.get("level"), "xp": (_value(v_g.get("xp")) / float(_value(v_g.get("xpNeeded")))), "mana": v_p.get("mana"), "maxMana": v_p.get("maxMana"), "gold": v_g.get("gold"), "shards": v_g.get("shards"), "hit": v_g.get("hit"), "ratio": v_ratio, "title": _read(v_panel, 0), "subtitle": _read(v_panel, 1), "choices": v_choices, "gear": v_items, "augments": _map(v_g.get("augments"), part_snapshot_229115), "fatigue": v_g.get("fatigue"), "extra": (_last if _test(_read(v_g.get("extraSkill"), "name")) else ""), "extraWait": max(0, (_value(v_g.get("extraReady")) - v_t)), "extraId": (_last if _test(_read(v_g.get("extraSkill"), "id")) else ""), "projector": (not _ok((not _ok(v_g.get("projector"))))), "zoneWait": (_value(v_g.get("zoneReady")) - v_t), "tier": _plus(v_s.get("tier"), 1), "wait": max(0, (_value(v_s.get("cloneReady")) - v_t)), "charge": v_s.get("deployCharges"), "cap": v_chargeCapacity.call(v_s), "roleTitle": _read(v_kitNames, v_role), "cool": v_castWait(true), "defeated": v_g.get("defeated"), "played": v_g.get("handsPlayed"), "income": (_last if _test(v_g.get("income")) else 0), "speed": v_battleSpeed(), "notice": (v_g.get("message") if _ok((_value(v_g.get("messageUntil")) > _value(v_t))) else ""), "hand": _map(v_g.get("hand"), part_snapshot_229606), "mask": v_mask, "type": (_last if _test(v_type) else ""), "aim": v_aim, "placing": v_indicator, "wall": (not _ok((not _ok(v_wallAim)))), "castName": (field_name(v_field,v_type=="royal") if _ok(v_field) else (_last if _test(_read(v_ability, "name")) else "")), "hint": (_plus(_plus(v_ability.get("cost"), " MP · "), (_plus(_plus("全場 ", field_duration(v_field,v_type=="royal")), " 秒") if _ok(v_field) else ("全場" if _ok((_same(v_ability.get("shape"), "global"))) else _plus((_last if _test(_read(v_aim, 3)) else v_ability.get("reach")), " 射程")))) if _ok(v_ability) else ""), "release": v_projected, "enemies": v_enemies, "tele": v_tele, "units": v_units, "beams": v_beams, "spells": v_spellsOut, "clones": _map(v_s.get("clones"), part_snapshot_230004.bind(v_t)), "towers": _map(v_s.get("towers"), part_snapshot_230039), "fence": v_s.get("fence"), "rampart": ([v_g.get("rampart").get("x"), v_g.get("rampart").get("y")] if _ok(v_g.get("rampart")) else []), "zones": _map(v_g.get("zones"), part_snapshot_230170), "fields": _map(v_s.get("fields"), part_snapshot_230216.bind(v_t)), "drops": _map(v_g.get("drops"), part_snapshot_230277), "bullets": _map(v_g.get("bullets"), part_snapshot_230337), "mortars": _map(v_g.get("mortars"), part_snapshot_230414.bind(v_t)), "sparks": _map(_slice((_last if _test(v_s.get("contacts")) else []), (-60)), part_snapshot_230521.bind(v_t)), "fx": _map(v_g.get("riteEffects"), part_snapshot_230647.bind(v_t)), "slow": v_mode=="playing" and not v_g.get("transition") and _ok(p_r.get("slow")) and (_ok(_read(v_selected,"size")) or _ok(v_wallAim) or _ok(v_s.get("placing"))), "hurt": v_g.get("impact"), "shield": (_value(v_g.get("wardUntil")) > _value(v_t)), "guard": (_last if _test(v_s.get("shield")) else 0), "towerReach": v_towerRange()})
 
 # Advance at most 1/60 simulation second per substep. Chapter cuts freeze game time.
 func v_tick(p_r: Variant = null):
@@ -6902,6 +6948,7 @@ func v_tick(p_r: Variant = null):
 	if ((_ok(v_game) and (_same(v_mode, "playing"))) and (not _ok(p_r.get("init")))):
 		if p_r.get("bench",-1)>=0:
 			v_stress(p_r.get("bench"))
+		if deal.task != -1: deal.poll(v_game)
 		v_padMove["x"] = (_last if _test(p_r.get("dx")) else 0)
 		v_padMove["y"] = (_last if _test(p_r.get("dy")) else 0)
 		var v_slow = ((_last if _test((_last if _test(_read(v_selected, "size")) else v_wallAim)) else v_game.get("siege").get("placing")) if _test(p_r.get("slow")) else _last)
@@ -7072,6 +7119,7 @@ func v_random_fraction():
 
 # Break references kept by role controllers or completed choice callbacks.
 func release_run():
+	deal.finish()
 	if v_slots!=null:
 		for control in v_slots.values():
 			for child in control.get("children",[]):

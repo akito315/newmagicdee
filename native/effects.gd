@@ -199,7 +199,18 @@ func weather(f):
 	var kind=f[0]
 	var age=f[1]
 	var seed=f[3]
-	var gain=smoothstep(0,.3,age)*smoothstep(0,.46,f[2])
+	var royal=f.size()>4 and f[4]
+	var gain=smoothstep(-.08,.2,age)*smoothstep(0,.38,f[2])
+	var cycle=floori(age)
+	var phase=age-cycle
+	# A single seeded weather system lives across the whole cast. Only
+	# impact accents follow the one-second beat. Never restart the storm.
+	if royal and cycle>0 and not app.reduce:
+		var mask={"fire":1,"frost":2,"quake":4,"gale":8}[kind]
+		for i in (6 if app.frugal else 10):
+			var stamp=phase-.025*i
+			var p=Vector2(167+fposmod(seed*91+i*551+cycle*137,950),80+fposmod(77*i+seed*23+cycle*91,318))
+			if stamp>0 and stamp<.76:bloom(mask,p,138,stamp,.62*gain)
 	var n=12 if app.reduce else 19 if app.frugal else 31
 	match kind:
 		"gale":
@@ -209,14 +220,22 @@ func weather(f):
 				var pos=path[i]
 				tile("tempest-gale",5,6,(int(30*age)+i*7)%30,pos,216,248,Color(1,1,1,gain))
 				mist(8,pos+Vector2.DOWN*55,148,age+i*.2,gain)
+				var wake=pos+Vector2.UP*phase*80.
+				if not app.reduce:
+					flow(8,wake+Vector2.DOWN*47,wake,32,age+i*.2,gain*(1.-phase))
+					if royal:glint(wake,58,Color(.54,1.,.88,gain*.32))
 		"quake":
-			for i in 14:
-				var start=Vector2(632,248)
+			var epicentre=Vector2(632+sin(seed*92+cycle*2.5)*134,237+cos(seed*63+cycle*1.8)*53)
+			if not app.reduce:
+				mist(4,epicentre,215,age,gain*.63)
+				bloom(4,epicentre,252,phase,gain)
+			for i in (10 if app.frugal else 14):
+				var start=epicentre
 				for j in 8:
-					var pos=start+Vector2.RIGHT.rotated(TAU*i/14+sin(seed*180+j*73+i)*.34)*81*Vector2(1,.57)
-					if age>j*.034:
-						line(start,pos,Color(.96,.42,.12,.78*gain),3.5)
-						if j%2:bloom(4,pos,156,age-j*.034,gain)
+					var pos=start+Vector2.RIGHT.rotated(TAU*i/(10 if app.frugal else 14)+sin(seed*180+j*73+i+cycle)*.34)*81*Vector2(1,.57)
+					if phase>j*.034:
+						line(start,pos,Color(.96,.42,.12,.62*gain*(1.-smoothstep(.34,.99,phase))),2.6)
+						if j%2:bloom(4,pos,156,phase-j*.034,gain)
 					start=pos
 		_:
 			var ice=kind=="frost"
@@ -226,6 +245,8 @@ func weather(f):
 				var pos=Vector2(app.driver.rules.v_LEFT+fposmod(553*j+seed*1831,app.driver.rules.v_RIGHT-app.driver.rules.v_LEFT),52+fposmod(77*j+seed*211,382))
 				var u=fposmod(age*(1.36 if ice else .96)+j*.218,1)
 				var d=146+sin(5*j+seed*61)*54
+				if kind=="fire":d*=.87+.32*age/maxf(.01,age+f[2])
+				if royal:d*=1.13
 				if sand:
 					pos.x=88+fposmod(pos.x+age*185,1100)
 					tile("tempest-sand",5,6,(int(age*30)+j*7)%30,pos,d*1.7,d,Color(1,1,1,.32*gain))
@@ -353,7 +374,7 @@ func prepare_gale(seed_value):
 	visits.resize(40)
 	visits.fill(0)
 	for j in 4:speeds[j]=speeds[j].rotated(rng.randf_range(-.24,.24)).normalized()
-	for step in 121:
+	for step in 241:
 		gale.append(positions.duplicate())
 		for j in 4:
 			var p=positions[j]
@@ -367,7 +388,10 @@ func prepare_gale(seed_value):
 					u=u.bounce(normal).rotated(rng.randf_range(-.32,.32))
 			var far=-INF
 			var aim=Vector2.ZERO
-			for cell in 40:
+			if not edge:
+				var cell=clampi(roundi((p.x-190)/100.),0,9)+10*clampi(roundi((p.y-111)/89.),0,3)
+				visits[cell]+=1
+			for cell in (40 if edge else 0):
 				var delta=Vector2(190+cell%10*100,111+int(cell/10)*89)-p
 				var dist=delta.length_squared()
 				if dist<7600.:visits[cell]+=1

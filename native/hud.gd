@@ -312,7 +312,7 @@ func library():
 				var s=app.db.spells[key]
 				title=s.name+"  ·  "+str(int(s.cost))+" MP"
 				sub=["一張","兩張同點","三張同點","五張連號","同屬性五張","三條加一對","四張同點，可加一張","同屬性五張連號"][i]
-				desc=["窄直線 370","闊直線 365，兩段命中","三道直線散射，射程 405","S 形貫穿 500，命中後可彈跳一次。紫色沙塵暴加三風二土或二風三土可發動全場技。","全場施放，無距離限制，瞬間清彈。水系直接發動 8 秒暴風雪。","射程 470 的扇形爆發","正北 300、350、400、450 由闊至窄逐段橫掃，近身有空隙。","全場四段並清除敵彈，水系發動暴風雪。"][i]
+				desc=["窄直線 370","闊直線 365，兩段命中","三道直線散射，射程 405","S 形貫穿 500，命中後可彈跳一次。紫色沙塵暴加三風二土或二風三土可發動全場技。","全場清彈。連出三手同花、骷髏、四條或同花順後，強牌機率上限逐級由 40% 降至 10%。出其他牌型逐級恢復。","射程 470 的扇形爆發","正北 300、350、400、450 由闊至窄逐段橫掃，近身有空隙。","同屬地圖炮，出手清彈。每次傷害和持續時間加倍，仍每秒命中一次。"][i]
 				tile("augment-sigils",4,5,i,pos,69)
 			1:
 				var mat=app.db.spellMaterials[i+1]
@@ -697,8 +697,8 @@ func battle():
 	if g.fields:
 		var line_items=[]
 		for f in g.fields:
-			var style=app.driver.rules.v_fieldStyles.get(f[0])
-			if style:line_items.append("%s  %ds"%[style[0],maxi(0,ceili(style[2]-f[1]))])
+			var title=app.driver.rules.field_name(f[0],f.size()>4 and f[4])
+			line_items.append("%s  %.1fs"%[title,maxf(0.,ceilf(f[2]*10.-.00001)*.1)])
 		if line_items:
 			var caption="   ".join(line_items)
 			var baseline=187 if g.map<3 else (262 if g.mask else 98)
@@ -789,14 +789,15 @@ func transition_panel():
 
 
 const WEATHER=[
-	["天火雨","火同花  ·  3 MP","6 秒內火雨逐漸加強。施放時清除場上遠程攻擊。",1],
-	["暴風雪","水同花或水同花順","不用增幅。全場 8 秒低傷，地面怪減速 50%。",2],
-	["裂地震波","土同花  ·  3 MP","地面破裂，推遲敵軍射擊和攻城。",4],
-	["逆風嘯","風同花  ·  3 MP","旋風全場移動 4 秒，出招及每秒清彈。",8],
-	["沙塵暴","專屬紫增幅及土風蛇","兩土三風或三土兩風。8 秒致盲，地面怪減速 20%。",12],
-	["焚天星雨","火同花順  ·  5 MP","全場四段，按尾牌加傷，附加餘燼。",1],
-	["地脈崩裂","土同花順  ·  5 MP","全場四段，按尾牌加傷，短時間破甲。",4],
-	["白虎風暴","風同花順  ·  5 MP","全場四段，按尾牌加傷，小幅擊退。",8]]
+	["天火雨","火同花  ·  3 MP","5 秒，5 次。火雨逐秒增強，出手清彈。",1],
+	["暴風雪","水同花  ·  3 MP","5 秒，5 次。地面怪減速 50%，無需增幅。",2],
+	["裂地震波","土同花  ·  3 MP","2.5 秒，3 次。推遲敵人射擊和攻城。",4],
+	["逆風嘯","風同花  ·  3 MP","4 秒，4 次。每秒清彈，命中向北推 20，最多 80。",8],
+	["沙塵暴","沙塵暴增幅  ·  土風蛇","兩土三風或三土兩風。8 秒致盲，地面怪減速 20%。",12],
+	["焚天星雨","火同花順  ·  5 MP","10 秒，10 次。火雨逐漸增強，每次雙倍傷害。",1],
+	["強化暴風雪","水同花順  ·  5 MP","10 秒，10 次雙倍傷害。地面怪減速 50%，無需增幅。",2],
+	["地脈崩裂","土同花順  ·  5 MP","5 秒，5 次雙倍傷害。推遲敵人射擊和攻城。",4],
+	["白虎風暴","風同花順  ·  5 MP","8 秒，8 次雙倍傷害。每秒清彈，向北推 20，最多 160。",8]]
 const TECH=[
 	["主角","幻影分身","分身在側後方出現，複製施放時的能力、裝備及增幅。獨立 HP，造成 90% 傷害，承傷 110%，同步跟牌。",0],
 	["女主角","超頻操偶","沿牆巡守 18 個身位，射程 450。火找密集敵群、水追快敵、土打重甲、風優先對空。五張牌使對應傀儡超頻 3 秒，射程 550、攻速加 50%。",1],
@@ -808,17 +809,22 @@ const TECH=[
 	["連鎖爆破","相距 180 內的蓄滿地雷","最多四爆，順序為 150%、135%、120%、105%。每秒增加基礎半徑的 10%，5 秒長滿。",2]]
 func reference_page():
 	var data=WEATHER if app.chapter==3 else TECH
-	for j in 4:
-		var row=data[4*app.page+j]
-		var y=222+91*j
-		box(Rect2(114,y,1052,87),Color("181b2b"),Color("554653"))
+	var per=5 if app.chapter==3 else 4
+	app.page=clampi(app.page,0,ceili(data.size()/float(per))-1)
+	var count=mini(per,data.size()-app.page*per)
+	for j in count:
+		var row=data[per*app.page+j]
+		var y=222+(73 if count==5 else 91)*j
+		box(Rect2(114,y,1052,69 if count==5 else 87),Color("181b2b"),Color("554653"))
+		if count==5:y-=9
 		var p=Vector2(164,y+43)
-		if app.chapter==3:tile("volume-"+str(row[3]),6,5,14,p,80)
+		if app.chapter==3:tile("volume-"+str(row[3]),6,5,14,p,65 if count==5 else 80)
 		else:tile("hero-skills",2,2,row[3],p,69)
 		label(row[0],215,y+34,292,20,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
 		label(row[1],215,y+63,310,16,AQUA,HORIZONTAL_ALIGNMENT_LEFT)
-		copy(row[2],Rect2(522,y+7,620,77),16,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
-	pages(8,4)
+		if app.chapter==3:label(row[2],522,y+48,618,17,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+		else:copy(row[2],Rect2(522,y+7,620,77),16,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+	pages(data.size(),per)
 
 func hover_tip(action,y,caption):
 	var d=""

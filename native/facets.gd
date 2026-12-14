@@ -88,7 +88,10 @@ func update_state(state):
 		for h in state.sparks:burst(Vector2(h[0],h[1]),int(h[2]),h[3]-h[6],26 if h[4] else 48,h[7])
 		for f in state.fields:
 			if f[0]=="quake":
-				for j in 22:burst(Vector2(186+fmod(j*221.,916.),70+fmod(195.*j,296.)),4,f[1]-j*.016,83,true)
+				var beat=floori(f[1])
+				for j in (12 if app.frugal else 22):
+					var point=Vector2(186+fmod(j*221.+beat*127.,916.),70+fmod(195.*j+beat*63.,296.))
+					burst(point,4,f[1]-beat-j*.016,96 if f.size()>4 and f[4] else 83,true)
 	batches.visible_instance_count=used
 	canvas.visible=used>0
 	if used:viewport3.render_target_update_mode=SubViewport.UPDATE_ONCE

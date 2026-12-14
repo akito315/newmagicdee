@@ -1,0 +1,260 @@
+extends RefCounted
+# One step per successful player hand. Transient probability tables never enter
+# the save file. A missing counter in an older checkpoint means a fresh streak.
+const HIGH = ["flush", "house", "four", "royal"]
+const CAPS = [1.0, 0.4, 0.3, 0.2, 0.1]
+var plans = {}
+var last_natural := -1.0
+var forced_deals := 0
+
+func advance(game: Dictionary, kind: String):
+	var stage = int(game.get("dealStage", 0))
+	var streak = int(game.get("dealStreak", 0))
+	if stage > 0:
+		stage = clampi(stage + (1 if kind in HIGH else -1), 0, 4)
+		streak = 0
+	elif kind in HIGH:
+		streak += 1
+		if streak == 3:
+			stage = 1
+			streak = 0
+	else:
+		streak = 0
+	game.dealStage = stage
+	game.dealStreak = streak
+
+static func valuable(hand: Array) -> bool:
+	var suits = [0,0,0,0]
+	var ranks = [0,0,0,0,0,0,0,0,0,0,0,0,0]
+	var pairs := 0
+	var triple := false
+	for card in hand:
+		var i := int(card.id) >> 2
+		var s := int(card.id) & 3
+		suits[s] += 1
+		ranks[i] += 1
+		if suits[s] >= 5 or ranks[i] == 4: return true
+		if ranks[i] == 2: pairs += 1
+		if ranks[i] == 3: triple = true
+		if triple and pairs >= 2: return true
+	return false
+
+# Count only hands without a flush, four or full house. Each rank supplies
+# one subset of its available suits. The memo key records suit counts in
+# 3-bit lanes, hand size in bits 12..15 and pair/triple in bits 16..17.
+class Plan:
+	const OVERFLOW = 0x924
+	const PAIR = 1 << 16
+	const TRIPLE = 2 << 16
+	var rows: Array = []
+	var cache: Array = []
+	var required := 0
+	var shift := 0
+	var weights: Array = []
+	var low := 0.0
+	var natural := 0.0
+	var locked := 0
+	var scale := 1.0
+
+	static func combinations(n: int, k: int) -> float:
+		if k < 0 or k > n: return 0.
+		var value := 1.0
+		for i in mini(k,n-k): value = value*(n-i)/(i+1)
+		return value
+
+	# All subsets with the same number of conduit cards are equiprobable.
+	# Successive weighted draws without replacement use the original 21:13.
+	func weight_table(total: int, fav: int, draws: int):
+		scale = combinations(total, draws)
+		weights.resize(5)
+		weights.fill(1.)
+		if not fav or fav == total: return
+		var mass := PackedFloat64Array()
+		mass.resize(draws+1)
+		mass[0] = 1.
+		for i in draws:
+			for j in range(i, -1, -1):
+				if mass[j] == 0.: continue
+				var fav_left := (fav-j)*21.
+				var other_left := (total-fav-i+j)*13.
+				var part := mass[j]*fav_left/(fav_left+other_left)
+				mass[j+1] += part
+				mass[j] -= part
+		for j in 5:
+			var n := j-locked
+			var ways := combinations(fav,n)*combinations(total-fav,draws-n)
+			weights[j] = scale*mass[n]/ways if ways>0 else 0.
+
+	func _init(masks: Array, keep: Array, size: int, bias: int):
+		required = size
+		shift = maxi(0,bias)*3
+		var total := 0
+		var fav := 0
+		var must := 0
+		for rank in 13:
+			var optional := int(masks[rank])
+			var forced := int(keep[rank])
+			if not (optional | forced): continue
+			var choices := []
+			for suit in 4:
+				if optional & (1<<suit):
+					total += 1
+					if suit == bias: fav += 1
+				if forced & (1<<suit):
+					must += 1
+					if suit == bias: locked += 1
+			var sub := optional
+			while true:
+				var set_mask := sub | forced
+				var lanes := 0
+				var amount := 0
+				for suit in 4:
+					if set_mask & (1<<suit):
+						lanes |= 1 << (3*suit)
+						amount += 1
+				if amount < 4:
+					var marker := PAIR if amount==2 else TRIPLE if amount==3 else 0
+					var forbidden := TRIPLE if amount==2 else PAIR|TRIPLE if amount==3 else 0
+					choices.append([lanes | (amount << 12),marker,forbidden,sub << (rank*4)])
+				if sub == 0: break
+				sub = (sub-1) & optional
+			rows.append(choices)
+			cache.append({})
+		rows.sort_custom(func(a,b):return a.size()<b.size())
+		weight_table(total,fav,size-must)
+		low = count(0,0)
+		natural = clampf(1.-low/scale,0.,1.)
+
+	func count(i: int, state: int) -> float:
+		var left := required - ((state >> 12) & 15)
+		if left < 0 or left > 2*(rows.size()-i)+1: return 0.
+		if i == rows.size():
+			return weights[(state >> shift) & 7] if left == 0 else 0.
+		var memo: Dictionary = cache[i]
+		if memo.has(state): return memo[state]
+		var sum := 0.
+		for opt in rows[i]:
+			if state & int(opt[2]): continue
+			var next := state + int(opt[0])
+			# Four is permitted. Five is the first forbidden suit count.
+			if (next & OVERFLOW) & (next << 2): continue
+			sum += count(i+1, next | int(opt[1]))
+		memo[state] = sum
+		return sum
+
+	# Descend the same tree by cumulative weight. No unbounded retry loop.
+	func pick_low(u: float) -> int:
+		var target := u*low
+		var state := 0
+		var picked := 0
+		for i in rows.size():
+			for opt in rows[i]:
+				if state & int(opt[2]): continue
+				var next := state + int(opt[0])
+				if (next & OVERFLOW) & (next << 2): continue
+				next |= int(opt[1])
+				var w := count(i+1,next)
+				if w <= 0.: continue
+				if target < w:
+					picked |= int(opt[3])
+					state = next
+					break
+				target -= w
+		return picked
+
+# Warm the next table while the player considers the current hand. Workers
+# own only masks and numeric data. Never give them game objects or the RNG.
+class Work:
+	var inputs: Array
+	var result: Plan
+	func build():
+		result = Plan.new(inputs[0],inputs[1],inputs[2],inputs[3])
+
+var job: Work
+var task := -1
+var waiting_for := []
+var refresh := false
+
+func _inputs(pool: Array, forced: Array, size: int, bias) -> Array:
+	var masks := [0,0,0,0,0,0,0,0,0,0,0,0,0]
+	var keep := masks.duplicate()
+	for card in pool:
+		var id := int(card.id)
+		masks[id>>2] |= 1<<(id&3)
+	for card in forced:
+		var id := int(card.id)
+		keep[id>>2] |= 1<<(id&3)
+	return [masks,keep,size,int(bias) if bias != null else -1]
+
+func _save_plan(inputs: Array, plan: Plan):
+	if plans.size()>=8: plans.erase(plans.keys()[0])
+	plans[inputs] = plan
+
+func finish():
+	refresh = false
+	if task == -1: return
+	WorkerThreadPool.wait_for_task_completion(task)
+	_save_plan(job.inputs,job.result)
+	job = null
+	task = -1
+	waiting_for = []
+
+func warm(game: Dictionary):
+	if not game.get("dealStage",0) and game.get("dealStreak",0)<2: return
+	if task != -1:
+		if not WorkerThreadPool.is_task_completed(task):
+			# A level-up or conduit can change the pool during the first count.
+			refresh = true
+			return
+		finish()
+	var size := int(game.handLimit)
+	var crosses: bool = game.deck.size()<size
+	var inputs := _inputs(game.discard+game.hand if crosses else game.deck, game.deck if crosses else [], size, game.get("bias"))
+	if plans.has(inputs): return
+	job = Work.new()
+	job.inputs = inputs
+	waiting_for = inputs
+	task = WorkerThreadPool.add_task(job.build, false, "Count next hand")
+
+func poll(game: Dictionary):
+	if task == -1 or not WorkerThreadPool.is_task_completed(task): return
+	var again := refresh
+	finish()
+	if again: warm(game)
+
+func plan_for(hand: Array, deck: Array, prefix: int, bias) -> Plan:
+	var inputs := _inputs(deck+hand.slice(prefix),hand.slice(0,prefix),hand.size(),bias)
+	if task != -1 and (inputs == waiting_for or WorkerThreadPool.is_task_completed(task)): finish()
+	if not plans.has(inputs):
+		_save_plan(inputs,Plan.new(inputs[0],inputs[1],inputs[2],inputs[3]))
+	return plans[inputs]
+
+# Keep all natural low hands. With probability cap/p retain a natural high
+# hand; otherwise sample from the weighted low subset. The prefix is the
+# mandatory end of the old deck when a draw crossed a reshuffle boundary.
+func limit(game: Dictionary, prefix: int, uniform: Callable):
+	var stage := int(game.get("dealStage",0))
+	last_natural = -1.
+	if stage == 0 or not valuable(game.hand): return
+	var p := plan_for(game.hand,game.deck,prefix,game.get("bias"))
+	last_natural = p.natural
+	if p.low <= 0.:
+		forced_deals += 1
+		return
+	var cap := float(CAPS[stage])
+	if p.natural<=cap or uniform.call()*p.natural < cap: return
+	var chosen := p.pick_low(uniform.call())
+	var hand: Array = game.hand.slice(0,prefix)
+	var residue := []
+	for c in game.deck + game.hand.slice(prefix):
+		if chosen & (1 << int(c.id)): hand.append(c)
+		else: residue.append(c)
+	assert(hand.size()==game.hand.size() and not valuable(hand))
+	# Restore a uniformly ordered remainder including the returned cards.
+	for i in range(residue.size()-1,0,-1):
+		var j := floori(uniform.call()*(i+1))
+		var tmp = residue[j]
+		residue[j] = residue[i]
+		residue[i] = tmp
+	game.deck = residue
+	game.hand = hand
