@@ -151,14 +151,22 @@ func actor(a,role,echo=false):
 		bar(at-Vector2(0,63),46,3,a[8]/maxf(1,a[9]),AQUA)
 		bar(at-Vector2(0,69),46,2,a[10]/maxf(1,a[11]),GOLD)
 
-func monster(id:int,center,size,pose=0,dir=0,color=Color.WHITE,landed=false):
-	if id<6:tile(MONSTERS[id],4,2,pose,center,size,size,color,0,2)
+func monster(id:int,center,size,pose=0,dir=0,color=Color.WHITE):
+	var slot=app.driver.rules.v_wingIds.find(id)
+	if slot>=0:
+		app.flight.stamp(self,slot,center,size,absi(int(dir))%5,color)
+	elif id<6:tile(MONSTERS[id],4,2,pose,center,size,size,color,0,2)
 	elif id<14:tile("invaders",4,2,id-6,center,size,size,color,0,9)
 	else:
-		var key="crystal-clan" if id<26 else "crown-clan"
-		if id in [15,16,20,27,29,31,35,36,37]:
-			key="grounded" if landed else "flight-"+["front","se","side","ne","back"][abs(int(dir))%5]
-		tile(key,4,3,(id-14)%12,center,-size if dir<0 else size,size,color,0,22)
+		var tex=app.texture("crystal-clan" if id<26 else "crown-clan")
+		var rows=[0,356,684,1086] if id<26 else [0,348,693,1086]
+		var cell=(id-14)%12
+		var y=int(cell/4)
+		var src=Rect2(cell%4*362,rows[y],362,rows[y+1]-rows[y]).grow(-4)
+		var extent=Vector2(size,size)
+		draw_set_transform(center,0.,Vector2(-1. if dir<0 else 1.,1.))
+		draw_texture_rect_region(tex,Rect2(-extent*.5,extent),src,color)
+		draw_set_transform(Vector2.ZERO)
 
 func update_state(state):
 	g=state

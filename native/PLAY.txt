@@ -1,4 +1,4 @@
-鋤DEE魔法守城    Windows x64    0.7.0-pc2
+鋤DEE魔法守城    Windows x64    0.7.0-pc3
 Godot 4.7.2 原生試玩版
 
 啟動

@@ -1,6 +1,10 @@
 extends "res://painter.gd"
 
-var backdrop=TextureRect.new()
+var backdrop=Node2D.new()
+var details=Node2D.new()
+var landscape:Texture2D
+var arrivals:Array[Vector3]=[]
+var aperture:Rect2
 var breach=ColorRect.new()
 var map_id=-1
 var previous_wing=-1.
@@ -11,64 +15,130 @@ const RIFTS=[
 	[26.,3.,"d3acff","7f3cee"],
 	[29.,8.,"acfffd","248fa9"],
 	[28.,6.,"ffe4ac","f24316"],
-	[52.,37.,"fce8ff","9a43ff"],
-	[48.,37.,"daffff","32cde7"],
-	[52.,38.,"fff4bf","ff921e"]
+	[52.,61.,"fce8ff","9a43ff"],
+	[48.,62.,"daffff","32cde7"],
+	[52.,64.,"fff4bf","ff921e"]
 ]
 
 func _ready():
-	for node in [backdrop,breach]:
-		node.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	for node in [backdrop,details,breach]:
 		node.show_behind_parent=true
-		node.material=ShaderMaterial.new()
 		node.visible=false
 		add_child(node)
-	backdrop.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
-	backdrop.material.shader=preload("res://rampart.gdshader")
+	breach.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	breach.material=ShaderMaterial.new()
 	breach.material.shader=preload("res://breach.gdshader")
+	details.material=ShaderMaterial.new()
+	details.material.shader=preload("res://rampart.gdshader")
+	backdrop.draw.connect(draw_landscape)
+	details.draw.connect(draw_details)
+
+# Cache draw commands for piecewise-linear stretches of the original art.
+# Pixel shaders need only cover the top seam, side scenery and actual flags.
+func draw_landscape():
+	if not landscape:return
+	var cuts=[112,140,427,510,636,720]
+	var heights=[112.,140.,410.,493.,605.,605.+84.*115./126.]
+	var scale_px=landscape.get_width()/1280.
+	for i in cuts.size()-1:
+		var screen=Rect2(0,cuts[i],1280,cuts[i+1]-cuts[i])
+		var source=Rect2(0,heights[i]*scale_px,landscape.get_width(),(heights[i+1]-heights[i])*scale_px)
+		backdrop.draw_texture_rect_region(landscape,screen,source)
+
+func draw_details():
+	if not landscape:return
+	var w=previous_wing
+	details.draw_texture_rect(landscape,Rect2(-w,0,1280+2*w,112),false)
+	if w>0:
+		for start in [-w,1237.]:
+			details.draw_texture_rect(landscape,Rect2(start,112,w+43.,608),false)
+	for x in [251,460,797]:
+		details.draw_texture_rect(landscape,Rect2(x-38,615,76,88),false)
+	if map_id==0:details.draw_texture_rect(landscape,Rect2(1032,237,74,78),false)
+
+# The approach slopes towards the viewer. Sample the full outer row at the
+# feet of the rearmost pack, including the body inset and row staggering.
+static func gate_rect(rules,chapter:int)->Rect2:
+	var style=RIFTS[chapter]
+	var rear=rules.v_floorProfiles[chapter][0][0]
+	var y=rear+(10 if chapter>=3 else 0)
+	var lane=rules.v_terrainLane(chapter,y+style[1]+(28 if chapter>=3 else 0),8)
+	var left=maxf(222.,lane.lo)
+	var right=minf(1145.,lane.hi)
+	return Rect2(left-22,y-style[0]-12,right-left+44,style[0]*2+style[1]+30)
+
+static func gate_y(rect:Rect2,chapter:int,x:float)->float:
+	var fraction=(x-rect.get_center().x)/(rect.size.x*.5-22.)
+	return rect.position.y+12.+RIFTS[chapter][0]+RIFTS[chapter][1]*fraction*fraction
 
 func update_state(state):
 	super.update_state(state)
 	update_terrain()
+	if not backdrop.visible or app.reduce:
+		arrivals.clear()
+		return
+	for i in range(arrivals.size()-1,-1,-1):
+		var age=t-arrivals[i].z
+		if age<0 or age>.46:arrivals.remove_at(i)
+	for entry in app.driver.rules.ground_entries:
+		arrivals.append(entry)
 
 func update_terrain():
 	backdrop.visible=g.has("player")
+	details.visible=backdrop.visible
 	breach.visible=backdrop.visible
 	if not backdrop.visible:return
 	if map_id!=int(g.map) or previous_wing!=app.margin:
+		if map_id!=int(g.map):arrivals.clear()
 		map_id=int(g.map)
 		previous_wing=app.margin
-		backdrop.texture=app.texture(MAPS[map_id])
-		backdrop.position=Vector2(-app.margin,0)
-		backdrop.size=Vector2(1280+2*app.margin,720)
-		backdrop.material.set_shader_parameter("wing",app.margin)
-		backdrop.material.set_shader_parameter("chapter",map_id)
-		backdrop.material.set_shader_parameter("units_per_height",1280.*backdrop.texture.get_height()/backdrop.texture.get_width())
-		var rows=app.driver.rules.v_floorProfiles[map_id]
+		landscape=app.texture(MAPS[map_id])
+		details.material.set_shader_parameter("wing",app.margin)
+		details.material.set_shader_parameter("chapter",map_id)
+		details.material.set_shader_parameter("units_per_height",1280.*landscape.get_height()/landscape.get_width())
+		details.material.set_shader_parameter("chapter_map",landscape)
+		backdrop.queue_redraw()
+		details.queue_redraw()
 		var style=RIFTS[map_id]
-		var y=rows[0][0]
-		var lane=app.driver.rules.v_terrainLane(map_id,y+style[1],8)
-		var left=maxf(222.,lane.lo)
-		var right=minf(1145.,lane.hi)
-		var rect=Rect2(left-22,y-style[0]-12,right-left+44,style[0]*2+style[1]+30)
-		breach.position=rect.position
-		breach.size=rect.size
-		breach.material.set_shader_parameter("span",rect.size)
+		aperture=gate_rect(app.driver.rules,map_id)
+		breach.position=aperture.position
+		breach.size=aperture.size
+		breach.material.set_shader_parameter("span",aperture.size)
 		breach.material.set_shader_parameter("depth",style[0])
 		breach.material.set_shader_parameter("flank",style[1])
 		breach.material.set_shader_parameter("chapter",map_id)
 		breach.material.set_shader_parameter("core",Color(style[2]))
 		breach.material.set_shader_parameter("aura",Color(style[3]))
-	backdrop.material.set_shader_parameter("still",app.reduce)
-	backdrop.material.set_shader_parameter("clock",t)
+	details.material.set_shader_parameter("still",app.reduce)
+	details.material.set_shader_parameter("clock",t)
 	breach.material.set_shader_parameter("clock",0. if app.reduce else t)
 	var pressure=app.driver.rules.v_game.get("pressure")
 	var arrival=pressure.get("lastArrival") if pressure else null
 	var pulse=0. if arrival==null or app.reduce else 1.-smoothstep(.0,.55,t-arrival)
 	breach.material.set_shader_parameter("arrival",pulse)
 
+func draw_arrivals():
+	if arrivals.is_empty():return
+	var aura=Color(RIFTS[map_id][3])
+	var core=Color(RIFTS[map_id][2])
+	for event in arrivals:
+		var foot=Vector2(event.x,event.y)
+		var u=clampf((t-event.z)/.46,0.,1.)
+		var strength=1.-smoothstep(.08,1.,u)
+		var start=Vector2(foot.x,gate_y(aperture,map_id,foot.x))
+		var sign_x=signf(foot.x-640.)
+		var split=PackedVector2Array([start, start.lerp(foot,.27)+Vector2(6*sign_x,0),start.lerp(foot,.69)-Vector2(4*sign_x,0),foot])
+		if absf(start.y-foot.y)>4:
+			draw_polyline(split,Color(aura,.5*strength),5.*strength,true)
+			draw_polyline(split,Color(core,.82*strength),1.35,true)
+		glint(foot,28.+u*16.,Color(aura,.64*strength))
+		draw_set_transform(foot,0.,Vector2(1.,.28))
+		draw_arc(Vector2.ZERO,11.+21.*u,.2,PI-.2,15,Color(core,.85*strength),1.8,true)
+		draw_set_transform(Vector2.ZERO)
+
 func _draw():
 	if not g.has("player"):return
+	draw_arrivals()
 	for x in [108,362,895,1174]:
 		var flame=Vector2(x,484)
 		glint(flame,55+sin(t*6+x)*4,Color("f59b503f"))
@@ -120,14 +190,16 @@ func _draw():
 		if e[12]!=null:frame=4
 		if e[11]<.31:frame=5
 		if e[6]:frame=6
-		shadow(pos+Vector2(0,e[3]*.7),e[3])
-		var fly=id in [2,12,15,16,20,27,29,31,35,36,37] and not e[10]
-		var bob=sin(t*6+e[15])*4-8 if fly else -abs(sin(phase))*2
-		if e[11]<.3:bob+=sin(e[11]*10)*6
-		if e[10]:bob+=8
-		monster(id,pos+Vector2(0,bob-size*.26),size,frame,e[16],Color(1.52,1.25,1.18) if e[6] else Color.WHITE,e[10])
+		var slot=app.driver.rules.v_wingIds.find(id)
+		var tint=Color(1.52,1.25,1.18) if e[6] else Color.WHITE
+		if slot>=0:
+			app.flight.draw(self,slot,e,pos,tint)
+		else:
+			shadow(pos+Vector2(0,e[3]*.7),e[3])
+			var bob=-abs(sin(phase))*2
+			if e[11]<.3:bob+=sin(e[11]*10)*6
+			monster(id,pos+Vector2(0,bob-size*.26),size,frame,e[16],tint)
 		if e[14]:ring(pos-Vector2(0,9),size*.36,Color("a3cdf2ac"))
-		if e[10]:label("✦",pos.x-20,pos.y-size*.72,40,15,GOLD)
 		if e[4]<.999 or e[7]:
 			bar(pos+Vector2(0,maxf(17-pos.y,-size*.7)),size*.65,4 if e[7] else 3,e[4],GOLD if e[7] else RED)
 

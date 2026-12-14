@@ -1,6 +1,6 @@
-# 鋤DEE魔法守城 · Godot PC 0.7.0-pc2
+# 鋤DEE魔法守城 · Godot PC 0.7.0-pc3
 
-[玩家操作及金庫匯入方法](PLAY.txt) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
+[玩家操作及金庫匯入方法](PLAY.txt) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
 
 遊戲入口是 `project.godot` 和 `fortress.tscn`。此目錄為獨立的 Godot 4 專案。外層的 0.6h 網頁遊戲不會進入 PCK。程式使用 GDScript，渲染用 Godot Compatibility、CanvasItem 與一個透明的 3D SubViewport。桌面版不需要 Node、瀏覽器、QuickJS 或其他戰鬥程序。選擇觀看舊示範影片時才會由系統開啟離線 MP4。
 
@@ -24,6 +24,8 @@ godot --path native
 ```sh
 godot --headless --path native --script res://parity.gd
 godot --headless --path native --script res://verify.gd
+godot --headless --path native --script "$PWD/tests/pc3-ingress.gd"
+godot --path native --fixed-fps 60 --resolution 1920x1080 --script "$PWD/tests/pc3-render.gd" -- --native-test
 godot --path native --fixed-fps 60 -- --native-test
 godot --path native --fixed-fps 60 -- --native-test --bench
 godot --path native --fixed-fps 60 -- --native-test --encounters
@@ -51,3 +53,5 @@ python3 native/package_pc.py /path/to/templates/windows_release_x86_64.exe nativ
 - `combat.gd` 管理玩家、試玩兩組本機存檔。先寫入 .next 並讀回核對，輪替上一份為 .old。另行檢查已載入的檔案是否被其他視窗更新。這項檢查無法代替系統級檔案鎖。
 - `fortress.gd` 處理輸入、選單流程、資源預讀和顯示設定。`world.gd`、`effects.gd`、`facets.gd`、`front.gd`、`hud.gd` 依序處理地面、法術、碎片、敵彈與瞄準、界面。`painter.gd` 提供共用圖集和角色動作。
 - `score.gd` 使用既有音訊及 `soundtrack.json` 的時間標記。Godot 和 Noto 授權見 licenses，既有語音來源和製作說明見倉庫 design 及發行包 licenses。
+
+- `flight.gd` 共用飛行圖格、翼部動作及墜落時間軸。`spell_layer.gd` 管理高負載時的法術合成。兩個 PC3 測試留在開發專案以外，後者須有圖形輸出。

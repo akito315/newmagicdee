@@ -2606,34 +2606,29 @@ func v_terrainX(p_x: Variant = null, p_extra: Variant = null):
 func v_mapChapter():
 	return floori((_value(v_game.get("wave")) / float(10)))
 
-func v_terrainLane(p_chapter: Variant = null, p_y: Variant = null, p_pad: Variant = null):
-	var v_rows = _read(v_floorProfiles, p_chapter)
-	var v_i = 1
-	while ((_value(v_i) < _value((_length(v_rows) - 1))) and (_value(p_y) > _value(_read(_read(v_rows, v_i), 0)))):
-		v_i += 1
-	var u_90426 = _read(v_rows, (v_i - 1))
-	var v_a = _read(u_90426,0)
-	var v_l = _read(u_90426,1)
-	var v_r = _read(u_90426,2)
-	var u_90445 = _read(v_rows, v_i)
-	var v_b = _read(u_90445,0)
-	var v_L = _read(u_90445,1)
-	var v_R = _read(u_90445,2)
-	var v_f = clamp(((p_y - v_a) / float((v_b - v_a))), 0, 1)
-	var v_lo = _plus(v_terrainX(_plus(v_l, ((v_L - v_l) * v_f))), p_pad)
-	var v_hi = (v_terrainX(_plus(v_r, ((v_R - v_r) * v_f))) - p_pad)
-	if ((_same(p_chapter, 4)) and (_value(p_y) < _value(238))):
-		var v_crystal = (max(0, (1 - ((p_y - 196) / float(42)))) * _plus(36, p_pad))
-		v_lo = max(v_lo, _plus(_plus(v_LEFT, 100), v_crystal))
-		v_hi = min(v_hi, ((v_RIGHT - 100) - v_crystal))
-	return {"lo": v_lo, "hi": v_hi}
+func v_terrainLane(chapter:int,y:float,pad:float):
+	# This runs for every ground unit on every simulation step. Read the
+	# immutable profile directly and keep the interpolation at double precision.
+	var rows:Array=v_floorProfiles[chapter]
+	var i=1
+	while i<rows.size()-1 and y>rows[i][0]:i+=1
+	var a:Array=rows[i-1]
+	var b:Array=rows[i]
+	var fraction=clampf((y-a[0])/(b[0]-a[0]),0.,1.)
+	var lo:float=v_terrainX(a[1]+(b[1]-a[1])*fraction)+pad
+	var hi:float=v_terrainX(a[2]+(b[2]-a[2])*fraction)-pad
+	if chapter==4 and y<238.:
+		var crystal=maxf(0.,1.-(y-196.)/42.)*(36.+pad)
+		lo=maxf(lo,v_LEFT+100.+crystal)
+		hi=minf(hi,v_RIGHT-100.-crystal)
+	return {"lo":lo,"hi":hi}
 
-func v_footRadius(p_e: Variant = null):
-	return ceili((_value((_value(p_e.get("radius")) * v_enemyZoom.call(p_e))) * 1.18))
+func v_footRadius(e:Dictionary)->int:
+	return ceili(e.radius*part_campaign_1674(e)*1.18)
 
-func v_groundStart(p_e: Variant = null):
-	var v_chapter = v_mapChapter()
-	return _plus(_read(_read(_read(v_floorProfiles, v_chapter), 0), 0), (0 if _ok((_value(v_chapter) < _value(3))) else ceili((v_footRadius(p_e) * 0.42))))
+func v_groundStart(e:Dictionary):
+	var chapter=v_mapChapter()
+	return v_floorProfiles[chapter][0][0]+(0 if chapter<3 else ceili(v_footRadius(e)*.42))
 
 func v_avoidRidge(p_e: Variant = null, p_x: Variant = null, p_lo: Variant = null, p_hi: Variant = null):
 	if ((not _same(v_mapChapter(), 0)) or (_value(p_e.get("y")) > _value(172))):
@@ -3280,14 +3275,17 @@ func part_campaign_113869(p_row, from_skin):
 func v_campaignLimit():
 	return (_last if _defined(_read(v_game, "campaignLimit")) else _length(v_waves))
 
-func v_isWinged(p_id: Variant = null):
-	return _includes(v_wingIds, p_id)
+func v_isWinged(id)->bool:
+	return id!=null and int(id) in v_wingIds
 
-func v_stunned(p_e: Variant = null):
-	return (_value(_read(p_e.get("fallState"), "end")) > _value(v_game.get("time")))
+func v_stunned(e:Dictionary)->bool:
+	var fall=e.get("fallState")
+	return fall!=null and fall.end>v_game.time
 
-func v_airborne(p_e: Variant = null):
-	return ((not _ok(((_value(v_game.get("time")) >= _value(p_e.get("fallState").get("contact"))) if _test(v_stunned(p_e)) else _last))) if _test((v_isWinged(p_e.get("skin")) if _test((not _ok(p_e.get("part")))) else _last)) else _last)
+func v_airborne(e:Dictionary)->bool:
+	if e.get("part") or not v_isWinged(e.get("skin")):return false
+	var fall=e.get("fallState")
+	return fall==null or v_game.time<fall.contact or v_game.time>=fall.end
 
 func v_controlScale(p_e: Variant = null):
 	return (0.5 if _ok(v_airborne(p_e)) else 1)
@@ -3843,35 +3841,30 @@ func v_frontierStep(p_e: Variant = null, p_dt: Variant = null, p_blind: Variant 
 func v_legalRampart(p_p: Variant = null):
 	return ((_value(p_p.get("y")) < _value(v_WALL_TOP)) if _test(((_value(p_p.get("y")) >= _value((v_WALL_TOP / float(2)))) if _test(((_value(p_p.get("x")) <= _value((v_RIGHT - 200))) if _test(((_value(p_p.get("x")) >= _value(_plus(v_LEFT, 200))) if _test(((not _ok(p_p.get("cancel"))) if _test(p_p) else _last)) else _last)) else _last)) else _last)) else _last)
 
-func v_entryBounds(p_e: Variant = null):
-	if (not _ok(v_ingress)):
-		v_measureIngress()
-	var v_r = (_value((_value(p_e.get("radius")) * v_modelScale)) * v_enemyZoom.call(p_e))
-	var v_pad = max((v_r * _value((2.12 if _ok(v_isWinged(p_e.get("skin"))) else 2.08))), _plus(p_e.get("radius"), 14), (_plus(p_e.get("radius"), 9) if _ok(p_e.get("breacher")) else 0))
-	var v_sky = v_airborne(p_e)
-	var v_lane = (null if _ok(v_sky) else v_terrainLane(v_mapChapter(), p_e.get("y"), v_footRadius(p_e)))
-	var v_min = max(_plus(v_LEFT, p_e.get("radius")), (_last if _defined(_read(v_lane, "lo")) else (-INF)))
-	var v_max = min((v_RIGHT - _value(p_e.get("radius"))), (_last if _defined(_read(v_lane, "hi")) else INF))
-	if (not _ok(v_ingress)):
-		return {"lo": v_min, "hi": v_max}
-	var v_spread = clamp((_value((_value((_value((_value(p_e.get("y")) - _value(v_ingress.get("bottom")))) - (3.5 * v_r))) - 12)) / float(100)), 0, 1)
-	var v_left = _plus(v_min, (_value(max(0, (_value(_plus(v_ingress.get("left"), v_pad)) - v_min))) * (1 - v_spread)))
-	var v_foot = (_plus(v_ingress.get("store"), v_pad) if _ok((_value(_plus(p_e.get("y"), (v_r * 1.25))) > _value(v_ingress.get("foot")))) else v_min)
-	var v_lo = max(v_left, v_foot)
-	var v_hi = min(v_max, (_value(v_ingress.get("right")) - v_pad))
-	return ({"lo": v_lo, "hi": v_hi} if _ok((_value(v_lo) <= _value(v_hi))) else {"lo": (v_W / float(2)), "hi": (v_W / float(2))})
+func v_entryBounds(e:Dictionary):
+	if not v_ingress:v_measureIngress()
+	var r:float=e.radius*v_modelScale*part_campaign_1674(e)
+	var pad=maxf(r*(2.12 if v_isWinged(e.skin) else 2.08),e.radius+14.)
+	var lo:float=v_LEFT+e.radius
+	var hi:float=v_RIGHT-e.radius
+	if not v_airborne(e):
+		var lane=v_terrainLane(v_mapChapter(),e.y,v_footRadius(e))
+		lo=maxf(lo,lane.lo)
+		hi=minf(hi,lane.hi)
+	var spread=clampf((e.y-v_ingress.bottom-3.5*r-12.)/100.,0.,1.)
+	lo+=maxf(0.,v_ingress.left+pad-lo)*(1.-spread)
+	if e.y+1.25*r>v_ingress.foot:lo=maxf(lo,v_ingress.store+pad)
+	hi=minf(hi,v_ingress.right-pad)
+	if lo>hi:return {"lo":v_W*.5,"hi":v_W*.5}
+	return {"lo":lo,"hi":hi}
 
-func v_constrainEntry(p_e: Variant = null):
-	if ((not _ok(p_e.get("entrant"))) or _ok(p_e.get("part"))):
-		return null
-	var v_flying = v_airborne(p_e)
-	p_e["y"] = clamp(p_e.get("y"), (24 if _ok(v_flying) else v_groundStart(p_e)), v_enemyFront(p_e))
-	var u_130873 = v_entryBounds(p_e)
-	var v_lo = _read(u_130873, "lo")
-	var v_hi = _read(u_130873, "hi")
-	p_e["x"] = clamp(p_e.get("x"), v_lo, v_hi)
-	if (not _ok(v_flying)):
-		p_e["x"] = v_avoidRidge(p_e, p_e.get("x"), v_lo, v_hi)
+func v_constrainEntry(e:Dictionary):
+	if not e.get("entrant") or e.get("part"):return
+	var flying=v_airborne(e)
+	e.y=clampf(e.y,24. if flying else v_groundStart(e),v_enemyFront(e))
+	var limits=v_entryBounds(e)
+	e.x=clampf(e.x,limits.lo,limits.hi)
+	if not flying:e.x=v_avoidRidge(e,e.x,limits.lo,limits.hi)
 
 func v_performanceLog():
 	if (not _same(_read(v_game.get("pressure"), "wave"), v_game.get("wave"))):
@@ -3888,6 +3881,9 @@ func v_gateHit(p_amount: Variant = null, p_point: Variant = null):
 	v_game["gateHitAt"] = v_game.get("time")
 	_invoke(v_soundscape.get("play"), ["gate"])
 	return true
+
+# Render events live for one outer frame, outside the serialised game.
+var ground_entries:Array[Vector3]=[]
 
 func v_prepareArrival(p_first: Variant = null):
 	var v_log = v_performanceLog()
@@ -3906,6 +3902,8 @@ func v_prepareArrival(p_first: Variant = null):
 		var v_mid = (v_W / float(2))
 		v_e["x"] = clamp(_plus(v_mid, (_value((_value(v_e.get("x")) - v_mid)) * _value((((v_mid - v_lo) / float((v_mid - v_LEFT))) if _ok((_value(v_e.get("x")) < _value(v_mid))) else ((v_hi - v_mid) / float((v_RIGHT - v_mid))))))), v_lo, v_hi)
 		v_constrainEntry(v_e)
+		if not v_airborne(v_e):
+			ground_entries.append(Vector3(v_e.x,v_e.y,v_game.time))
 		if _ok(v_log.get("delta")):
 			v_e["maxHp"] = _write(v_e, "hp", max(1, roundi((_value((_value(v_e.get("maxHp")) * _value(_plus(100, v_log.get("delta"))))) / float(100)))))
 		v_j += 1
@@ -6662,7 +6660,7 @@ func part_snapshot_227380(p_e, from_t, from_tele):
 	if _ok(p_e.get("telegraph")):
 		var v_a = p_e.get("telegraph")
 		_push(from_tele, [[v_a.get("x",p_e.x), v_a.get("y",p_e.y), (v_a.get("at",from_t) - from_t), p_e.get("skin"), (_last if _test(v_a.get("columns")) else []), p_e.get("x"), p_e.get("y")]])
-	return [p_e.get("x"), p_e.get("y"), p_e.get("skin"), (_value(p_e.get("radius")) * v_enemyZoom.call(p_e)), (_value(p_e.get("hp")) / float(_value(p_e.get("maxHp")))), (_last if _defined(p_e.get("stride")) else p_e.get("phase")), (_value(p_e.get("flash")) > _value(0)), (_last if _test((_last if _test(p_e.get("boss")) else p_e.get("captain"))) else false), (_last if _test(p_e.get("part")) else ""), p_e.get("element"), v_stunned(p_e), (from_t - _value((_last if _defined(p_e.get("attackedAt")) else (-5)))), (_last if _defined(p_e.get("aimAngle")) else null), ((_value(p_e.get("fuse")) - from_t) if _ok(p_e.get("fuse")) else 0), (_last if _test(p_e.get("shield")) else 0), p_e.get("phase"), (_last if _test(p_e.get("direction")) else 0)]
+	return [p_e.get("x"), p_e.get("y"), p_e.get("skin"), (_value(p_e.get("radius")) * v_enemyZoom.call(p_e)), (_value(p_e.get("hp")) / float(_value(p_e.get("maxHp")))), (_last if _defined(p_e.get("stride")) else p_e.get("phase")), (_value(p_e.get("flash")) > _value(0)), (_last if _test((_last if _test(p_e.get("boss")) else p_e.get("captain"))) else false), (_last if _test(p_e.get("part")) else ""), p_e.get("element"), v_stunned(p_e), (from_t - _value((_last if _defined(p_e.get("attackedAt")) else (-5)))), (_last if _defined(p_e.get("aimAngle")) else null), ((_value(p_e.get("fuse")) - from_t) if _ok(p_e.get("fuse")) else 0), (_last if _test(p_e.get("shield")) else 0), p_e.get("phase"), (_last if _test(p_e.get("direction")) else 0), p_e.get("fallState")]
 
 func part_snapshot_227771(p_f, from_t):
 	return [p_f.get("type"), (_last if _test(p_f.get("mask")) else (_bits(1) << _bits(p_f.get("element")))), (from_t - _value(p_f.get("start"))), p_f.get("ox"), p_f.get("oy"), (_last if _defined(_read(p_f.get("target"), "x")) else p_f.get("x")), (_last if _defined(_read(p_f.get("target"), "y")) else p_f.get("y")), v_geom(p_f.get("geometry")), p_f.get("turn"), (_last if _test(p_f.get("blastRadius")) else 0), (not _ok((not _ok(p_f.get("echo"))))), (_last if _test(_read(p_f.get("geometry"), "sweepTimes")) else [0.14, 0.28, 0.42, 0.56])]
@@ -6781,6 +6779,7 @@ func v_snapshot(p_r: Variant = null):
 
 # Advance at most 1/60 simulation second per substep. Chapter cuts freeze game time.
 func v_tick(p_r: Variant = null):
+	ground_entries.clear()
 	v_mousePosition = {"x": p_r.get("x"), "y": p_r.get("y")}
 	v_sounds = []
 	v_now = _plus(v_now, (_value((_last if _test(p_r.get("dt")) else 0)) * 1000))

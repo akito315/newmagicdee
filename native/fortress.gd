@@ -5,6 +5,7 @@ var hud=preload("res://hud.gd").new()
 var layers=[]
 var g:Dictionary
 var db:Dictionary
+var flight=preload("res://flight.gd").new()
 var images={}
 var root=""
 var font:Font
@@ -105,15 +106,14 @@ func _ready():
 		var best=2 if px.x>=2560 and px.y>=1440 else (1 if px.x>=1920 and px.y>=1080 else 0)
 		display_preset=clampi(opts.get_value("pc","resolution",best),0,best)
 		choose_size()
-	var sky=preload("res://effects.gd").new()
-	sky.sky=true
-	layers=[preload("res://world.gd").new(),sky,preload("res://effects.gd").new(),preload("res://facets.gd").new(),preload("res://front.gd").new(),hud]
+	layers=[preload("res://world.gd").new(),preload("res://spell_layer.gd").new(),preload("res://facets.gd").new(),preload("res://front.gd").new(),hud]
 	for layer in layers:
 		layer.app=self
 		add_child(layer)
 	for key in ["four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
 	loader.start(_warmup)
 	if DisplayServer.get_name()!="headless":
+		flight.prepare(self)
 		for name in ["grimoire-deck","wind-white-tiger"]:prepare_paper(name)
 
 # Bake the original HTML display layers once on the GPU, separately from the
@@ -141,7 +141,7 @@ func paper(id):
 	return paper_views[key] if paper_views.has(key) else texture(key)
 
 func _warmup():
-	var names=["apprentice-stride","cast-directions","turret-heads","archer","invaders","void-bat","puppeteer-conduct","puppet-directions","puppet-gait","rune-snare","emplacements","tempest-fire","tempest-frost","tempest-gale","tempest-sand","tempest-quake"]
+	var names=["apprentice-stride","flight-front","flight-side","flight-back","grounded","cast-directions","turret-heads","archer","invaders","void-bat","puppeteer-conduct","puppet-directions","puppet-gait","rune-snare","emplacements","tempest-fire","tempest-frost","tempest-gale","tempest-sand","tempest-quake"]
 	for n in [1,2,4,8,3,5,6,9,10,12,7,11,13,14,15]:
 		for part in ["volume-","bloom-","flow-","crest-"]:names.append(part+str(n))
 	for key in names:
@@ -449,16 +449,25 @@ func _input(e):
 				act("select",cursor)
 			JOY_BUTTON_LEFT_SHOULDER:cursor=g.hand.size()-1 if cursor<0 else posmod(cursor-1,g.hand.size())
 			JOY_BUTTON_RIGHT_SHOULDER:cursor=posmod(cursor+1,g.hand.size())
-	if e is InputEventJoypadMotion and g.mode=="playing":
+	if e is InputEventJoypadMotion:
 		if e.axis in [JOY_AXIS_TRIGGER_LEFT,JOY_AXIS_TRIGGER_RIGHT]:
 			var down=e.axis_value>.55
 			if down!=triggered[e.axis]:
 				triggered[e.axis]=down
+				if g.mode!="playing" or screen!="" or g.transition:
+					if e.axis==JOY_AXIS_TRIGGER_RIGHT:rt_armed=false
+					return
 				if e.axis==JOY_AXIS_TRIGGER_LEFT and down:act("assist" if assist else "pause")
-				if e.axis==JOY_AXIS_TRIGGER_RIGHT and not detail and not wall_pad:
-					if down and g.type:pointing=Vector2(g.player[0],g.player[1]-.7*db.spells[g.type].reach)
-					if down or g.aim:act("aim" if down else "cast")
+				if e.axis==JOY_AXIS_TRIGGER_RIGHT:
+					var release=rt_armed and not down
+					rt_armed=down and not detail and not wall_pad and g.type!=null and g.type!=""
+					if detail or wall_pad:return
+					if rt_armed:
+						pointing=Vector2(g.player[0],g.player[1]-.7*db.spells[g.type].reach)
+						act("aim")
+					elif release and g.aim:act("cast")
 
+var rt_armed=false
 var triggered={JOY_AXIS_TRIGGER_LEFT:false,JOY_AXIS_TRIGGER_RIGHT:false}
 
 func guide_actions():
@@ -545,7 +554,7 @@ func _process(dt):
 		g=frame
 		if g.mode!="paused":inspected_slot=-1
 		if last!=g.mode:
-			nav=0;held=false;drag=false;detail=false
+			nav=0;held=false;drag=false;detail=false;rt_armed=false
 		for layer in layers:layer.update_state(g)
 		score.play_events(g.events)
 	else:

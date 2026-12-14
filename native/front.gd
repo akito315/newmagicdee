@@ -177,7 +177,7 @@ func hazards(data):
 			var joint=p-Vector2(a.sign*e.radius,e.radius)
 			for side in [-1,0,1]:line(joint+Vector2(side*16,0),bell,Color("ffebbbbe"),1.5)
 			glint(bell,36,Color("ff9944b0"))
-			tile("flight-se",4,3,11,bell-Vector2(0,9),54,54,Color.WHITE,0,20)
+			app.flight.stamp(self,11,bell-Vector2(0,9),54,1)
 		elif a.get("columns"):
 			for i in range(int(a.get("step",0)),a.columns.size()):
 				var x=a.columns[i]

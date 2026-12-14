@@ -635,7 +635,12 @@ func battle():
 		for f in g.fields:
 			var style=app.driver.rules.v_fieldStyles.get(f[0])
 			if style:line_items.append("%s  %ds"%[style[0],maxi(0,ceili(style[2]-f[1]))])
-		label("   ".join(line_items),248,187 if g.map<3 else 249,784,16,AQUA)
+		if line_items:
+			var caption="   ".join(line_items)
+			var baseline=187 if g.map<3 else (262 if g.mask else 98)
+			var width=minf(784.,app.font.get_string_size(caption,HORIZONTAL_ALIGNMENT_CENTER,-1,16).x+24.)
+			box(Rect2(640-width*.5,baseline-18,width,24),Color("090f1cc0"),Color("6ccfd860"),8)
+			label(caption,248,baseline,784,16,AQUA)
 	if g.mask:
 		box(Rect2(408,80,464,38),Color("0d0b1c91"),Color(pigment(g.mask),.72),7)
 		var s=g.castName+"    "+g.hint if g.type else "繼續揀牌"
@@ -649,7 +654,17 @@ func battle():
 	if g.slow:
 		draw_rect(Rect2(-app.margin,0,1280+app.margin*2,720),Color("75dafa37"),false,6)
 		label("慢速   × 0.5",869,80,150,16,AQUA)
-	if g.notice:label(g.notice,282,(161 if g.mask else 136) if g.map<3 else (233 if g.mask else 69),716,17,GOLD)
+	var clear=not g.transition and app.driver.rules.v_game.get("intermission")!=null
+	var message=g.notice if g.notice else ""
+	if clear:message="本波已清場"+("  ·  "+message if message else "")
+	if message:
+		var baseline=(158 if g.mask else 136) if g.map<3 else (231 if g.mask else 69)
+		var sz=17
+		while sz>13 and app.font.get_string_size(message,HORIZONTAL_ALIGNMENT_CENTER,-1,sz).x>776.:sz-=1
+		if clear:
+			var width=minf(800.,app.font.get_string_size(message,HORIZONTAL_ALIGNMENT_CENTER,-1,sz).x+24.)
+			box(Rect2(640-width*.5,baseline-19,width,26),Color("100e18be"),Color("bca27191"),8)
+		label(message,248,baseline,784,sz,GOLD)
 	# Scale the complete coin control about its left centre, including the hit box.
 	var coin_scale=.7
 	var coin_size=Vector2(151,60)*coin_scale
@@ -674,9 +689,6 @@ func battle():
 	vitals()
 	if app.peek_range and g.role==3 and g.units.is_empty():
 		ring(Vector2(g.player[0],514),g.towerReach,Color(AQUA,.76),2)
-	if not g.transition:
-		var warn=app.driver.rules.v_game
-		if warn.get("intermission")!=null:label("本波已清場",410,186,460,25,GOLD)
 	hand()
 	shortcut(18,"skill","Q",g.roleTitle+"  Lv.%d"%g.tier,int(g.role),g.wait if g.role==0 else 0)
 	if g.role>=1:

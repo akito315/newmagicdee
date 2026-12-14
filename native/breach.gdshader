@@ -27,9 +27,10 @@ void fragment(){
 	float x=s/(span.x*.5-22.);
 	float ax=abs(x);
 	float y=p.y-depth-12.-flank*x*x;
+	if(ax>=1. || abs(y)>=depth+9.){discard;}
 	float sway=clock*.85;
 	float power=.88+.09*sin(sway*2.)+arrival*.28;
-	float edge=smoothstep(.0,.19,1.-ax);
+	float edge=smoothstep(.0,chapter<3 ? .19 : .083,1.-ax);
 	float taper=max(0.,1.-x*x);
 	float jag=uneven(.057*s)*5.+uneven(.158*s)*2.5+uneven(.64*s);
 	float wind=sin(s*.064+sway)+sin(s*.026-sway*.76);
