@@ -1,6 +1,6 @@
-# 鋤DEE魔法守城 · Godot PC 0.7.0-pc1
+# 鋤DEE魔法守城 · Godot PC 0.7.0-pc2
 
-[玩家操作及金庫匯入方法](PLAY.txt) · [對照及實測](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
+[玩家操作及金庫匯入方法](PLAY.txt) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
 
 遊戲入口是 `project.godot` 和 `fortress.tscn`。此目錄為獨立的 Godot 4 專案。外層的 0.6h 網頁遊戲不會進入 PCK。程式使用 GDScript，渲染用 Godot Compatibility、CanvasItem 與一個透明的 3D SubViewport。桌面版不需要 Node、瀏覽器、QuickJS 或其他戰鬥程序。選擇觀看舊示範影片時才會由系統開啟離線 MP4。
 
@@ -28,9 +28,10 @@ godot --path native --fixed-fps 60 -- --native-test
 godot --path native --fixed-fps 60 -- --native-test --bench
 godot --path native --fixed-fps 60 -- --native-test --encounters
 godot --path native --resolution 2520x1080 --fixed-fps 60 -- --native-test --layout
+godot --path native --resolution 2048x858 --fixed-fps 60 -- --native-test --gallery
 ```
 
-第一項將瀏覽器 0.6h 實際輸出與 Godot 原生資料及函式對照。基準檔見外層 tests/0.6h-parity.json，不進入成品。第二項使用記憶體測試局及兩個獨立檔案寫入者，另可加 `-- --short` 只測金庫、增幅、裝備、商店、轉章及地形。第三項會自動測試選單及四角色。第四項每個負荷取 120 個顯示更新，以實際經過時間計算。第五項在戰場切換後兩章的敵方施法，最後一項檢測 9、13 張手牌及邊界並輸出測試截圖。另可在 Godot 參數加入 `--main-pack` 和匯出的 PCK 絕對路徑再驗證。請同時檢查日誌中有沒有腳本錯誤。測試模式與作者在設定開啟的試玩模式分開。
+第一項將瀏覽器 0.6h 實際輸出與 Godot 原生資料及函式對照。基準檔見外層 tests/0.6h-parity.json，不進入成品。第二項使用記憶體測試局及兩個獨立檔案寫入者，另可加 `-- --short` 只測金庫、增幅、裝備、商店、轉章及地形。第三項會自動測試選單及四角色。第四項每個負荷取 120 個顯示更新，以實際經過時間計算。第五項在戰場切換後兩章的敵方施法，第六項檢測 9、13 張手牌與邊界。最後一項在測試局切換兩款主圖、六章與血魔數值，輸出靜態截圖至 user://。另可在 Godot 參數加入 `--main-pack` 和匯出的 PCK 絕對路徑再驗證。請同時檢查日誌中有沒有腳本錯誤。測試模式與作者在設定開啟的試玩模式分開。
 
 ## Windows x86-64 發行
 

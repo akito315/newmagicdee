@@ -111,8 +111,35 @@ func run():
 	print("Frame count ",frames," checks failed ",errors)
 	quit(1 if errors>0 else 0)
 
+func moving_hands():
+	for role in 4:
+		for n in [9,13]:
+			begin(role)
+			var battle=rules.v_game
+			battle.handLimit=n
+			rules.v_drawHand()
+			check(battle.hand.size()==n,"Hand capacity")
+			var request={"dt":1./60,"x":640,"y":350,"dx":1.,"dy":0.,"commands":[["select",0],["aim"]]}
+			var first=rules.v_tick(request)
+			var x=battle.player.x
+			request.commands=[["cast"]]
+			var cast=rules.v_tick(request)
+			check(first.aim and cast.player[4] and battle.player.x>x and battle.handsPlayed==1,"Moving cast")
+			for tick in 52:step([],1./60)
+			request.commands=[["skill"]]
+			var skill=rules.v_tick(request)
+			request.commands=[]
+			for tick in 12:rules.v_tick(request)
+			request.commands=[["release"]]
+			var released=rules.v_tick(request)
+			var units=battle.siege.clones if role==0 else battle.siege.units
+			check(skill.player[4] and released.player[4] and not units.is_empty(),"Moving skill or puppet")
+			step([["back","forfeit"]])
+	print("Moving casts and skills 4 roles x 2 sizes, errors ",errors)
+
 func coverage():
 	transfer_cases()
+	moving_hands()
 	var applied={}
 	for role in 4:
 		# Inspect every option before choosing a random opening reward. Otherwise

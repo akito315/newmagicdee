@@ -508,6 +508,7 @@ func align_camera():
 	position.x=margin
 	get_window().content_scale_size=Vector2i(1280+2*int(margin),720)
 	driver.rules.v_measureIngress()
+	layers[0].update_terrain()
 	for layer in layers:layer.queue_redraw()
 
 func _process(dt):
@@ -556,6 +557,9 @@ func _process(dt):
 func exercise():
 	test_clock+=1
 	if test_clock==3:print("Window ",get_window().size," logical ",get_window().content_scale_size)
+	if "--gallery" in OS.get_cmdline_user_args():
+		inspect_gallery()
+		return
 	if "--compare" in OS.get_cmdline_user_args():
 		if test_clock==12:
 			var ice=0
@@ -687,3 +691,39 @@ func benchmark():
 	test_part+=1
 	start_us=tick
 	if test_part>2:test_part=-1;finish_app()
+
+# Stills for comparing actual PC renders. Uses only an isolated --native-test run.
+func inspect_gallery():
+	var frame=test_clock
+	if frame==2:act("art")
+	if frame==4:act("roster")
+	if frame==8:act("deploy")
+	if frame==13:act("choice",0)
+	if frame in [2,3,22,26,30,34,38,42,55,69,82,96]:
+		var shot=get_viewport().get_texture().get_image()
+		if not shot:return
+		if frame<=42:
+			shot.save_jpg("user://scene-%d.jpg"%frame,.93)
+		if frame in [22,55,69,82,96]:
+			var h=shot.get_height()
+			var w=roundi(h*.87)
+			shot.get_region(Rect2i((shot.get_width()-w)/2,h-roundi(.188*h),w,roundi(.188*h))).save_png("user://glass-%d.png"%frame)
+			print("Vessels ",frame," ",g.player[8]," ",g.mana," ",hud.levels)
+	if frame>=22 and frame<=42 and frame%4==2:
+		var scene=1+int((frame-22)/4)
+		var sim=driver.rules.v_game
+		sim.map=scene%6
+		sim.wave=sim.map*10
+		sim.enemies.clear()
+		sim.nextSpawn=99.
+		print("Gate ",g.map," ",layers[0].breach.position," ",layers[0].breach.size)
+	if frame==55:
+		driver.rules.v_game.player.hp=51.
+		driver.rules.v_game.player.mana=3
+	if frame==69:
+		driver.rules.v_game.player.hp=3.
+		driver.rules.v_game.player.mana=1
+	if frame>=82:
+		driver.rules.v_game.player.mana=0
+		reduce=true
+	if frame==97:finish_app()

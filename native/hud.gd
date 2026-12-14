@@ -114,7 +114,7 @@ func _draw():
 			# No menu backdrop behind the original four portrait cards.
 			draw_rect(Rect2(-app.margin,0,1280+2*app.margin,720),Color("080b15"))
 		else:
-			var zoom=1.0 if app.reduce else 1.+.009*sin(app.total_time*.45)
+			var zoom=1.0 if app.reduce else 1.009+.009*sin(app.total_time*.45)
 			var scale_art=maxf(1.,(1280+2*app.margin)/1560.)*zoom
 			image("four-heroes-menu" if app.classic else "void-court",Rect2(640-780*scale_art,360-360*scale_art,1560*scale_art,720*scale_art))
 			if not app.reduce and not app.classic:menu_motion(scale_art)
@@ -145,27 +145,28 @@ func _draw():
 		if not app.driver.stale and g.has("player"):button(Rect2(1034,673,188,44),"重試儲存","retry",null,10)
 
 func title():
-	for i in 48:
-		draw_rect(Rect2(16*i,0,16,720),Color(.019,.02,.064,.84*pow(1-i/48.,1.6)))
+	# The wash and all hit targets share the visible left edge on wide screens.
+	var x=77.-app.margin+minf(app.margin*.09,58.)
+	draw_texture_rect(menu_shade,Rect2(-app.margin-1,0,x+app.margin+674,720),false)
 	if not app.reduce:
 		for j in 46:
-			var q=Vector2(90+fposmod(j*289+33*sin(j+app.total_time),1100),686-fposmod(j*184+app.total_time*(22+j%15),630))
+			var q=Vector2(x+13+fposmod(j*289+33*sin(j+app.total_time),1100),686-fposmod(j*184+app.total_time*(22+j%15),630))
 			glint(q,3+j%5,Color(1,.57,.2,.3+.29*sin(j+app.total_time*2)))
-	label("C A S T L E    M A G I C     /     "+str(ProjectSettings.get_setting("application/config/version")),57,101,404,15,GOLD)
-	image("title-lettering",Rect2(56,120,419,219))
-	crest(265,365,374)
-	button(Rect2(77,399,375,68),"繼續守城" if g.slot else "開始守城","resume" if g.slot else "roster",null,0,true)
-	if g.slot:button(Rect2(77,478,375,49),"另開新局","replace",null,2)
+	label("C A S T L E    M A G I C     /     "+str(ProjectSettings.get_setting("application/config/version")),x-14,101,404,15,GOLD)
+	image("title-lettering",Rect2(x-21,120,419,219))
+	crest(x+188,365,374)
+	button(Rect2(x,399,375,68),"繼續守城" if g.slot else "開始守城","resume" if g.slot else "roster",null,0,true)
+	if g.slot:button(Rect2(x,478,375,49),"另開新局","replace",null,2)
 	var y=545 if g.slot else 488
-	button(Rect2(77,y,182,51),"天賦與技能","academy",null,11)
-	button(Rect2(270,y,182,51),"法術圖鑑","library",null,2)
-	button(Rect2(77,y+61,182,51),"敵人圖鑑","bestiary",null,3)
-	button(Rect2(1092,143,156,43),"操作指南","guide",null,8)
-	button(Rect2(270,y+61,182,51),"設定","settings",null,4)
-	button(Rect2(1092,90,156,43),"切換主圖","art",null,10)
-	box(Rect2(1068,28,184,46),shade,bronze,20)
-	tile("loot-relics",4,4,14,Vector2(1097,51),34)
-	label(str(int(g.profile.gold)),1118,58,114,18,GOLD)
+	button(Rect2(x,y,182,51),"天賦與技能","academy",null,11)
+	button(Rect2(x+193,y,182,51),"法術圖鑑","library",null,2)
+	button(Rect2(x,y+61,182,51),"敵人圖鑑","bestiary",null,3)
+	button(Rect2(x+193,y+61,182,51),"設定","settings",null,4)
+	button(Rect2(x+139,26,113,34),"切換主圖","art",null,10)
+	button(Rect2(x+262,26,113,34),"操作指南","guide",null,8)
+	box(Rect2(x,27,129,32),shade,bronze,14)
+	tile("loot-relics",4,4,14,Vector2(x+19,43),24)
+	label(str(int(g.profile.gold)),x+34,48,87,14,GOLD)
 
 func roster_page():
 	overlay("選擇守城法師","先選擇角色，確認後出戰")
@@ -523,27 +524,56 @@ func hand():
 		tile("volume-"+str(m),6,5,int(u*29),pos2,68,74,Color(1,1,1,sin(PI*u)*.72))
 
 
-func orb(x,val,ratio,ink,caption):
-	var pos=Vector2(x,671)
-	draw_circle(pos,38,Color("120e20"))
-	ring(pos,36,GOLD,2)
-	ring(pos,32,bronze,1)
-	var h=clampf(ratio,.001,.999)
-	var phase=acos(1-2*h)
-	var pts=PackedVector2Array()
-	for j in 37:
-		pts.append(pos+Vector2.DOWN.rotated(phase*(j/18.-1))*31)
-	if not app.reduce and h>.05 and h<.95:
-		var top=pts[0].y
-		var r=sin(phase)*31
-		var d=signf(pts[-1].x-pos.x)
-		for i in range(1,15):
-			var u=i/15.
-			pts.append(Vector2(pos.x+d*r*(1-2*u),top+sin(t*3.+x+7*u)*2.2*sin(PI*u)))
-	draw_colored_polygon(pts,Color(ink))
-	glint(pos+Vector2(-5,-14),25,Color(IVORY,.28))
-	label(val,x-35,674,70,20,IVORY)
-	label(caption,x-35,693,70,12,IVORY)
+const VESSELS=[Vector2(546,667),Vector2(734,667)]
+var glass=[]
+var levels=[1.,1.]
+var menu_shade=GradientTexture1D.new()
+
+func _ready():
+	var wash=Gradient.new()
+	wash.offsets=PackedFloat32Array([0,.18,.45,.60,.85,1.])
+	wash.colors=PackedColorArray([Color("070616ef"),Color("09071ae5"),Color("0c081cb9"),Color("0b071997"),Color("10092226"),Color("140a2400")])
+	menu_shade.gradient=wash
+	menu_shade.width=512
+	for i in 2:
+		var globe=ColorRect.new()
+		globe.size=Vector2(92,92)
+		globe.position=VESSELS[i]-globe.size/2
+		globe.show_behind_parent=true
+		globe.visible=false
+		globe.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		globe.material=ShaderMaterial.new()
+		globe.material.shader=preload("res://vessel.gdshader")
+		globe.material.set_shader_parameter("mana",i==1)
+		glass.append(globe)
+		add_child(globe)
+
+func update_state(state):
+	var fresh=not g.has("player") or state.get("time",0)<t
+	var dt=state.get("time",0)-t
+	super.update_state(state)
+	for i in glass.size():
+		glass[i].visible=g.has("player")
+		if not glass[i].visible:continue
+		var fraction=clampf(g.player[8]/float(g.player[9]) if i==0 else g.mana/float(g.maxMana),0,1)
+		var snap=fresh or app.reduce or fraction==0 or dt<0
+		levels[i]=fraction if snap else move_toward(levels[i],fraction,dt*6.25)
+		glass[i].material.set_shader_parameter("level",levels[i])
+		glass[i].material.set_shader_parameter("clock",0. if app.reduce else t)
+
+func vitals():
+	box(Rect2(584,639,112,56),Color("100d1ce5"),Color("87613f"),9)
+	for i in 2:
+		var pos=VESSELS[i]
+		var val=str(ceili(g.player[8])) if i==0 else "%d/%d"%[g.mana,g.maxMana]
+		var size=20 if val.length()<5 else 17
+		draw_string_outline(app.font,pos+Vector2(-35,4),val,HORIZONTAL_ALIGNMENT_CENTER,70,size,3,Color("0c071cdd"))
+		label(val,pos.x-35,pos.y+4,70,size,Color.WHITE)
+		label(["HP","MP"][i],pos.x-35,pos.y+21,70,12,IVORY)
+	label("Lv. %d"%g.level,586,657,108,15,GOLD)
+	box(Rect2(592,662,96,8),INK,bronze,3)
+	bar(Vector2(640,664),90,4,g.xp,AQUA)
+	label("城門 %d%%"%ceili(g.gate),583,688,114,15,IVORY)
 
 func shortcut(y,action,key,caption,index,cd=0):
 	var r=Rect2(1190+app.margin,y,71,71)
@@ -585,7 +615,18 @@ func battle():
 		var a=(clock-rate_pop)/.7
 		var swell=1. if app.reduce else 1.-.37*exp(-a*9.)*cos(19*a)
 		combo_type("×%.1f"%ratio_show,640,326,139*swell,586,true,.30*minf(1.,(1.-a)*2.3))
-	label("第 %d 波    %02d:%02d"%[g.wave,int(t/60),int(t)%60],410,42,460,20)
+	# Keep the time readable without a strip of light through the lettering.
+	var lip=64 if g.map<3 else 28
+	var crossing=false
+	for foe in g.enemies:
+		if absf(foe[0]-640)<100 and absf(foe[1]-lip)<42:
+			crossing=true
+			break
+	box(Rect2(550,lip-18,180,30),Color("0d0b1954" if crossing else "0d0b19ca"),Color("ac875951" if crossing else "ac8759aa"),12)
+	for side in [-1,1]:
+		var tip=Vector2(640+side*90,lip-3)
+		draw_colored_polygon(PackedVector2Array([tip+Vector2(-4,0),tip+Vector2(0,6),tip+Vector2(4,0),tip-Vector2(0,6)]),GOLD)
+	label("第 %d 波    %02d:%02d"%[g.wave,int(t/60),int(t)%60],550,lip+4,180,17,Color(IVORY,.69 if crossing else 1.))
 	if g.trial and not g.transition and g.wave<60:button(Rect2(768,17,118,37),"跳波  N","skip",null,1)
 	var odds=app.driver.rules.v_biasText()
 	if odds:label(odds,9-app.margin,202,206,16,AQUA)
@@ -594,44 +635,43 @@ func battle():
 		for f in g.fields:
 			var style=app.driver.rules.v_fieldStyles.get(f[0])
 			if style:line_items.append("%s  %ds"%[style[0],maxi(0,ceili(style[2]-f[1]))])
-		label("   ".join(line_items),248,187,784,16,AQUA)
+		label("   ".join(line_items),248,187 if g.map<3 else 249,784,16,AQUA)
 	if g.mask:
-		box(Rect2(408,54,464,41),Color("0d0b1c91"),Color(pigment(g.mask),.72),7)
+		box(Rect2(408,80,464,38),Color("0d0b1c91"),Color(pigment(g.mask),.72),7)
 		var s=g.castName+"    "+g.hint if g.type else "繼續揀牌"
 		if not g.type and g.hand:
 			for v in g.hand:
 				if v[3]!="":
 					s="跟光揀"+app.db.spells[v[3]].name+"   ·   %d MP"%app.db.spells[v[3]].cost
 					break
-		label(app.db.spellMaterials[int(g.mask)].name+"   ·   "+s,409,81,462,17,pigment(g.mask))
-		label("   ".join(g.hintCards)+("   +%d%%"%roundi(100*g.ratioBonus) if g.ratioBonus else ""),377,116,526,15,IVORY)
+		label(app.db.spellMaterials[int(g.mask)].name+"   ·   "+s,409,105,462,17,pigment(g.mask))
+		label("   ".join(g.hintCards)+("   +%d%%"%roundi(100*g.ratioBonus) if g.ratioBonus else ""),377,136,526,15,IVORY)
 	if g.slow:
 		draw_rect(Rect2(-app.margin,0,1280+app.margin*2,720),Color("75dafa37"),false,6)
 		label("慢速   × 0.5",869,80,150,16,AQUA)
-	if g.notice:label(g.notice,282,154,716,17,GOLD)
+	if g.notice:label(g.notice,282,(161 if g.mask else 136) if g.map<3 else (233 if g.mask else 69),716,17,GOLD)
 	# Scale the complete coin control about its left centre, including the hit box.
 	var coin_scale=.7
 	var coin_size=Vector2(151,60)*coin_scale
 	var coin=Rect2(Vector2(18-app.margin,670-coin_size.y*.5),coin_size)
+	var group=Rect2(coin.position,Vector2(coin_size.x+42*g.gear.size(),42))
+	box(group.grow(2),Color("0c0915f9"),bronze,6)
+	box(group,INK,Color("453643"),5)
 	var pointed=hit_area(coin,"shop")
 	var amount=str(int(g.gold))
-	box(coin,Color("302d43") if pointed else Color("14182aef"),IVORY if pointed else bronze,5,1)
-	box(coin.grow(-2.8),Color.TRANSPARENT,Color(GOLD,.29),3)
+	if pointed:box(coin,Color("302d43"),IVORY,4)
 	tile("loot-relics",4,4,14,coin.position+Vector2(33,30)*coin_scale,46*coin_scale)
 	var digits=15 if amount.length()<7 else 12
 	label(amount,coin.position.x+40,coin.get_center().y+digits*.36,60,digits,IVORY if pointed else GOLD)
 	for i in g.gear.size():
 		var a=g.gear[i]
-		var r=Rect2(coin.end.x+12+58*i,646,48,48)
+		var r=Rect2(coin.end.x+42*i,coin.position.y,42,42)
 		var hover=hit_area(r,"equipment_detail",i)
-		box(r,INK,IVORY if hover else bronze)
-		if a:gear_icon(a,r.get_center(),45)
+		line(r.position+Vector2(0,2),r.end-Vector2(42,2),bronze)
+		if hover:box(r,Color("302d43"),IVORY,3)
+		if a:gear_icon(a,r.get_center(),40)
 		else:vacant_slot(i,r.get_center(),14)
-	orb(546,str(ceili(g.player[8])),g.player[8]/g.player[9],"9b1732","HP")
-	orb(734,"%d/%d"%[g.mana,g.maxMana],g.mana/float(g.maxMana),"174ba0","MP")
-	label("Lv. %d"%g.level,586,654,108,16,GOLD)
-	bar(Vector2(640,663),92,5,g.xp,AQUA)
-	label("城門 %d%%"%ceili(g.gate),580,689,120,16,IVORY)
+	vitals()
 	if app.peek_range and g.role==3 and g.units.is_empty():
 		ring(Vector2(g.player[0],514),g.towerReach,Color(AQUA,.76),2)
 	if not g.transition:

@@ -1,50 +1,78 @@
 extends "res://painter.gd"
 
+var backdrop=TextureRect.new()
+var breach=ColorRect.new()
+var map_id=-1
+var previous_wing=-1.
+
+# Doorway outline, rise of the flanks, luminous core and its chapter material.
+# Floor depths and origins come from the same immutable profiles as the spawns.
+const RIFTS=[
+	[26.,3.,"d3acff","7f3cee"],
+	[29.,8.,"acfffd","248fa9"],
+	[28.,6.,"ffe4ac","f24316"],
+	[52.,37.,"fce8ff","9a43ff"],
+	[48.,37.,"daffff","32cde7"],
+	[52.,38.,"fff4bf","ff921e"]
+]
+
+func _ready():
+	for node in [backdrop,breach]:
+		node.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		node.show_behind_parent=true
+		node.material=ShaderMaterial.new()
+		node.visible=false
+		add_child(node)
+	backdrop.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	backdrop.material.shader=preload("res://rampart.gdshader")
+	breach.material.shader=preload("res://breach.gdshader")
+
+func update_state(state):
+	super.update_state(state)
+	update_terrain()
+
+func update_terrain():
+	backdrop.visible=g.has("player")
+	breach.visible=backdrop.visible
+	if not backdrop.visible:return
+	if map_id!=int(g.map) or previous_wing!=app.margin:
+		map_id=int(g.map)
+		previous_wing=app.margin
+		backdrop.texture=app.texture(MAPS[map_id])
+		backdrop.position=Vector2(-app.margin,0)
+		backdrop.size=Vector2(1280+2*app.margin,720)
+		backdrop.material.set_shader_parameter("wing",app.margin)
+		backdrop.material.set_shader_parameter("chapter",map_id)
+		backdrop.material.set_shader_parameter("units_per_height",1280.*backdrop.texture.get_height()/backdrop.texture.get_width())
+		var rows=app.driver.rules.v_floorProfiles[map_id]
+		var style=RIFTS[map_id]
+		var y=rows[0][0]
+		var lane=app.driver.rules.v_terrainLane(map_id,y+style[1],8)
+		var left=maxf(222.,lane.lo)
+		var right=minf(1145.,lane.hi)
+		var rect=Rect2(left-22,y-style[0]-12,right-left+44,style[0]*2+style[1]+30)
+		breach.position=rect.position
+		breach.size=rect.size
+		breach.material.set_shader_parameter("span",rect.size)
+		breach.material.set_shader_parameter("depth",style[0])
+		breach.material.set_shader_parameter("flank",style[1])
+		breach.material.set_shader_parameter("chapter",map_id)
+		breach.material.set_shader_parameter("core",Color(style[2]))
+		breach.material.set_shader_parameter("aura",Color(style[3]))
+	backdrop.material.set_shader_parameter("still",app.reduce)
+	backdrop.material.set_shader_parameter("clock",t)
+	breach.material.set_shader_parameter("clock",0. if app.reduce else t)
+	var pressure=app.driver.rules.v_game.get("pressure")
+	var arrival=pressure.get("lastArrival") if pressure else null
+	var pulse=0. if arrival==null or app.reduce else 1.-smoothstep(.0,.55,t-arrival)
+	breach.material.set_shader_parameter("arrival",pulse)
+
 func _draw():
 	if not g.has("player"):return
-	var map=app.texture(MAPS[int(g.map)])
-	if map:
-		var k=map.get_width()/1280.0
-		# Only the outer cliff/sky strip of each painting may repeat. The path,
-		# battlements and gate are always the same 1280x720 composition.
-		if app.margin>0:
-			for side in [0,1]:
-				var seam=1280*side
-				var dir=side*2-1
-				draw_set_transform(Vector2(seam,0),0,Vector2(dir,1))
-				# Mirror the natural ridge. Below the ridge use only the outer
-				# 48 units of closed stone, never a single piece of floor.
-				for band in [[0,140,0,140,176],[140,410,140,427,176],[410,493,427,510,48],[493,605,510,636,48],[605,720,636,762,48]]:
-					var n=ceili(app.margin/(band[4]*1.36))
-					var width=app.margin/n
-					var u0=side
-					var u1=side-dir*band[4]/1280.
-					var v0=band[0]*k/map.get_height()
-					var v1=band[1]*k/map.get_height()
-					for j in n:
-						var a=u0 if j%2==0 else u1
-						var b=u1 if j%2==0 else u0
-						var x=j*width
-						var y=band[2]
-						var z=band[3]
-						var pts=PackedVector2Array([Vector2(x,y),Vector2(x+width,y),Vector2(x+width,z),Vector2(x,z)])
-						var uv=PackedVector2Array([Vector2(a,v0),Vector2(b,v0),Vector2(b,v1),Vector2(a,v1)])
-						var c0=Color.WHITE.lerp(Color("333344"),j/float(n))
-						var c1=Color.WHITE.lerp(Color("333344"),(j+1.)/n)
-						draw_polygon(pts,PackedColorArray([c0,c1,c1,c0]),uv,map)
-				draw_set_transform(Vector2.ZERO)
-		for b in [[0,140,0,140],[140,410,140,427],[410,432,427,449],[432,493,449,510],[493,605,510,636],[605,720,636,762]]:
-			draw_texture_rect_region(map,Rect2(0,b[2],1280,b[3]-b[2]),Rect2(0,b[0]*k,1280*k,(b[1]-b[0])*k))
 	for x in [108,362,895,1174]:
 		var flame=Vector2(x,484)
 		glint(flame,55+sin(t*6+x)*4,Color("f59b503f"))
 		tile("volume-1",6,5,int(30*t+x)%30,flame+Vector2.UP*9,24,40,Color(1,1,1,.86))
-	var track=PackedVector2Array()
-	for j in 151:
-		track.append(Vector2(110+j*7.05,10+sin(j*.5-t*4)*2+cos(j*1.8+t*6)*1.3))
-	draw_polyline(track,Color("1f0e32"),7.0)
-	draw_polyline(track,Color("9043c7"),3.6)
-	draw_polyline(track,Color("e6b6ff"),1.4,true)
 	if g.gateFlash<.46:glint(Vector2(640,673),96,Color(1,.36,.10,1-g.gateFlash/.46))
 	if g.fence>0:
 		for i in 12:tile("palisade",1,3,0,Vector2(170+i*85,466),110,76)
