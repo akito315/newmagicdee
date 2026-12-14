@@ -1,0 +1,8 @@
+鋤DEE魔法守城 · Windows x64 0.7.0-pc1
+
+先解壓外層下載包。再將內層 CastleMagic-Windows.zip 解壓至同一位置，合併 CastleMagic 資料夾。
+開啟 CastleMagic 裏面的 CastleMagic.exe。Windows 試玩版未作數碼簽署。
+若只下載 CastleMagic-Windows.zip，可直接解壓遊玩。圖鑑內的兩條舊影片才需另外加入 dist/films。
+安裝後請保留 exe 旁邊的 pck 及 dist 目錄。
+玩家操作及金庫匯入見 CastleMagic/README.txt。
+原始碼 https://github.com/akito315/newmagicdee/tree/be388650b0c9a911ac9b0eb99397c693dbe2e00b/native
