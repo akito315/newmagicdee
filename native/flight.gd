@@ -72,8 +72,8 @@ static func pose(f,now:float)->Vector4:
 	var squash=sin(hit*PI/.19)*exp(-hit*6.) if hit>=0. and hit<.19 else 0.
 	return Vector4(minf(1.,1.-fall*fall+rise*rise),fall,rise,squash)
 
-func draw(canvas,slot:int,e,pos:Vector2,tint:Color):
-	var now=preload("res://enemy_motion.gd").sample_time(canvas.t)
+func draw(canvas,slot:int,e,pos:Vector2,tint:Color,timeline=-1.):
+	var now=preload("res://enemy_motion.gd").sample_time(canvas.t if timeline<0 else timeline)
 	var still=canvas.app.reduce
 	var rig=RIG[slot]
 	var f=e[17]

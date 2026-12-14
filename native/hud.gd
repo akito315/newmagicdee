@@ -1,5 +1,8 @@
 extends "res://painter.gd"
 var buttons=[]
+var mark_at=-1.
+var top_mark=0
+var rise_at=-1.
 var last_hit=0
 var hit_pop=0.
 var last_mult=1.
@@ -9,6 +12,7 @@ var shade=Color("0b0f20f1")
 var bronze=Color("a97b52")
 var seal=Color("433040")
 var last_click=0.0
+var last_battle_time=0.
 
 # Gold artwork from the 0.6h inline SVGs. Render the current speed with the game font.
 var glyphs={}
@@ -117,6 +121,8 @@ func _draw():
 			var zoom=1.0 if app.reduce else 1.009+.009*sin(app.total_time*.45)
 			var scale_art=maxf(1.,(1280+2*app.margin)/1560.)*zoom
 			image("four-heroes-menu" if app.classic else "void-court",Rect2(640-780*scale_art,360-360*scale_art,1560*scale_art,720*scale_art))
+			if classic_film and classic_film.is_playing():
+				draw_texture_rect(classic_film.get_video_texture(),Rect2(640-780*scale_art,360-360*scale_art,1560*scale_art,720*scale_art),false)
 			if not app.reduce and not app.classic:menu_motion(scale_art)
 			if app.screen=="home":title()
 	else:
@@ -239,10 +245,17 @@ func academy():
 	for i in app.db.studies.size():
 		var s=app.db.studies[i]
 		if (5 if s.has("role") else int(s.get("hero",-1))+1)==app.chapter:ids.append(i)
-	var per=15
+	var tree=app.chapter>=1 and app.chapter<=4
+	var per=ids.size() if tree else 15
+	if tree:
+		app.page=0
+		tree_branches(ids)
 	for j in mini(per,ids.size()-app.page*per):
 		var idx=ids[app.page*per+j]
 		var item=app.db.studies[idx]
+		if tree:
+			tree_node(idx,item)
+			continue
 		var r=Rect2(117+138*(j%5),224+121*int(j/5),129,113)
 		var hot=hit_area(r,"inspect",idx)
 		var got=owned(item)
@@ -299,7 +312,7 @@ func library():
 				var s=app.db.spells[key]
 				title=s.name+"  ·  "+str(int(s.cost))+" MP"
 				sub=["一張","兩張同點","三張同點","五張連號","同屬性五張","三條加一對","四張同點，可加一張","同屬性五張連號"][i]
-				desc=["窄直線 370","闊直線 365，兩段命中","三道直線散射，射程 405","S 形貫穿 500，命中後可彈跳一次。紫色沙塵暴加三風二土或二風三土可發動全場技。","範圍 425 內選點，全場攻擊並清除敵彈。水系直接發動 8 秒暴風雪。","射程 470 的扇形爆發","正北 300、350、400、450 由闊至窄逐段橫掃，近身有空隙。","全場四段並清除敵彈，水系發動暴風雪。"][i]
+				desc=["窄直線 370","闊直線 365，兩段命中","三道直線散射，射程 405","S 形貫穿 500，命中後可彈跳一次。紫色沙塵暴加三風二土或二風三土可發動全場技。","全場施放，無距離限制，瞬間清彈。水系直接發動 8 秒暴風雪。","射程 470 的扇形爆發","正北 300、350、400、450 由闊至窄逐段橫掃，近身有空隙。","全場四段並清除敵彈，水系發動暴風雪。"][i]
 				tile("augment-sigils",4,5,i,pos,69)
 			1:
 				var mat=app.db.spellMaterials[i+1]
@@ -316,7 +329,14 @@ func library():
 				monster(i,pos,76)
 		label(title,226,y+35,292,20,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
 		label(sub,226,y+62,300,16,AQUA,HORIZONTAL_ALIGNMENT_LEFT)
-		copy(desc,Rect2(530,y+11,611,68),15,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+		if app.chapter==0:
+			spell_map(i,Vector2(1042,y+41))
+		if app.chapter==1:
+			var mask=i+1
+			if mask&(mask-1):
+				desc=reaction(app.db.spellMaterials[mask],desc)
+				recipe(mask,y)
+		copy(desc,Rect2(530,y+9,390 if app.chapter<2 else 611,68),15,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
 	pages(n,4)
 
 func confirm_page():
@@ -522,9 +542,11 @@ func hand():
 		var m=1<<(id%4)
 		var pos2=pos+Vector2(0,30-60*u)
 		tile("volume-"+str(m),6,5,int(u*29),pos2,68,74,Color(1,1,1,sin(PI*u)*.72))
+		if not app.reduce:card_shards(pos,id,u)
 
 
 const VESSELS=[Vector2(546,667),Vector2(734,667)]
+var classic_film:VideoStreamPlayer
 var glass=[]
 var levels=[1.,1.]
 var menu_shade=GradientTexture1D.new()
@@ -549,6 +571,20 @@ func _ready():
 		add_child(globe)
 
 func update_state(state):
+	var watch=app.classic and app.screen=="home" and not app.reduce and not state.has("player") and DisplayServer.get_name()!="headless"
+	if watch and not classic_film:
+		classic_film=VideoStreamPlayer.new()
+		classic_film.mouse_filter=Control.MOUSE_FILTER_IGNORE
+		var film=VideoStreamTheora.new()
+		film.file=app.driver.path+"invasion.ogv"
+		classic_film.stream=film
+		classic_film.loop=true
+		classic_film.volume_db=-80
+		classic_film.position=Vector2(-6000,-6000)
+		add_child(classic_film)
+	if classic_film:
+		if watch and not classic_film.is_playing():classic_film.play()
+		elif not watch and classic_film.is_playing():classic_film.stop()
 	var fresh=not g.has("player") or state.get("time",0)<t
 	var dt=state.get("time",0)-t
 	super.update_state(state)
@@ -589,16 +625,37 @@ func shortcut(y,action,key,caption,index,cd=0):
 	if cd>0:
 		box(r.grow(-3),Color("0b0918aa"),Color.TRANSPARENT)
 		label(str(ceili(cd)),1190+app.margin,y+41,71,25,IVORY)
+	if action=="skill":
+		var ago=t-app.driver.rules.v_game.siege.get("rankGlowAt",-2.)
+		if ago<1.5:
+			var k=(1.-ago/1.5)*(.86 if app.reduce else .74+.26*cos(ago*17.))
+			box(r.grow(3),Color(GOLD,k*.14),Color(GOLD,k),9,3)
+			for edge in [r.position,r.end,Vector2(r.position.x,r.end.y),Vector2(r.end.x,r.position.y)]:
+				glint(edge,23.,Color(IVORY,k))
 	box(Rect2(1186+app.margin,y+47,25,24),INK,bronze,4)
 	label(key,1186+app.margin,y+65,25,15,GOLD)
 	if hot or (action=="skill" and app.held and not app.detail):
 		hover_tip(action,y,caption)
 
 func battle():
+	if g.transition:
+		for item in glass:item.visible=false
+		transition_panel()
+		return
 	var clock=app.total_time
+	if g.time<last_battle_time or g.played==0 and not g.hit:
+		mark_at=-1.
+		rate_pop=0.
+		rise_at=-1.
+		last_mult=1.
+	last_battle_time=g.time
 	if g.hit!=last_hit:
 		last_hit=g.hit;hit_pop=clock
 	if g.ratio!=last_mult:
+		if g.ratio>last_mult:rise_at=clock
+		if floori(g.ratio)>floori(last_mult) and g.ratio>=2.:
+			mark_at=clock
+			top_mark=floori(g.ratio)
 		if floorf(g.ratio*2)>floorf(last_mult*2):
 			ratio_show=g.ratio;rate_pop=clock
 		last_mult=g.ratio
@@ -606,11 +663,18 @@ func battle():
 	button(Rect2(16-app.margin,15,57,50),"","pause",null,4)
 	button(Rect2(81-app.margin,15,63,50),"","mute",null,6 if app.muted else 5)
 	button(Rect2(152-app.margin,15,57,50),"","speed",null,9,g.speed>1)
+	var impact=clampf(1.-(clock-hit_pop)/.22,0.,1.)
+	var bump=clampf(1.-(clock-rise_at)/.3,0.,1.)
+	if impact>0:glint(Vector2(132-app.margin,126),58,Color(GOLD,.46*impact))
 	image("combo-crest",Rect2(9-app.margin,83,206,98))
+	if bump>0:
+		line(Vector2(78-app.margin,145),Vector2(196-app.margin,145),Color(GOLD,bump),2.)
+	if kick>0:combo_type(str(int(g.hit)),132-app.margin,128,30+kick*20,121,true,kick*.35)
 	combo_type("HIT",132-app.margin,100,19,92,true)
-	combo_type(str(int(g.hit)),132-app.margin,129,30+kick*10,112,false)
+	combo_type(str(int(g.hit)),132-app.margin,129,30+kick*15,112,false)
 	bar(Vector2(132-app.margin,145),110,2,(int(g.hit)%20)/20.,GOLD)
-	combo_type("×%.2f"%g.ratio,132-app.margin,158,21,103,true)
+	combo_type("×%.2f"%g.ratio,132-app.margin,158,21+(0. if app.reduce else bump*6.),103,true)
+	if clock-mark_at<.58:milestone(clock-mark_at)
 	if rate_pop>0 and clock-rate_pop<.7:
 		var a=(clock-rate_pop)/.7
 		var swell=1. if app.reduce else 1.-.37*exp(-a*9.)*cos(19*a)
@@ -706,13 +770,20 @@ func battle():
 	if g.role==2 and g.guard:label("護盾 %d"%g.guard,492,619,107,15,AQUA)
 	if g.wave<=3 and app.assist and not g.notice and not g.mask and t<8:
 		label("多用不同牌型。重複單張或一對，法術威力會下降。",270,94,740,17,GOLD)
+func transition_panel():
 	if g.transition:
 		var step=int(g.transition.chapter)
-		if not app.reduce:invasion(step,g.transition.elapsed)
-		draw_rect(Rect2(-app.margin,0,1280+app.margin*2,720),Color("0a0c1a83"))
-		crest(640,261,399)
-		label("第 %d 章"%(step+1),350,307,580,22,AQUA)
-		label(app.db.chapters[step],226,375,828,43,GOLD)
+		var age=g.transition.elapsed
+		var shade_alpha=.18+.69*(1.-smoothstep(0.,.65,absf(age-2.55))) if app.reduce else .17
+		draw_rect(Rect2(-app.margin,0,1280+app.margin*2,720),Color(.035,.024,.1,shade_alpha))
+		if not app.reduce:invasion(step,age)
+		var gain=smoothstep(2.55,2.96,age)*(1.-smoothstep(4.34,4.8,age))
+		if gain>0:
+			var y=0. if app.reduce else 14.*(1.-gain)
+			draw_rect(Rect2(340,256+y,600,148),Color(.03,.02,.09,.52*gain))
+			line(Vector2(640-215*gain,266+y),Vector2(640+215*gain,266+y),Color(GOLD,gain))
+			label("第 %d 章"%(step+1),350,307+y,580,22,Color(AQUA,gain))
+			label(app.db.chapters[step],226,375+y,828,43,Color(GOLD,gain))
 		buttons.clear()
 		button(Rect2(1023,616,186,57),"略過  SPACE","skip",null,1)
 
@@ -791,18 +862,40 @@ func menu_motion(zoom):
 		line(Vector2(-.48,.4*depth-.2),Vector2(.48,.4*depth-.2),Color("491b20"),.08)
 		draw_set_transform(Vector2.ZERO)
 
+var ritual_body=preload("res://enemy_motion.gd").new()
 func invasion(step,age):
-	var k=smoothstep(0,.8,age)*(1.-smoothstep(2.5,4.3,age))
-	if k<=0:return
-	var p=Vector2(640,153)
+	var alpha=smoothstep(0.,.62,age)*(1.-smoothstep(2.61,3.42,age))
+	if alpha<=0:return
+	var charge=smoothstep(.66,2.49,age)*(1.-smoothstep(2.49,2.66,age))
+	var snap=maxf(0.,age-2.55)
+	var impulse=sin(minf(1.,snap/.44)*PI)
+	var p=Vector2(640,208.-53.*charge+30.*impulse+22.*(1.-alpha))
 	var c=pigment([0,2,1,8,4,10][step])
-	glint(p,220,Color(c,.5*k))
-	for i in 18:
-		var r=Vector2.from_angle(TAU*i/18.+age*.54*step)
-		var v=p+r*Vector2(390,112)*(1.-.65*k)
-		line(v,v+r*Vector2(102,24)*k,Color(c,.56*k),2.3)
-		glint(v,22,Color(c,k))
-	monster([0,8,12,13,25,37][step],p,135+55*k,int(age*10)%4,0,Color(1,1,1,k))
+	var id=[0,8,12,13,25,37][step]
+	var slot=app.driver.rules.v_wingIds.find(id)
+	var w=35.+7.*alpha
+	var at=p+Vector2.UP*44.
+	glint(at,190.+100.*charge,Color(c,.59*alpha))
+	for i in 3:
+		var r=92.+i*25.-24.*charge+impulse*98.
+		var a=age*(1.+i*.4)*(1. if i%2 else -1.)
+		for j in 6:
+			draw_arc(at,r,a+j*PI/3.,a+(j+.86)*PI/3.,19,Color(c,.56*alpha),2.,true)
+	var rig=[640,p.y,id,w,1.,age*2.,false,true,"",0,false,snap if age>=2.55 else 5.,PI/2,0,0,.07,0,null,charge,[],PI/2]
+	var tint=Color(1.+impulse*.55,1.+impulse*.36,1.+impulse*.6,alpha)
+	if slot>=0:app.flight.draw(self,slot,rig,p+Vector2.DOWN*35.,tint,age)
+	else:ritual_body.draw(self,rig,p,tint,age)
+	for side in [-1.,1.]:
+		var palm=at+Vector2(side*(56.+26.*charge-38.*impulse),14.-52.*charge+49.*impulse)
+		glint(palm,54.+37.*charge,Color(c,.8*alpha))
+		tile("volume-"+str([0,2,1,8,4,10][step]),6,5,int(age*30)%30,palm,49.+33.*charge,0,Color(1.,1.,1.,alpha))
+		for i in 10:
+			var a=age*2.+i*2.4
+			var star=palm+Vector2(cos(a)*side,sin(a))*(22.+fposmod(i*51.-age*70.,134.)*(1.-charge))
+			glint(star,7.+i,Color(c,alpha*.8))
+	if snap>0:
+		var u=1.-pow(1.-minf(snap/.75,1.),3.)
+		draw_arc(at,30.+u*295.,0,TAU,90,Color(c,alpha*(1.-u)),6.,true)
 
 func gear_icon(a,pos,w):
 	draw_equipment(a[2],a[4],a[5],pos,w)
@@ -865,3 +958,127 @@ func combo_type(text,x,y,height,width,gold,opacity=1.):
 		var uv=Rect2("0123456789×.HIT".find(c)*144+glyph[0]*2,168 if gold else 0,glyph[1]*2,168)
 		draw_texture_rect_region(letters,Rect2(left,y-42*k,glyph[1]*k,84*k),uv,Color(1,1,1,opacity))
 		left+=glyph[1]*k
+
+func tree_anchor(item):
+	if not item.has("column"):return Vector2(158,397)
+	return Vector2(284+int(item.depth)*115,257+int(item.column)*93)
+
+func tree_branches(ids):
+	var locations={}
+	for idx in ids:
+		var s=app.db.studies[idx]
+		locations[s.id]=tree_anchor(s)
+	for idx in ids:
+		var s=app.db.studies[idx]
+		if not s.has("requires") or not locations.has(s.requires):continue
+		var a=locations[s.requires]
+		var b=tree_anchor(s)
+		var c=GOLD if s.requires in g.profile.owned else Color("545369")
+		var mid=(a.x+b.x)*.5
+		var points=PackedVector2Array([a,Vector2(mid,a.y),Vector2(mid,b.y),b])
+		draw_polyline(points,Color("0c0b18"),6,true)
+		draw_polyline(points,c,2,true)
+		var q=Vector2(mid,b.y)
+		draw_circle(q,4.5,c)
+		if s.requires in g.profile.owned:glint(q,13.,Color(GOLD,.74))
+
+func tree_node(idx,item):
+	var p=tree_anchor(item)
+	var r=Rect2(p-Vector2(47,39),Vector2(94,78))
+	var hot=hit_area(r,"inspect",idx)
+	var got=owned(item)
+	var open=not item.has("requires") or item.requires in g.profile.owned
+	var c=GOLD if hot or app.examine==idx else AQUA if got else bronze if open else Color("484759")
+	if app.examine==idx:glint(p,65,Color(GOLD,.3))
+	box(r,Color("203742") if got else INK,c,7,2 if hot or app.examine==idx else 1)
+	if item.has("column"):
+		tile("specialty-"+str(int(item.hero)),5,4,int(item.column)*5+int(item.depth),p+Vector2.UP*18,37,0,Color.WHITE if open else Color("8e859e"))
+	else:tile("talent-relics",4,4,int(item.hero),p+Vector2.UP*18,36)
+	var size=mini(15,floori(88./item.name.length()))
+	label(item.name,p.x-46,p.y+16,92,size,IVORY if open else DIM)
+	if not got:tile("loot-relics",4,4,14,p+Vector2(-17,28),16)
+	label("已解鎖" if got else str(int(item.cost)),p.x-46+(0 if got else 9),p.y+33,92,13,AQUA if got else GOLD)
+
+func spell_map(i,p):
+	box(Rect2(p-Vector2(105,32),Vector2(210,64)),Color("0b101d"),bronze,5)
+	var c=AQUA
+	if i in [4,7]:
+		draw_rect(Rect2(p-Vector2(97,25),Vector2(194,50)),Color(c,.14))
+		for j in (4 if i==7 else 1):
+			ring(p+Vector2((j-1.5)*47 if i==7 else 0,0),16.,c)
+		return
+	var a=p-Vector2(86,0)
+	if i==6:
+		for j in 4:line(a+Vector2(80+j*26,-25+j*5),a+Vector2(80+j*26,25-j*5),GOLD,9)
+	elif i==5:
+		draw_colored_polygon(PackedVector2Array([a,p+Vector2(77,-26),p+Vector2(85,0),p+Vector2(77,26)]),Color(c,.44))
+	else:
+		for spread in ([-1,0,1] if i==2 else [0]):
+			var path=PackedVector2Array()
+			for j in 59:
+				var u=j/58.
+				path.append(a+Vector2(172.*u,sin(u*TAU)*19 if i==3 else spread*u*22))
+			draw_polyline(path,Color(c,.26),19 if i==1 else 9,true)
+			draw_polyline(path,c,2.,true)
+	draw_circle(a,5,GOLD)
+
+func reaction(mat,fallback):
+	var lines=[]
+	for key in ["pull","push","root","blind","slow","scorch","delay"]:
+		if mat.get(key):
+			var title={"pull":"牽引","push":"擊退","root":"定身","blind":"致盲","slow":"減速 45%","scorch":"灼燒","delay":"延遲射擊"}[key]
+			lines.append(title+" "+str(mat[key])+(" 單位" if key in ["pull","push"] else " 秒"))
+	return " · ".join(lines) if lines else fallback
+
+func recipe(mask,y):
+	var suits=[]
+	for i in 4:
+		if mask&(1<<i):suits.append(i)
+	for j in 2:
+		var seq=[2,2,2,2,3] if mask==12 and j else suits
+		var n=5 if j else suits.size()
+		var x=1059 if j else 936
+		label("蛇" if j else ["","","一對","三條","四條"][n],x,y+19,94,13,GOLD)
+		for k in n:
+			var suit=seq[k%seq.size()]
+			var rank=k if j else 4
+			var r=Rect2(x+47-9*n+k*18,y+26,26,42)
+			draw_texture_rect_region(app.paper(rank*4+suit),r,Rect2(rank*184,suit*236,184,236))
+			label(str(rank+3),r.position.x,r.position.y+15,15,14,INK)
+			image(EMBLEM[suit],Rect2(r.position+Vector2(2,18),Vector2(13,13)))
+
+func milestone(age):
+	var at=Vector2(131-app.margin,133)
+	var u=age/.58
+	var k=1.-smoothstep(.5,1.,u)
+	if app.reduce:
+		line(at+Vector2(-54,33),at+Vector2(54,33),Color(GOLD,k),3.)
+		return
+	glint(at,85,Color(GOLD,k*.39))
+	if u<.13:return
+	var p=at+Vector2(0,60)
+	var kick=sin(minf(1.,(u-.13)*3.7)*PI)
+	for j in 17:
+		var a=TAU*j/17.+.11
+		var d=Vector2.from_angle(a)*Vector2(1.,.61)
+		var r=42.+44.*u
+		draw_arc(at,r*.78,a,a+.2,6,Color(GOLD,k*.63),1.8,true)
+		line(at+d*r,at+d*(r+5.+j%5),Color(GOLD,k*.85),2.)
+	combo_type("×"+str(top_mark),p.x,p.y,31+kick*18,113,true,k)
+
+func card_shards(p,id,u):
+	var suit=id%4
+	var c=pigment(1<<suit)
+	var alpha=sin(u*PI)
+	for j in (4 if app.frugal else 8):
+		var k=fposmod(j*1.619+id*.29,1.)
+		var base=p+Vector2(44.*k-22.,16.-j*4)
+		match suit:
+			0:glint(base+Vector2(sin(k*15.+u*6.)*6.,-u*42.),8+9*k,Color(c,alpha))
+			1:draw_circle(base+Vector2(0,u*u*(12+31*k)),2.+k*2.,Color(c,alpha))
+			2:
+				var pt=base+Vector2(58.*(k-.5),j*7.-32.)*u
+				draw_colored_polygon(PackedVector2Array([pt,pt+Vector2(-6,3),pt+Vector2(3,9)]),Color(c,alpha))
+			3:
+				var pt=base+Vector2(26.*u,-12.*u)
+				draw_arc(pt,6.+12.*k,u*4.,u*4.+2.2,9,Color(c,alpha),1.5,true)

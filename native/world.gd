@@ -7,6 +7,7 @@ var landscape:Texture2D
 var arrivals:Array[Vector3]=[]
 var aperture:Rect2
 var breach=ColorRect.new()
+var fold=ColorRect.new()
 var map_id=-1
 var previous_wing=-1.
 
@@ -31,6 +32,12 @@ func _ready():
 	breach.material.shader=preload("res://breach.gdshader")
 	details.material=ShaderMaterial.new()
 	details.material.shader=preload("res://rampart.gdshader")
+	fold.show_behind_parent=true
+	fold.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	fold.material=ShaderMaterial.new()
+	fold.material.shader=preload("res://fold.gdshader")
+	fold.hide()
+	add_child(fold)
 	backdrop.draw.connect(draw_landscape)
 	details.draw.connect(draw_details)
 
@@ -88,6 +95,15 @@ func update_terrain():
 	backdrop.visible=g.has("player")
 	details.visible=backdrop.visible
 	breach.visible=backdrop.visible
+	fold.visible=backdrop.visible and g.transition!=null and not app.reduce
+	if fold.visible:
+		var step=int(g.transition.chapter)
+		fold.position=Vector2(-app.margin,0)
+		fold.size=Vector2(1280+2*app.margin,465)
+		fold.material.set_shader_parameter("age",g.transition.elapsed)
+		fold.material.set_shader_parameter("aspect",fold.size.x/465.)
+		fold.material.set_shader_parameter("style",[0,0,1,2,0,1][step])
+		fold.material.set_shader_parameter("rune",Color(RIFTS[step][2]))
 	if not backdrop.visible:return
 	if map_id!=int(g.map) or previous_wing!=app.margin:
 		if map_id!=int(g.map):arrivals.clear()
@@ -145,21 +161,26 @@ func _draw():
 		glint(flame,55+sin(t*6+x)*4,Color("f59b503f"))
 		tile("volume-1",6,5,int(30*t+x)%30,flame+Vector2.UP*9,24,40,Color(1,1,1,.86))
 	if g.gateFlash<.46:glint(Vector2(640,673),96,Color(1,.36,.10,1-g.gateFlash/.46))
-	if g.fence>0:
-		for i in 12:tile("palisade",1,3,0,Vector2(170+i*85,466),110,76)
-		bar(Vector2(640,463),235,4,minf(g.fence/128.,1),GOLD)
-	for z in g.zones:
-		var c=pigment(z[2])
-		draw_circle(Vector2(z[0],z[1]),104,Color(c,.085))
-		ring(Vector2(z[0],z[1]),104,Color(c,.64))
 	var data=app.driver.rules.v_game
-	if data:frontier_ground(data)
-	for a in g.towers:
+	if data:
+		frontier_ground(data)
+		fence(data.siege)
+		fields(data)
+	for i in g.towers.size():
+		var a=g.towers[i]
+		var tower=data.siege.towers[i]
 		var pos=Vector2(a[0],a[1])
+		var hurt=t-tower.get("hitAt",-4.)<.20
 		if a[2]=="cannon":
 			tile("emplacements",4,1,0,pos+Vector2.UP*4,54)
 			turret_head(pos,a[4],a[5],true)
-		else:tile("watchtower",4,2,0,pos+Vector2.UP*12,65)
+		else:
+			var frame=0
+			if tower.get("aiming") and tower.next-t<.35:frame=2 if tower.next-t<.16 else 1
+			var age=t-tower.get("firedAt",-3.)
+			if age<.28:frame=3 if age<.1 else 4
+			tile("watchtower",4,2,5 if hurt else frame,pos+Vector2.UP*12,65)
+		if hurt:glint(pos,33,Color("ffb17eaa"))
 		bar(pos+Vector2.DOWN*16,38,3,a[3],AQUA)
 	if data:
 		for d in data.drops:
@@ -177,6 +198,9 @@ func _draw():
 				line(at+Vector2(-9,12),at+Vector2(9,12),Color(app.driver.rules.v_gearColors.get(gear.get("rarity"),"#ffcc77")),2)
 				draw_equipment(meta.icon,meta.treasury,meta.relic,at,w)
 			else:tile("loot-relics",4,4,15 if d.get("reward") or not d.get("gold") else 14,at,w)
+	if data:
+		relics(data)
+		fallen(data.siege)
 	for u in g.units:unit_art(u)
 	for e in g.enemies:
 		var pos=Vector2(e[0],e[1])
@@ -192,18 +216,21 @@ func _draw():
 		if slot>=0:
 			app.flight.draw(self,slot,e,pos,tint)
 		else:motion.draw(self,e,pos,tint)
+		if e.size()>21:status_marks(e,pos)
 		if e[14]:ring(pos-Vector2(0,9),size*.36,Color("a3cdf2ac"))
 		if e[4]<.999 or e[7]:
 			bar(pos+Vector2(0,maxf(17-pos.y,-size*.7)),size*.65,4 if e[7] else 3,e[4],GOLD if e[7] else RED)
 
 func unit_art(u):
 	var p=Vector2(u[0],u[1])
+	var unit=u[15] if u.size()>15 else {}
 	var c=pigment(u[2])
 	if int(g.role)==1:
+		p.y=foot_y(p.y)
 		var dir=int(u[4])%8
 		var advanced=int(u[2]) not in [1,2,4,8]
 		var frame=4*mini(dir,8-dir)+int(u[11])+20*((2 if advanced else 0)+(1 if u[9]<.24 else 0))
-		var start=Vector2(g.player[0],g.player[1]-21)
+		var start=Vector2(g.player[0],foot_y(g.player[1])-36)
 		var end=p+Vector2.UP*19
 		var middle=start.lerp(end,.5)+Vector2(0,6+4*sin(t*3.+dir))
 		draw_polyline(PackedVector2Array([start, middle, end]),Color(c,.87 if u[13] else .34),1.8 if u[13] else 1.,true)
@@ -218,17 +245,28 @@ func unit_art(u):
 		else:tile("puppet-directions",20,4,frame,center,-size if dir>4 else size,size)
 		if u[13]:glint(center,17.+sin(t*13)*3,Color(c,.78))
 	elif g.role==2:
+		if u[6] and unit.get("flight"):
+			var f=unit.flight
+			var progress=clampf((t-f.release)/f.duration,0.,1.)
+			shadow(Vector2(p.x,lerpf(f.y,unit.y,progress)),11.-4.*sin(progress*PI))
 		if not u[6]:
 			draw_circle(p,u[5],Color(c,.035))
 			ring(p,u[5],Color(c,.28))
 		tile("rune-snare",4,2,int(t*10)%8,p,43,43,Color(c.lerp(Color.WHITE,.68)),t*5 if u[6] else 0.0)
 	else:
+		if unit.get("toss") and t-unit.placed<.32 and not app.reduce:
+			var k=clampf((t-unit.placed)/.32,0.,1.)
+			var q=Vector2(unit.toss.x,unit.toss.y).lerp(p,k)
+			shadow(q,11.+8.*k)
+			tile("emplacements",4,1,2,q-Vector2.UP*(-34.*sin(PI*k)-8.),45+15*k,0,Color.WHITE,.35*(1.-k))
+			return
 		if u[8]>0:
 			draw_circle(p-Vector2(0,12),31,Color("85ede122"))
 			ring(p-Vector2(0,12),31,Color("bcfbe979"))
 		tile("emplacements",4,1,2,p-Vector2(0,8),60)
 		turret_head(p,u[7],u[9],false)
 		glint(p-Vector2(0,9)+Vector2.UP.rotated(u[7])*18,19,Color(c,1. if u[14]>0 else .54))
+		if t-unit.get("hitAt",-1.)<.2:glint(p,29,Color("ff8d57b0"))
 		if app.peek_range:ring(p,g.towerReach,Color("a5eeda8a"),2)
 		bar(p+Vector2(0,17),35,3,u[3],AQUA)
 
@@ -278,3 +316,133 @@ func frontier_ground(data):
 		if height<1. or (wall.get("hit") and t-wall.hit<.22):tile("volume-4",6,5,int(t*30)%30,pos,49)
 		if wall.hp<30 and i%2==0:line(pos-Vector2(4,height*30),pos+Vector2(6,-7),INK,3)
 	if active:bar(Vector2(wall.x,wall.y-53),110,5,wall.hp/48.,GOLD)
+
+func status_marks(e,p):
+	var unit=e[21]
+	if unit.get("breacher") and not unit.get("breachSpent"):
+		var q=p-Vector2(0,minf(p.y-9,e[3]*3.24))
+		var charging=unit.get("breachStart")!=null
+		var c=Color("ff973e") if charging else GOLD
+		draw_polyline(PackedVector2Array([q+Vector2(-7,-6),q,q+Vector2(7,-6)]),c,3.,true)
+		if charging:draw_arc(p,e[3]+7,-PI/2,-PI/2+TAU*e[18],40,c,3.,true)
+	if e[2]==6 and not unit.get("broken"):line(p+Vector2(-14,5),p+Vector2(14,5),GOLD,3.)
+	var at=p+Vector2(-9,8)
+	var tags=[unit.get("ember"),unit.get("chillUntil",0)>t or unit.get("mineSlowUntil",0)>t,unit.get("crackUntil",0)>t,unit.get("fusionBlindUntil",0)>t,unit.get("rootUntil",0)>t]
+	for i in tags.size():
+		if tags[i]:
+			draw_circle(at,4.4,INK)
+			draw_circle(at,3.2,Color(["ff8355","6acfff","ffda7c","d390ff","a7ffcf"][i]))
+			at.x+=9.
+	if unit.get("bellUntil",0)>t:
+		var top=p-Vector2(0,e[3]*2.85)
+		glint(top,16.,GOLD)
+		tile("menu-relics",4,4,6,top,15)
+	var age=t-unit.get("phaseShift",-3.)
+	if age<.65:
+		var c=pigment(1<<int(e[9]))
+		tile("volume-"+str(1<<int(e[9])),6,5,int(age*45),p,179,0,Color(1,1,1,1.-age))
+		ring(p,18.+94.*sin(age*2.3),Color(c,1.-age/.65),2.5)
+	if unit.get("siegingGate") and e[11]<.23:
+		var pt=p+Vector2.DOWN*18.
+		glint(pt,42,Color(1.,.58,.17,1.-e[11]/.23))
+		for j in 6:
+			var d=Vector2.UP.rotated((j-2.5)*.54)
+			line(pt+d*e[11]*127.,pt+d*(7.+e[11]*127.),Color(GOLD,1.-e[11]/.23),1.6)
+
+func fence(s):
+	var fall=0. if g.fence>0 else (t-s.get("fenceFellAt",-1.))/.65
+	if fall>=1.:return
+	var age=t-s.get("fenceHitAt",-3.)
+	for i in 11:
+		var x=128.+(i+.5)*1024./11.
+		if age<.3 and not app.reduce and absf(x-s.get("fenceHitX",0))<93.:x+=sin(age*75.)*3.*(1.-age/.3)
+		var state=2 if fall>.4 else 1 if fall>0 or app.driver.rules._has(s.chippedFence,i) else 0
+		tile("palisade",1,3,state,Vector2(x,462+fall*15.),96,68,Color(1,1,1,1.-fall),fall*(.28 if i%2 else -.28))
+	if g.fence>0:bar(Vector2(640,463),235,4,minf(g.fence/128.,1),GOLD)
+
+func fallen(s):
+	for f in s.falls:
+		var k=clampf((t-f.start)/.6,0.,1.)
+		var u=f.unit
+		var p=Vector2(u.x,u.y)
+		var c=Color(1.,1.-.35*k,1.-.48*k,1.-k*k)
+		match f.kind:
+			"enemy":
+				var id=int(u.skin)
+				var slot=app.driver.rules.v_wingIds.find(id)
+				var r=u.radius*app.driver.rules.v_enemyZoom.call(u)
+				if slot>=0:app.flight.stamp(self,slot,p+Vector2.UP*(1.-k)*r,4.*r,5,c)
+				elif id<6:tile(MONSTERS[id],4,2,6 if k<.18 else 7,p-Vector2(0,r-4.*k),4.15*r,0,c)
+				else:
+					draw_set_transform(p,k*.86,Vector2(1.,1.-k*.68))
+					if id<14:tile("invaders",4,2,id-6,Vector2.UP*r,4.15*r,0,c,0,9)
+					else:monster(id,Vector2.UP*r,4.15*r*(1.-k*.37),0,0,c)
+					draw_set_transform(Vector2.ZERO)
+			"tower":tile("watchtower",4,2,6 if k<.38 else 7,p+Vector2.UP*10,63,0,c)
+			"trap":tile("rune-snare",4,2,6 if k<.32 else 7,p,45.+k*24,0,c)
+			_:
+				var index=0 if f.kind=="cannon" else 2
+				tile("emplacements",4,1,index+int(k>.45),p,56,56,c,k*.56)
+	for f in s.landings:
+		var u=clampf((t-f.start)/.46,0.,1.)
+		var p=Vector2(f.x,f.y)
+		glint(p,44.*(1.-u),Color(1.,.75,.34,1.-u))
+		ring(p,7.+31.*u,Color(GOLD,1.-u),2.)
+
+func fields(data):
+	for z in g.zones:
+		var p=Vector2(z[0],z[1])
+		var c=pigment(z[2])
+		draw_circle(p,104,Color(c,.055))
+		ring(p,104,Color(c,.6))
+		label((app.db.spellMaterials[int(z[2])].name if z[2] else "待注入"),p.x-57,p.y-61,114,14,c)
+	if g.zones.size()!=2:return
+	var a=g.zones[0]
+	var b=g.zones[1]
+	if not a[2] or not b[2] or a[2]==b[2]:return
+	var p=Vector2(a[0],a[1])
+	var q=Vector2(b[0],b[1])
+	var d=p.distance_to(q)
+	if d>=207.99:return
+	var mask=int(a[2])|int(b[2])
+	var c=pigment(mask)
+	var arc=acos(d/208.)
+	var pts=PackedVector2Array()
+	for j in 2:
+		var center=p if j==0 else q
+		var angle=(q-p).angle()+j*PI
+		for i in 25:pts.append(center+Vector2.from_angle(angle-arc+2.*arc*i/24.)*104.)
+	draw_colored_polygon(pts,Color(c,.14))
+	pts.append(pts[0])
+	draw_polyline(pts,Color(c,.94),2.,true)
+	label(app.db.spellMaterials[mask].name,(p.x+q.x)/2.-60,p.y+5,120,15,IVORY)
+
+func relics(data):
+	var d=data.devices
+	for key in ["thread","bridge"]:
+		var active=d.get(key)
+		if not active or active.end<=t or active.charges<=0:continue
+		var a=Vector2(active.a.x,active.a.y)
+		var b=Vector2(active.b.x,active.b.y)
+		var col=pigment(8 if key=="thread" else 4)
+		line(a,b,INK,6)
+		line(a,b,col,2)
+		for p in [a,b]:
+			glint(p,17,col)
+			tile("volume-8" if key=="thread" else "volume-4",6,5,int(t*30)%30,p,32)
+		glint(a.lerp(b,.5 if app.reduce else fposmod(t*1.3,1.)),17,IVORY)
+	if d.get("portal"):
+		var p=Vector2(d.portal.x,d.portal.y)
+		glint(p,28,Color("ab83fca2"))
+		for j in 3:
+			var a=(0 if app.reduce else t*1.65)+j*TAU/3.
+			draw_arc(p,21.,a,a+1.63,16,Color("edcaff"),2.,true)
+	if d.get("beacon") and d.beacon.end>t:
+		var p=Vector2(d.beacon.x,d.beacon.y)
+		tile("volume-5",6,5,int(t*30)%30,p,54)
+		ring(p,15,GOLD)
+	if d.get("shade") and d.shade.hp>0 and d.shade.end>t:
+		tile(HERO[int(g.role)]+"-action",8,4,int(g.player[2])%8,Vector2(d.shade.x,d.shade.y-25),75,0,Color(.57,.79,1.,.6))
+	var watch=d.get("guard") and data.siege.get("charm") and data.siege.charm.get("passive")=="watch"
+	if watch or (d.get("crystal") and data.siege.get("armor") and data.siege.armor.get("passive")=="plate"):
+		glint(Vector2(g.player[0]+20,foot_y(g.player[1])-33),14,AQUA if watch else GOLD)

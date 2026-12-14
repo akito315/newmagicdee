@@ -1,18 +1,19 @@
-# 鋤DEE魔法守城 · Godot PC 0.7.0-pc4
+# 鋤DEE魔法守城 · Godot PC 0.7.0-pc5
 
-[玩家操作及金庫匯入方法](PLAY.txt) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
+[玩家操作及金庫匯入方法](PLAY.txt) · [PC5 變動及實測](../design/0.7.0-pc5.md) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
 
 遊戲入口是 `project.godot` 和 `fortress.tscn`。此目錄為獨立的 Godot 4 專案。外層的 0.6h 網頁遊戲不會進入 PCK。程式使用 GDScript，渲染用 Godot Compatibility、CanvasItem 與一個透明的 3D SubViewport。桌面版不需要 Node、瀏覽器、QuickJS 或其他戰鬥程序。選擇觀看舊示範影片時才會由系統開啟離線 MP4。
 
 ## 從原始碼執行
 
-使用 Godot 4.7.2 stable 標準版、Python 3、FontTools 與 Noto Sans CJK Bold TTC。以下從倉庫根目錄執行。Windows 開發環境可複製素材目錄代替建立連結，字體必須使用含繁體中文的 TTC，字面索引為 3。
+使用 Godot 4.7.2 stable 標準版、Python 3、FFmpeg（含 libtheora）、FontTools 與 Noto Sans CJK Bold TTC。以下從倉庫根目錄執行。Windows 開發環境可複製素材目錄代替建立連結，字體必須使用含繁體中文的 TTC，字面索引為 3。
 
 ```sh
 mkdir -p native/dist
 touch native/dist/.gdignore
 ln -s ../../assets native/dist/assets
 cp native/soundtrack.json native/dist/audio.json
+python3 native/prepare_media.py
 python3 native/font.py /usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc
 godot --path native
 ```
@@ -34,6 +35,14 @@ godot --path native --resolution 2048x858 --fixed-fps 60 -- --native-test --gall
 ```
 
 第一項將瀏覽器 0.6h 實際輸出與 Godot 原生資料及函式對照。基準檔見外層 tests/0.6h-parity.json，不進入成品。第二項使用記憶體測試局及兩個獨立檔案寫入者，另可加 `-- --short` 只測金庫、增幅、裝備、商店、轉章及地形。第三項會自動測試選單及四角色。第四項每個負荷取 120 個顯示更新，以實際經過時間計算。第五項在戰場切換後兩章的敵方施法，第六項檢測 9、13 張手牌與邊界。最後一項在測試局切換兩款主圖、六章與血魔數值，輸出靜態截圖至 user://。另可在 Godot 參數加入 `--main-pack` 和匯出的 PCK 絕對路徑再驗證。請同時檢查日誌中有沒有腳本錯誤。測試模式與作者在設定開啟的試玩模式分開。
+
+PC5 額外執行以下檢查。發行 PCK 生成後，用同一份遊戲資料再跑遠距同花、沙漏、架塔及群怪間距。
+
+```sh
+node tests/vault-upgrade.cjs
+godot --headless --path native --script "$PWD/tests/pc5.gd" -- --native-test
+godot --headless --path native --main-pack "$PWD/native/dist/CastleMagic.pck" --script "$PWD/tests/pc5.gd" -- --native-test
+```
 
 ## Windows x86-64 發行
 

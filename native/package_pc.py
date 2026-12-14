@@ -28,7 +28,7 @@ def assets():
     stems += [f"{part}-{n}" for part in ["hero","specialty"] for n in range(4)]
     stems += [f"{hero}-{part}" for hero in ["apprentice","puppeteer","artificer","trap-mage"]
               for part in ["action","stride"]]
-    return [f"{stem}.webp" for stem in stems]+["find-hand.png","assist-cast.png","score.mp3","voices-en.mp3","voices-ja.mp3"]
+    return [f"{stem}.webp" for stem in stems]+["find-hand.png","assist-cast.png"]
 
 def main():
     parser=argparse.ArgumentParser()
@@ -44,6 +44,8 @@ def main():
     entries={"CastleMagic.exe":executable,"CastleMagic.pck":src/"dist/CastleMagic.pck",
              "dist/noto.otf":src/"dist/noto.otf","dist/audio.json":src/"soundtrack.json",
              "README.txt":src/"PLAY.txt"}
+    for medium in ("score.pcm","voices-en.pcm","voices-ja.pcm","invasion.ogv"):
+        entries["dist/"+medium]=src/"dist"/medium
     for name in assets():entries["dist/assets/"+name]=root/"assets"/name
     for name in ["0.5g-elements.mp4","0.5g-spells.mp4"]:
         entries["dist/films/"+name]=root/"design"/name

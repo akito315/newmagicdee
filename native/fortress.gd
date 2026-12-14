@@ -60,7 +60,7 @@ var frugal=false
 var total_time=0.0
 var loader=Thread.new()
 var waiting=Mutex.new()
-var pending=[]
+var pending={}
 var stop_load=false
 
 func _ready():
@@ -147,7 +147,7 @@ func atlas(key):
 	return atlas_views[key] if atlas_views.has(key) else texture(key)
 
 func _warmup():
-	var names=["apprentice-stride","flight-front","flight-side","flight-back","grounded","cast-directions","turret-heads","archer","invaders","void-bat","puppeteer-conduct","puppet-directions","puppet-gait","rune-snare","emplacements","tempest-fire","tempest-frost","tempest-gale","tempest-sand","tempest-quake"]
+	var names=["combo-crest","combo-letters","cancel-hand","find-hand","assist-cast","treasury","loot-relics","device-sigils","talent-relics","raider","void-wolf","siege-ogre","overlord","apprentice-stride","flight-front","flight-side","flight-back","grounded","cast-directions","turret-heads","archer","invaders","void-bat","puppeteer-conduct","puppet-directions","puppet-gait","rune-snare","emplacements","tempest-fire","tempest-frost","tempest-gale","tempest-sand","tempest-quake"]
 	for n in [1,2,4,8,3,5,6,9,10,12,7,11,13,14,15]:
 		for part in ["volume-","bloom-","flow-","crest-"]:names.append(part+str(n))
 	for key in names:
@@ -155,12 +155,16 @@ func _warmup():
 		var img=Image.load_from_file(root+key+(".png" if key in ["assist-cast","find-hand"] else ".webp"))
 		if img:
 			waiting.lock()
-			pending.append([key,img])
+			pending[key]=img
 			waiting.unlock()
 
 func texture(key):
 	if not images.has(key):
-		var img=Image.load_from_file(root+key+(".png" if key in ["assist-cast","find-hand"] else ".webp"))
+		waiting.lock()
+		var img=pending.get(key)
+		pending.erase(key)
+		waiting.unlock()
+		if not img:img=Image.load_from_file(root+key+(".png" if key in ["assist-cast","find-hand"] else ".webp"))
 		if img:images[key]=ImageTexture.create_from_image(img)
 		else:images[key]=null
 	return images[key]
@@ -559,18 +563,25 @@ func _process(dt):
 		return
 	align_camera()
 	total_time+=dt
-	var busy=g.has("player") and (g.spells.size()>=4 or g.sparks.size()>=16 or (g.fields and g.enemies.size()>=24))
+	var busy=g.has("player") and (g.spells.size()>=2 or g.sparks.size()>=7 or g.fields or g.enemies.size()>=24)
 	var stamp=Time.get_ticks_usec()
 	if last_us>0:
-		var late=stamp-last_us>32333
+		var late=stamp-last_us>20833
 		load_score=clampf(load_score+(1.0 if busy and late else (-.13 if busy else -.5)),0.,14.)
-		if load_score>=3:frugal=true
+		if load_score>=2:frugal=true
 		elif load_score<=0:frugal=false
 	last_us=stamp
-	waiting.lock()
-	var next=pending.pop_front()
-	waiting.unlock()
-	if next and not images.has(next[0]):images[next[0]]=ImageTexture.create_from_image(next[1])
+	# Stage atlas uploads away from active movement. A gameplay cache miss can
+	# also consume a decoded frame directly, without rereading the same image.
+	if g.mode!="playing":
+		waiting.lock()
+		var key=null if pending.is_empty() else pending.keys()[0]
+		waiting.unlock()
+		if key:
+			texture(key)
+			waiting.lock()
+			pending.erase(key)
+			waiting.unlock()
 	if test:bench_mode=OS.get_cmdline_user_args().has("--bench")
 	if test:exercise()
 	if closing:return
@@ -588,11 +599,13 @@ func _process(dt):
 		if last!=g.mode:
 			nav=0;held=false;drag=false;detail=false;rt_armed=false
 		for layer in layers:layer.update_state(g)
+		score.muted=muted
 		score.play_events(g.events)
 	else:
 		hud.update_state(g)
 		if not g.has("player") and layers[0].g.has("player"):
 			for layer in layers:layer.update_state(g)
+	score.muted=muted
 	score.advance(dt,g)
 
 func exercise():

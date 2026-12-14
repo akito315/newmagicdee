@@ -87,8 +87,13 @@ func pose_region(key,rows,frame,foot,top,base,tilt,tint):
 	source.size.x-=4
 	draw_texture_rect_region(tex,Rect2(foot+Vector2(-39,-56+78*top)+tilt,Vector2(78,(base-top)*78)),source,tint)
 
+# The actor coordinate is a floor contact. Preserve the logical wall and
+# draw the sprite from its boot pivot, including the southern perspective.
+func foot_y(y):
+	return y-smoothstep(548.,622.,y)*19.
+
 func actor(a,role,echo=false):
-	var at=Vector2(a[0],a[1])
+	var at=Vector2(a[0],foot_y(a[1])-15.)
 	var time=t+a[13]
 	var summon=role==1 and a[14]<a[6]
 	var age=a[14] if summon else a[6]
@@ -99,6 +104,9 @@ func actor(a,role,echo=false):
 	var release=acting and age>=cue and age<(.183 if kind=="auto" else .245)
 	var prep=acting and age<cue and age>=cue*.33 and not moving and kind!="auto"
 	var tint=Color("a1eaffdc") if echo else Color.WHITE
+	if echo and a[11]-a[10]<1.:
+		var u=echo_gate(at,a[11]-a[10],false)
+		tint.a*=.23+.77*u
 	var dir=int(a[2])%8
 	var feet=int(a[3])%8 if moving else dir
 	var idle=fposmod(time+role*.51,6.75+.64*role)
@@ -115,7 +123,7 @@ func actor(a,role,echo=false):
 	if acting:
 		delta+=shoulder*2.8*sin(age*PI/.36)
 		glint(at+Vector2.UP*17+shoulder*23,28,Color(pigment(a[12]),.65))
-	shadow(at+Vector2(0,11),18)
+	shadow(at+Vector2(0,15),16)
 	if kind=="fixed" and release and not moving:
 		tile("cast-directions",8,4,role*8+(dir+4)%8,at+Vector2(0,-20),76,76,tint)
 	else:
@@ -132,7 +140,7 @@ func actor(a,role,echo=false):
 			upper="puppeteer-conduct"
 			upper_rows=12
 			var flourish=4*pow(sin(PI*age/.36),2.) if acting else 0.
-			index=(feet if moving and not acting else dir)+8*(int(t*9+flourish)%12)
+			index=(feet if moving and not acting else dir)+8*(int((a[5]*12 if moving else t*9)+flourish)%12)
 		elif moving and not acting and feet==dir:
 			upper=gait
 			upper_rows=rows
@@ -178,3 +186,19 @@ func draw_equipment(ordinary,vault,relic,pos,w):
 	if vault>=0:tile("treasury",6,4,int(vault),pos,w)
 	elif relic>=0:tile("reliquary",4,6,int(relic),pos,w)
 	elif ordinary>=0:tile("loot-relics",4,4,int(ordinary),pos,w)
+
+func echo_gate(p,age,outgoing):
+	var frame=clampi(floori(age*12.),0,11)
+	var k=frame/11.
+	if app.reduce:return k
+	var life=sin(k*PI)
+	var c=Color(.43,.92,1.,life)
+	glint(p+Vector2.UP*21,57.*life,c)
+	for side in [-1.,1.]:
+		var path=PackedVector2Array()
+		for i in 10:
+			var a=k*TAU+i*.38
+			path.append(p+Vector2(side*cos(a)*(18.+life*12.),13.-i*7.-(k if outgoing else 1.-k)*17.))
+		draw_polyline(path,c,1.5,true)
+		glint(path[-1],17,c)
+	return smoothstep(.0,.86,k)

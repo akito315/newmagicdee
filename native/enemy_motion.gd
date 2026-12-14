@@ -97,12 +97,12 @@ func archer(canvas,c,size,angle,pull,kick,tint):
 		canvas.glint(tip,5.+pull*8.,Color(1,.34,.06,.64))
 		canvas.draw_circle(tip,1.8,Color("fff4ae"))
 
-func draw(canvas,e,pos,tint):
+func draw(canvas,e,pos,tint,timeline=-1.):
 	var id=int(e[2])
-	var now=sample_time(canvas.t)
+	var now=sample_time(canvas.t if timeline<0 else timeline)
 	var still=canvas.app.reduce
 	var size=e[3]*4.15
-	var age=maxf(0.,now-(canvas.t-e[11]))
+	var age=maxf(0.,now-((canvas.t if timeline<0 else timeline)-e[11]))
 	var charge=e[18] if e.size()>18 else 0.
 	var pull=smoothstep(0.,.88,charge)
 	var release=age<.32

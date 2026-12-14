@@ -508,8 +508,8 @@ func part_campaign_2738():
 func part_campaign_2764():
 	pass
 
-func part_campaign_3014(p_k):
-	return v_audio(p_k)
+func part_campaign_3014(p_k,element=null,weather=null):
+	return v_audio(p_k,1,element,weather)
 
 func part_campaign_3034(p_k):
 	return v_audio(p_k)
@@ -1137,6 +1137,7 @@ func v_dispelBarrage():
 			v_e["telegraph"] = null
 			v_e["nextArt"] = _plus(v_t, 3.4)
 	v_game["dispel"]=v_shards
+	v_game["clearedAt"]=v_t
 	v_game["enemies"] = _filter(v_game.get("enemies"), part_dispelBarrage_28553)
 	return v_shards
 
@@ -1559,6 +1560,7 @@ func v_deployReserve(p_point: Variant = null):
 	var v_unit = _combine([p_point, {"element": v_element, "aspect": v_aspect, "next": _plus(v_game.get("time"), v_warmup), "placed": v_game.get("time"), "size": 46, "blastBonus": 0, "boost": 1, "hp": (v_towerHp if _ok((_same(v_s.get("role"), 3))) else null), "maxHp": (v_towerHp if _ok((_same(v_s.get("role"), 3))) else null)}])
 	if (_same(v_s.get("role"), 3)):
 		v_fitTower(v_unit, v_s)
+		v_unit["toss"]={"x":v_game.player.x,"y":v_game.player.y-28.}
 		v_unit["commandUntil"] = _plus(v_game.get("time"), (3.6 if _ok(v_trained("command-time")) else 3))
 	if (_same(v_s.get("role"), 2)):
 		var v_p = v_game.get("player")
@@ -3875,6 +3877,67 @@ func v_constrainEntry(e:Dictionary):
 	e.x=clampf(e.x,limits.lo,limits.hi)
 	if not flying:e.x=v_avoidRidge(e,e.x,limits.lo,limits.hi)
 
+static func depth_before(a,b):
+	return a[1]<b[1]
+
+# Screen-space lanes already account for the terrain and the unit's feet.
+# Distribute new arrivals laterally. Prefer the open side of ridges and
+# never pull a planted sieger off its target or move an immobilised unit.
+func separate_ground(enemies:Array,dt:float):
+	if enemies.size()<2 or dt<=0.:return
+	var buckets={}
+	var now=v_game.time
+	# Resolve the most constrained feet first so the crowd fans out from
+	# the ridge rather than exchanging places through one another.
+	var order=[]
+	var ridge=v_terrainX(767) if v_mapChapter()==0 else -1000.
+	for e in enemies:
+		if not e.get("entrant") or e.get("part") or v_airborne(e) or e.hp<=0:continue
+		var fixed_pos=e.get("siegingGate") or e.get("fuse")!=null or e.get("rootUntil",0.)>now or v_stunned(e)
+		var priority=-1. if fixed_pos else (minf(absf(e.x-ridge),minf(e.x-v_LEFT,v_RIGHT-e.x)) if e.y<172. else 700.+order.size())
+		order.append([e,priority])
+	order.sort_custom(depth_before)
+	for item in order:
+		var e=item[0]
+		var band=floori(e.y/48.)
+		if item[1]>=0.:
+			var origin:float=e.x
+			var left=origin
+			var right=origin
+			var intervals:Array[Vector2]=[]
+			# Find the two edges of the connected set of blocked positions.
+			# A single push away from a neighbour can otherwise undo the last push.
+			for k in range(band-1,band+2):
+				if not buckets.has(k):continue
+				for other in buckets[k]:
+					var span:float=e.radius+other.radius+1.
+					var dy:float=e.y-other.y
+					if absf(dy)>=span or absf(origin-other.x)>span+84.:continue
+					var gap=sqrt(span*span-dy*dy)
+					intervals.append(Vector2(other.x-gap,other.x+gap))
+			for pass_id in intervals.size():
+				var changed=false
+				for gap in intervals:
+					if gap.x<left and left<gap.y:
+						left=gap.x
+						changed=true
+					if gap.x<right and right<gap.y:
+						right=gap.y
+						changed=true
+				if not changed:break
+			if left<origin or right>origin:
+				var bounds=v_entryBounds(e)
+				var target=origin
+				for x in [left,right]:
+					if x<bounds.lo or x>bounds.hi:continue
+					if e.y<172. and v_mapChapter()==0 and (origin-v_terrainX(767))*(x-v_terrainX(767))<0:continue
+					if absf(v_avoidRidge(e,x,bounds.lo,bounds.hi)-x)>.001:continue
+					if target==origin or absf(x-origin)<absf(target-origin):target=x
+				var movement=84. if now-e.get("arrivedAt",-10.)<.05 else 130.*dt
+				e.x=move_toward(origin,target,movement)
+		if not buckets.has(band):buckets[band]=[]
+		buckets[band].append(e)
+
 func v_performanceLog():
 	if (not _same(_read(v_game.get("pressure"), "wave"), v_game.get("wave"))):
 		v_game["pressure"] = {"wave": v_game.get("wave"), "delta": (0 if _ok((_value(v_game.get("wave")) < _value(10))) else (_last if _defined(_read(v_game.get("pressure"), "delta")) else 0)), "wounds": 0, "gate": 0, "lastArrival": null, "cleared": null}
@@ -3901,6 +3964,7 @@ func v_prepareArrival(p_first: Variant = null):
 	while (_value(v_j) < _value(_length(v_game.get("enemies")))):
 		var v_e = _read(v_game.get("enemies"), v_j)
 		v_e["entrant"] = true
+		v_e["arrivedAt"]=v_game.time
 		if (not _ok(v_airborne(v_e))):
 			var v_flank = (_value(abs((_value(v_e.get("x")) - (v_W / float(2))))) / float(((v_RIGHT - v_LEFT) * 0.5)))
 			var v_base = v_groundStart(v_e)
@@ -4073,7 +4137,7 @@ func part_campaign_136439(p_n):
 	return _plus(_plus("每章首次致命傷時浴火重生，保留 ", _plus(10, (5 * p_n))), " HP，清除身邊 120 距離內的普通敵彈。")
 
 func part_campaign_136519(p_n):
-	return _plus(_plus("出同花時凍結場上普通敵彈 ", (_plus(5, p_n) / float(10))), " 秒。冷卻 6 秒。")
+	return _plus(_plus("同花清彈後凍住新普通敵彈至效果結束，持續 ", (_plus(5, p_n) / float(10))), " 秒。冷卻 6 秒。")
 
 func part_campaign_136584(p_n):
 	return _plus(_plus("走滿 220 距離後，下一手牌沿走過的路徑發出震波，擊退附近敵人 ", _plus(35, (p_n * 8))), "。")
@@ -4411,10 +4475,9 @@ func v_treasureCast(p_cast: Variant = null, p_type: Variant = null, p_cards: Var
 		v_d["ring"] = {"x": _plus(v_origin.get("x"), (v_reach * cos(v_angle))), "y": _plus(v_origin.get("y"), (v_reach * sin(v_angle))), "at": _plus(v_t, 0.34)}
 	if ((_ok(v_lv.get("glass")) and (_same(p_type, "flush"))) and (not (_value(v_d.get("freezeReady")) > _value(v_t)))):
 		v_d["freezeReady"] = _plus(v_t, 6)
-		for u_145544 in _items(v_game.get("bullets")):
-			var v_b = u_145544
-			if (not _ok(_read(v_b.get("source"), "boss"))):
-				v_b["freezeUntil"] = _plus(v_t, (_value(_plus(5, v_lv.get("glass"))) / float(10)))
+		# The flush already dispelled the previous salvo. This window is shared
+		# by subsequent ordinary projectiles, not renewed by each projectile.
+		v_d["glassEnd"] = v_t + (5. + v_lv.glass)*.1
 		_invoke(v_soundscape.get("play"), ["shard"])
 	if (_ok(v_lv.get("wing")) and (_value(v_d.get("miles")) >= _value(220))):
 		for u_145691 in _items(v_game.get("enemies")):
@@ -5237,7 +5300,7 @@ func v_aiming(p_spell: Variant = null, p_point: Variant = null, p_origin: Varian
 		p_origin = v_game.get("devices").get("portal")
 	var v_north = ((_value(abs((_value(p_point.get("x")) - _value(p_origin.get("x"))))) <= _value((_value((_value(p_origin.get("y")) - _value(p_point.get("y")))) * tan((PI / float(15)))))) if _test(((_value(p_point.get("y")) < _value(p_origin.get("y"))) if _test((_includes([v_spells.get("single"), v_spells.get("pair"), v_spells.get("triple")], p_spell) if _test((_same(_read(v_gear.get("charm"), "passive"), "compass"))) else _last)) else _last)) else _last)
 	var v_reach = min(v_CAST_LIMIT, _plus(_plus(_plus(_plus(p_spell.get("reach"), v_stats.get("rangeBonus")), (_last if _test(_read(v_gear.get("charm"), "reach")) else 0)), ((25 * _value(v_game.get("devices").get("levels").get("relay"))) if _ok(v_relay) else 0)), (95 if _ok(v_north) else 0)))
-	return {"relayed": (not _ok((not _ok(v_relay)))), "origin": {"x": p_origin.get("x"), "y": p_origin.get("y")}, "point": p_point, "reach": v_reach, "size": (_value(_read(p_spell, "size")) * _value(_plus(_plus(_plus(1, v_stats.get("areaBonus")), (_last if _test(_read(v_gear.get("charm"), "area")) else 0)), (0.15 if _ok((_same(_read(v_gear.get("weapon"), "name"), _read(v_weapons, 2).get("name")))) else 0)))), "spell": p_spell, "angle": (((-PI) / float(2)) if _ok(((_value(_dist(p_point, p_origin)) < _value(1)) if _test(v_relay) else _last)) else atan2((_value(p_point.get("y")) - _value(p_origin.get("y"))), (_value(p_point.get("x")) - _value(p_origin.get("x"))))), "legal": ((_last if _test((_same(p_spell.get("shape"), "global"))) else (_value(_dist(p_point, p_origin)) <= _value(v_reach))) if _test(v_insideCastArea(p_point)) else _last)}
+	return {"relayed": (not _ok((not _ok(v_relay)))), "origin": {"x": p_origin.get("x"), "y": p_origin.get("y")}, "point": p_point, "reach": v_reach, "size": (_value(_read(p_spell, "size")) * _value(_plus(_plus(_plus(1, v_stats.get("areaBonus")), (_last if _test(_read(v_gear.get("charm"), "area")) else 0)), (0.15 if _ok((_same(_read(v_gear.get("weapon"), "name"), _read(v_weapons, 2).get("name")))) else 0)))), "spell": p_spell, "angle": (((-PI) / float(2)) if _ok(((_value(_dist(p_point, p_origin)) < _value(1)) if _test(v_relay) else _last)) else atan2((_value(p_point.get("y")) - _value(p_origin.get("y"))), (_value(p_point.get("x")) - _value(p_origin.get("x"))))), "legal": v_insideCastArea(p_point) and (p_spell.shape=="global" or is_same(p_spell,v_spells.flush) or _dist(p_point,p_origin)<=v_reach)}
 
 func part_cardRates_175021(p_rate, p_w, p_i, from_fatigue, from_hitByLayer):
 	return _plus(p_rate, (p_w * _value(_read(from_hitByLayer, _read(from_fatigue, p_i)))))
@@ -5517,7 +5580,7 @@ func v_attack(p_enemy: Variant = null, p_lockedAngle: Variant = null, p_burst: V
 	for u_186023 in _items(v_angles):
 		var v_offset = u_186023
 		var v_speed = (230 if _ok(p_enemy.get("boss")) else (147 if _ok((_same(v_game.get("wave"), 0))) else 210))
-		_push(v_game.get("bullets"), [{"source": p_enemy, "birth": v_game.get("time"), "skin": p_enemy.get("skin"), "element": p_enemy.get("element"), "x": p_enemy.get("x"), "y": p_enemy.get("y"), "vx": (cos(_plus(v_angle, v_offset)) * v_speed), "vy": (sin(_plus(v_angle, v_offset)) * v_speed), "r": (5 if _ok(p_enemy.get("boss")) else 4), "damage": _plus((16 if _ok(p_enemy.get("boss")) else (5 if _ok(p_enemy.get("pack")) else (6 if _ok((_value(v_game.get("wave")) < _value(3))) else 10))), (_last if _test(p_enemy.get("siegeTier")) else 0))}])
+		_push(v_game.get("bullets"), [{"source": p_enemy, "freezeUntil": 0. if p_enemy.get("boss") else v_game.devices.get("glassEnd",0.), "birth": v_game.get("time"), "skin": p_enemy.get("skin"), "element": p_enemy.get("element"), "x": p_enemy.get("x"), "y": p_enemy.get("y"), "vx": (cos(_plus(v_angle, v_offset)) * v_speed), "vy": (sin(_plus(v_angle, v_offset)) * v_speed), "r": (5 if _ok(p_enemy.get("boss")) else 4), "damage": _plus((16 if _ok(p_enemy.get("boss")) else (5 if _ok(p_enemy.get("pack")) else (6 if _ok((_value(v_game.get("wave")) < _value(3))) else 10))), (_last if _test(p_enemy.get("siegeTier")) else 0))}])
 
 func v_enemyGold(p_enemy: Variant = null):
 	if _ok(p_enemy.get("boss")):
@@ -5924,6 +5987,7 @@ func v_update(p_dt: Variant = null):
 	for u_201417 in _items(v_game.get("enemies")):
 		var v_enemy_loc26 = u_201417
 		v_constrainEntry(v_enemy_loc26)
+	separate_ground(v_game.enemies,p_dt)
 	if ((not _ok(_length(v_game.get("enemies")))) and (_value(v_game.get("spawned")) >= _value(_read(v_waves, v_game.get("wave")).get("count")))):
 		_ensure(v_performanceLog(), "cleared", v_game.get("time"))
 	if (_ok(_length(v_game.get("enemies"))) and (_value(v_player.get("mana")) >= _value(1))):
@@ -5938,8 +6002,10 @@ func v_update(p_dt: Variant = null):
 		if ((not _ok(v_bullet.get("rushing"))) and (_value((_value(v_game.get("time")) - _value(v_bullet.get("birth")))) > _value(0.12))):
 			v_bullet["rushing"] = true
 			_invoke(v_soundscape.get("play"), ["flyby", v_bullet.get("element")])
-		if (not (_value(v_bullet.get("freezeUntil")) > _value(v_game.get("time")))):
-			v_moveHostileShot(v_bullet, p_dt)
+		var until=v_bullet.get("freezeUntil",0.)
+		if until>v_game.time:continue
+		var moving_dt=minf(p_dt,v_game.time-until)
+		if moving_dt>0.:v_moveHostileShot(v_bullet, moving_dt)
 	v_game["bullets"] = _filter(v_game.get("bullets"), part_update_202230)
 	for u_202344 in _items(v_game.get("drops")):
 		var v_drop = u_202344
@@ -6689,9 +6755,13 @@ func part_snapshot_227380(p_e, from_t, from_tele):
 	if _ok(p_e.get("telegraph")):
 		var v_a = p_e.get("telegraph")
 		_push(from_tele, [[v_a.get("x",p_e.x), v_a.get("y",p_e.y), (v_a.get("at",from_t) - from_t), p_e.get("skin"), (_last if _test(v_a.get("columns")) else []), p_e.get("x"), p_e.get("y")]])
-	return [p_e.get("x"), p_e.get("y"), p_e.get("skin"), (_value(p_e.get("radius")) * v_enemyZoom.call(p_e)), (_value(p_e.get("hp")) / float(_value(p_e.get("maxHp")))), (_last if _defined(p_e.get("stride")) else p_e.get("phase")), (_value(p_e.get("flash")) > _value(0)), (_last if _test((_last if _test(p_e.get("boss")) else p_e.get("captain"))) else false), (_last if _test(p_e.get("part")) else ""), p_e.get("element"), v_stunned(p_e), (from_t - _value((_last if _defined(p_e.get("attackedAt")) else (-5)))), (_last if _defined(p_e.get("aimAngle")) else null), ((_value(p_e.get("fuse")) - from_t) if _ok(p_e.get("fuse")) else 0), (_last if _test(p_e.get("shield")) else 0), p_e.get("phase"), (_last if _test(p_e.get("direction")) else 0), p_e.get("fallState"), windup(p_e,from_t), volley_offsets(p_e) if p_e.get("aimAngle")!=null else [], p_e.get("releaseBearing",PI/2.)]
+	return [p_e.get("x"), p_e.get("y"), p_e.get("skin"), (_value(p_e.get("radius")) * v_enemyZoom.call(p_e)), (_value(p_e.get("hp")) / float(_value(p_e.get("maxHp")))), (_last if _defined(p_e.get("stride")) else p_e.get("phase")), (_value(p_e.get("flash")) > _value(0)), (_last if _test((_last if _test(p_e.get("boss")) else p_e.get("captain"))) else false), (_last if _test(p_e.get("part")) else ""), p_e.get("element"), v_stunned(p_e), (from_t - _value((_last if _defined(p_e.get("attackedAt")) else (-5)))), (_last if _defined(p_e.get("aimAngle")) else null), ((_value(p_e.get("fuse")) - from_t) if _ok(p_e.get("fuse")) else 0), (_last if _test(p_e.get("shield")) else 0), p_e.get("phase"), (_last if _test(p_e.get("direction")) else 0), p_e.get("fallState"), windup(p_e,from_t), volley_offsets(p_e) if p_e.get("aimAngle")!=null else [], p_e.get("releaseBearing",PI/2.),p_e]
 
 func windup(e,clock):
+	if e.get("breachStart")!=null:
+		return clampf((clock-e.breachStart)/v_breachWindup,0.,1.)
+	if e.get("siegingGate") and e.get("siegeTime")!=null:
+		return clampf(1.-(e.siegeTime-clock)/.47,0.,1.)
 	if e.get("aimAngle")!=null:
 		return clampf(1.-e.shot/(.72 if e.get("boss") else .55),0.,1.)
 	var mark=e.get("telegraph")
@@ -6712,7 +6782,7 @@ func part_snapshot_227983(p_u, from_t, from_role):
 		var v_k = clamp((_value((from_t - _value(v_f.get("release")))) / float(_value(v_f.get("duration")))), 0, 1)
 		v_x = _plus(v_f.get("x"), (_value((v_x - _value(v_f.get("x")))) * v_k))
 		v_y = (_value(_plus(v_f.get("y"), (_value((v_y - _value(v_f.get("y")))) * v_k))) - _value((sin((v_k * PI)) * _value(v_f.get("height")))))
-	return [v_x, v_y, (_last if _test((_last if _test(p_u.get("aspect")) else p_u.get("enchantment"))) else (_bits(1) << _bits(p_u.get("element")))), (_last if _test((_value(p_u.get("hp")) / float(_value((_last if _test(p_u.get("maxHp")) else 1))))) else 0), (_last if _test(p_u.get("facing")) else 0), (v_blastRadius(p_u) if _ok((_same(from_role, 2))) else 0), (not _ok((not _ok(p_u.get("flight"))))), (_last if _test(p_u.get("bearing")) else 0), (_last if _test(p_u.get("shieldPct")) else 0), (from_t - _value((_last if _defined(p_u.get("firedAt")) else (-10)))), (not _ok((not _ok(p_u.get("moving"))))), (_last if _test(p_u.get("element")) else 0), p_u.get("stride",0), from_role==1 and (v_overdriven.call(p_u) or v_protecting.call()), p_u.get("commandUntil",0)-from_t]
+	return [v_x, v_y, (_last if _test((_last if _test(p_u.get("aspect")) else p_u.get("enchantment"))) else (_bits(1) << _bits(p_u.get("element")))), (_last if _test((_value(p_u.get("hp")) / float(_value((_last if _test(p_u.get("maxHp")) else 1))))) else 0), (_last if _test(p_u.get("facing")) else 0), (v_blastRadius(p_u) if _ok((_same(from_role, 2))) else 0), (not _ok((not _ok(p_u.get("flight"))))), (_last if _test(p_u.get("bearing")) else 0), (_last if _test(p_u.get("shieldPct")) else 0), (from_t - _value((_last if _defined(p_u.get("firedAt")) else (-10)))), (not _ok((not _ok(p_u.get("moving"))))), (_last if _test(p_u.get("element")) else 0), p_u.get("stride",0), from_role==1 and (v_overdriven.call(p_u) or v_protecting.call()), p_u.get("commandUntil",0)-from_t,p_u]
 
 func part_snapshot_228383(p_b, from_t):
 	return [p_b.get("a").get("x"), p_b.get("a").get("y"), p_b.get("b").get("x"), p_b.get("b").get("y"), p_b.get("mask"), (from_t - _value(p_b.get("at")))]
@@ -6749,7 +6819,7 @@ func part_snapshot_230521(p_c, from_t):
 	return [p_c.get("target").get("x"), p_c.get("target").get("y"), p_c.get("mask"), (from_t - _value(p_c.get("start"))), (not _ok((not _ok(p_c.get("weak"))))), (_last if _test(p_c.get("dir")) else 0), (_last if _test(p_c.get("travel")) else 0), (not _ok((not _ok((_last if _test(p_c.get("weather")) else p_c.get("mapOnly"))))))]
 
 func part_snapshot_230647(p_a, from_t):
-	return [p_a.get("x"), p_a.get("y"), p_a.get("mask"), (from_t - _value(p_a.get("start")))]
+	return [p_a.x,p_a.y,p_a.mask,from_t-p_a.start,p_a.radius,p_a.node.hero,true if p_a.get("mapOnly") else false,p_a.angle]
 
 func v_snapshot(p_r: Variant = null):
 	var v_message = {"mode": v_mode, "profile": v_academyProfile, "trial": v_trialActive, "slot": (not _ok((not _ok(v_slot)))), "info": v_warning, "events": v_sounds}
@@ -6799,6 +6869,8 @@ func v_snapshot(p_r: Variant = null):
 		v_message.hintCards.append(v_elements[card.element].name+v_rankName.call(card.rank))
 	var v_tele = []
 	var v_enemies = _map(v_g.get("enemies"), part_snapshot_227380.bind(v_t, v_tele))
+	# Sort draw copies only. Never change simulation order or retarget a spell.
+	v_enemies.sort_custom(depth_before)
 	var v_spellsOut = _map(v_s.get("spellShows"), part_snapshot_227771.bind(v_t))
 	var v_units = _map(v_s.get("units"), part_snapshot_227983.bind(v_t, v_role))
 	var v_beams = _map((_last if _test(v_g.get("beamTraces")) else []), part_snapshot_228383.bind(v_t))
@@ -6872,10 +6944,10 @@ func v_structuredClone(obj):
 	if obj is Dictionary or obj is Array:return obj.duplicate(true)
 	return obj
 
-func v_audio(key,volume=1):
+func v_audio(key,volume=1,element=null,weather=null):
 	if not key or v_soundTimes.get(key,-1000)>v_now:return
 	v_soundTimes[key]=v_now+(105 if key in ["step","stone","hit","impact","enemy","release"] else 70)
-	if v_sounds.size()<14 or key.begins_with("@") or key=="boss":v_sounds.append([key,volume])
+	if v_sounds.size()<14 or key.begins_with("@") or key in ["boss","milestone","decline","half"]:v_sounds.append([key,volume,int(element) if element is float or element is int else 0,weather])
 
 func v_initialProfile():
 	return {"gold":0,"owned":[],"equipped":null,"best":[0,0,0,0]}

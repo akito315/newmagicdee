@@ -73,6 +73,7 @@ func charge_art(e):
 	var u=e[18] if e.size()>18 else 0.
 	var id=int(e[2])
 	var burst=e[11]>=0. and e[11]<.21
+	if e.size()>21 and e[21].get("siegingGate"):return
 	if angle==null and not burst and u==0.:return
 	var tint=pigment(1<<int(e[9]))
 	var d=Vector2.from_angle(angle if angle!=null else (e[20] if e.size()>20 else PI/2))
@@ -132,10 +133,12 @@ func _draw():
 		var u=(t-f[4])/.62
 		label(str(f[2]),f[0]-50,f[1]-26-u*41,100,17,Color(IVORY,1-u))
 	for a in g.ghosts:
-		var fade=clampf(1-(t-a.fadeAt)/.5,0,1)
-		tile("apprentice-action",8,4,a.facing,Vector2(a.x,a.y-16-23*(1-fade)),78,78,Color(.56,.85,1,fade))
+		var p=Vector2(a.x,foot_y(a.y)-15)
+		var u=echo_gate(p,t-a.fadeAt,true)
+		tile("apprentice-action",8,4,int(a.facing)+8*int(u*3.),p+Vector2.UP*(20+18*u),78,78,Color(.56,.85,1.,1.-u))
 	for a in g.clones:actor(a,int(g.role),true)
 	actor(g.player,int(g.role))
+	wall_lip()
 	if g.shield or g.guard>0:
 		ring(Vector2(g.player[0],g.player[1]-15),36,AQUA,2.2)
 	if g.hurt>0:draw_rect(Rect2(0,0,1280,720),Color(1,.2,.1,g.hurt*1.6),false,22)
@@ -150,14 +153,13 @@ func _draw():
 			draw_dashed_line(Vector2(sim.v_LEFT,sim.v_WALL_TOP*.5),Vector2(sim.v_RIGHT,sim.v_WALL_TOP*.5),AQUA,1.2,8)
 			box(Rect2(p-Vector2(200,8),Vector2(400,16)),Color("ffda882a"),AQUA if g.placing[2] else RED)
 		else:
-			for a in g.placing:
-				var v=Vector2(a[0],a[1])
-				line(Vector2(g.player[0],g.player[1]-30),v,Color(AQUA,.6),1.7)
-				ring(v,30,AQUA)
+			for a in g.placing:mine_route(Vector2(a[0],a[1]))
 	for e in g.enemies:charge_art(e)
 	var data=app.driver.rules.v_game
 	if data:
 		hazards(data)
+		signals(data)
+		if g.role==3:tactics(data.siege)
 		for pending in data.get("volley",[]):
 			if pending.due<=t or pending.due-t>.26 or pending.e.hp<=0:continue
 			if app.driver.rules.v_blinded(pending.e) or app.driver.rules.v_stunned(pending.e):continue
@@ -295,3 +297,89 @@ func hazards(data):
 		elif e.skin==36:
 			for i in [-1,1]:line(p,Vector2(a.x+i*110,sim.v_WALL_TOP),Color("ffc958c9" if i==1 or a.half else "ecd29439"),3)
 		else:glint(p,36,Color(pigment(1<<int(e.element)),.56+u*.3))
+
+# Occlude the boots only at the near battlement. Use the same source
+# projection as world.gd, leaving banner cloth on the animated pass.
+func wall_lip():
+	var world=app.layers[0]
+	var tex=world.landscape
+	if not tex:return
+	var px=tex.get_width()/1280.
+	for i in 17:
+		var x=120.+i*64.
+		var d=absf(x+32.-640.)
+		var y=609. if d>80. else (598. if d<45. else 605.)
+		var h=636.-y
+		var sy=493.+(y-510.)*112./126.
+		draw_texture_rect_region(tex,Rect2(x,y,64.,h),Rect2(x*px,sy*px,64.*px,h*px*112./126.))
+
+func mine_route(site):
+	var r=app.driver.rules
+	var prev=Vector2(g.player[0],foot_y(g.player[1])-31.)
+	var next={"x":site.x,"y":site.y}
+	while next:
+		var p=xy(next)
+		var after=r.v_bouncePoint(next)
+		var col=GOLD if after else AQUA
+		var path=PackedVector2Array()
+		for j in 17:
+			var u=j/16.
+			path.append(prev.lerp(p,u)+Vector2(18.*sin(PI*u),-10.*sin(PI*u)))
+		draw_polyline(path,Color(col,.72),1.8,true)
+		glint(p,20,col)
+		ring(p,12 if after else 30,col,1.7)
+		if after:line(p+Vector2(-5,1),p+Vector2(0,-5),IVORY,2.)
+		prev=p
+		next=after
+
+func signals(data):
+	var p=Vector2(g.player[0],foot_y(g.player[1])-22.)
+	var age=t-data.get("levelGlowAt",-4.)
+	if age<1.2:
+		var k=1.-age/1.2
+		glint(p+Vector2.UP*19,68,Color(GOLD,.85*k))
+		if not app.reduce:
+			for j in 13:
+				var a=j*2.4+age*3.
+				var q=p+Vector2(30.*cos(a),9.*sin(a)-75.*fposmod(age*.96+j*.4,1.))
+				line(q,q+Vector2.UP*(4.+k*17.),Color(GOLD,k*.83),1.5)
+				glint(q,8.,Color(IVORY,k))
+	var charged=t-data.get("clearedAt",-2.)
+	if charged<.45:
+		var u=charged/.45
+		var c=Color(AQUA,(1.-u)*.74)
+		var y=468.-430.*(1.-pow(1.-u,3.)) if not app.reduce else 462.
+		line(Vector2(145,y),Vector2(1135,y),c,1.9)
+		for x in range(160,1130,74):glint(Vector2(x,y),17,c)
+	if data.devices.get("glassEnd",0.)>t:
+		for shot in data.bullets:
+			if shot.get("freezeUntil",0.)<=t:continue
+			var q=xy(shot)
+			draw_arc(q,12,t*2.,t*2.+TAU,6,AQUA,2.,true)
+			glint(q,16,Color(AQUA,.6))
+
+func tactics(s):
+	var preview=g.aim!=null and not g.aim.is_empty()
+	if not preview and (s.focusUntil<=t or not s.get("focusPoint")):return
+	var p=Vector2(g.aim[5],g.aim[6]) if preview else xy(s.focusPoint)
+	var sim=app.driver.rules
+	var target=sim.v_nearest({"x":p.x,"y":p.y},sim.v_game.enemies,100 if sim.v_trained("lock") else 80) if preview else s.get("focusEnemy")
+	var lane_order=(not target and not sim.v_nearest({"x":p.x,"y":p.y},s.units,30) and g.type not in ["flush","royal"] and g.castName!="沙塵暴") if preview else s.get("laneOrder")
+	if target and target.hp>0:p=xy(target)
+	var top=INF
+	var last=0.
+	for unit in s.units:
+		var a=xy(unit)
+		if not preview and lane_order and not unit.get("guardLane"):continue
+		if a.distance_to(p)>g.towerReach:continue
+		var c=Color(AQUA if lane_order else GOLD,.74 if preview else .48)
+		draw_dashed_line(a+Vector2.UP*13,p,c,1.6,7.)
+		ring(a,22,c)
+		top=minf(top,maxf(24.,a.y-g.towerReach))
+		last=a.y
+	if top==INF:return
+	if lane_order:
+		var rect=Rect2(p.x-52,top,104,last-top)
+		draw_rect(rect,Color(AQUA,.07))
+		draw_rect(rect,Color(AQUA,.45),false,1.)
+	else:ring(p,21,Color(GOLD,.85),1.9)

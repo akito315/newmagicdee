@@ -55,6 +55,8 @@ func _draw():
 		var color=Color.from_string(str(particle.color),GOLD)
 		color.a=clampf(particle.life/particle.maxLife,0.,1.)
 		draw_circle(Vector2(particle.x,particle.y),particle.size,color)
+	for f in g.fx:
+		if bool(f[6])==sky:signature(f)
 	if sky:return
 	var data=app.driver.rules.v_game
 	if data:secondary(data)
@@ -86,8 +88,7 @@ func _draw():
 		glint(pos,27,Color(IVORY,fade))
 	for f in g.motes:
 		bloom(maxi(1,int(f.get("mask",1))),Vector2(f.x,f.y),111,t-f.start)
-	for f in g.fx:
-		bloom(int(f[2]),Vector2(f[0],f[1]),138,f[3])
+	if data:tech(data)
 	for b in g.beams:
 		var p=Vector2(b[0],b[1])
 		var q=Vector2(b[2],b[3])
@@ -202,8 +203,10 @@ func weather(f):
 	var n=12 if app.reduce else 19 if app.frugal else 31
 	match kind:
 		"gale":
+			if gale_seed!=seed:prepare_gale(seed)
+			var path=gale[clampi(roundi(age*30.),0,gale.size()-1)]
 			for i in 4:
-				var pos=Vector2(196+absf(fposmod(389*i+seed*896+age*(380+34*i),1776)-888),118+absf(fposmod(i*139+seed*234+age*(162+i*23),544)-272))
+				var pos=path[i]
 				tile("tempest-gale",5,6,(int(30*age)+i*7)%30,pos,216,248,Color(1,1,1,gain))
 				mist(8,pos+Vector2.DOWN*55,148,age+i*.2,gain)
 		"quake":
@@ -281,3 +284,101 @@ func secondary(data):
 				for i in 8:
 					var q=p+Vector2(38,13)*Vector2.from_angle(i*TAU/8+(0 if app.reduce else u*2))-Vector2(0,u*55)
 					mist(m,q,23,age,c)
+
+func signature(f):
+	var p=Vector2(f[0],f[1])
+	var m=int(f[2])
+	var r=f[4]
+	var age=f[3]
+	if age<.34:
+		mist(m,p,r*(.19+.46*age/.34),age)
+		return
+	var k=age-.34
+	var tint=pigment(m)
+	bloom(m,p,r*2.,k)
+	for j in (5 if app.frugal else 9):
+		var d=Vector2.from_angle(f[7]+j*2.4)
+		var q=p+d*r*(1.-exp(-k*8.))
+		glint(q,20,Color(tint,maxf(0.,1.-k/.67)))
+	if f[5]==0 and k>=.18:
+		crown(m,p,2.*r,k-.18)
+		bloom(m,p,r*1.45,k-.18,.76)
+
+func tech(data):
+	var f=data.get("techEffect")
+	if f and t-f.start<.65:
+		var age=t-f.start
+		var decay=1.-age/.65
+		if f.kind=="surge":
+			var center=Vector2(f.x,f.y-f.depth*(1.-pow(decay,3.)))
+			for i in 13:
+				var v=(i-6.)/6.
+				mist(8,center+Vector2(v*f.width,v*v*22.),66,age+i*.05,decay)
+			flow(8,center-Vector2.RIGHT*f.width,center+Vector2.RIGHT*f.width,64.,age,decay)
+		elif f.kind=="arc":
+			for j in range(1,f.points.size()):
+				var a=Vector2(f.points[j-1].x,f.points[j-1].y)
+				var b=Vector2(f.points[j].x,f.points[j].y)
+				var path=PackedVector2Array()
+				for i in 15:
+					var u=i/14.
+					path.append(a.lerp(b,u)+(a-b).normalized().orthogonal()*sin(u*PI)*sin(i*143.7+floor(age*25.)*2.4)*11.)
+				flow(10,a,b,24,age,decay)
+				draw_polyline(path,Color(.54,.5,1.,decay*.74),6.*decay+.1,true)
+				draw_polyline(path,Color(.94,1.,1.,decay),1.65,true)
+				crown(10,b,77.,age)
+	if data.get("frostOrigin") and t-data.frostPulse<.8:
+		var o=data.frostOrigin
+		var age=t-data.frostPulse
+		var k=age/.8
+		var p=Vector2(o.x,o.y)
+		var r=o.radius*(1.-pow(1.-k,5.))
+		ring(p,r,Color(AQUA,1.-k),2.)
+		for i in (13 if app.frugal else 27):
+			var q=p+Vector2.from_angle(TAU*i/(13 if app.frugal else 27))*r
+			if q.y<713:mist(2,q,93,age+i*.13,1.-k)
+
+# Cache 121 samples from one local simulation, independent of frame rate and
+# game RNG. Seek the largest remaining coverage gap after each impact.
+var gale_seed=null
+var gale=[]
+func prepare_gale(seed_value):
+	gale_seed=seed_value
+	gale=[]
+	var rng=RandomNumberGenerator.new()
+	rng.seed=hash(str(seed_value))
+	var positions=[Vector2(218,123),Vector2(1055,361),Vector2(795,127),Vector2(480,352)]
+	var speeds=[Vector2(1,.68),Vector2(-1,-.44),Vector2(-1,.89),Vector2(1,-.36)]
+	var visits=[]
+	visits.resize(40)
+	visits.fill(0)
+	for j in 4:speeds[j]=speeds[j].rotated(rng.randf_range(-.24,.24)).normalized()
+	for step in 121:
+		gale.append(positions.duplicate())
+		for j in 4:
+			var p=positions[j]
+			var u=speeds[j]
+			var next=p+u*(14.7+j*.85)
+			var edge=next.x<185. or next.x>1095. or next.y<109. or next.y>384.
+			for i in range(j):
+				var normal=(next-positions[i]).normalized()
+				if next.distance_squared_to(positions[i])<8600. and (u-speeds[i]).dot(normal)<0.:
+					speeds[i]=speeds[i].bounce(normal).rotated(rng.randf_range(-.27,.27))
+					u=u.bounce(normal).rotated(rng.randf_range(-.32,.32))
+			var far=-INF
+			var aim=Vector2.ZERO
+			for cell in 40:
+				var delta=Vector2(190+cell%10*100,111+int(cell/10)*89)-p
+				var dist=delta.length_squared()
+				if dist<7600.:visits[cell]+=1
+				if edge:
+					var score=dist/(1.+visits[cell])+rng.randf()*71000.
+					if score>far:
+						far=score
+						aim=delta
+			if edge:
+				u=aim.normalized().rotated(rng.randf_range(-.32,.32))
+				if next.x<185. or next.x>1095.:u.x=signf(640.-p.x)*maxf(.32,absf(u.x))
+				if next.y<109. or next.y>384.:u.y=signf(248.-p.y)*maxf(.45,absf(u.y))
+			speeds[j]=u.normalized()
+			positions[j]=(p+speeds[j]*(14.7+j*.85)).clamp(Vector2(185,109),Vector2(1095,384))
