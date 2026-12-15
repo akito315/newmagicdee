@@ -61,9 +61,9 @@ func tail_fire():
 		r.deal.warm(b)
 		r.deal.finish()
 		var state=b.randomState
-		check(r.v_biasText().contains("可能重洗"),"conditional shuffle")
+		check(r.v_biasText().contains("可能重整牌庫"),"conditional shuffle")
 		tick([["select",0],["select",1],["select",2],["select",3],["select",4]])
-		check(r.v_biasText().contains("即將重洗"),"planned shuffle")
+		check(r.v_biasText().contains("即將重整牌庫"),"planned shuffle")
 		check(b.randomState==state and b.deck==tail,"forecast changed deck or RNG")
 		r.v_castAt(TARGET.duplicate(),b.hand.slice(0,5))
 		var count=b.hand.filter(func(c):return c.element==0).size()
