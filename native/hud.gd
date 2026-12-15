@@ -312,7 +312,7 @@ func library():
 				var s=app.db.spells[key]
 				title=s.name+"  ·  "+str(int(s.cost))+" MP"
 				sub=["一張","兩張同點","三張同點","五張連號","同屬性五張","三條加一對","四張同點，可加一張","同屬性五張連號"][i]
-				desc=["窄直線 370","闊直線 365，兩段命中","三道直線散射，射程 405","S 形貫穿 500，命中後可彈跳一次。紫色沙塵暴加三風二土或二風三土可發動全場技。","全場清彈。連出三手同花、骷髏、四條或同花順後，強牌機率上限逐級由 40% 降至 10%。出其他牌型逐級恢復。","射程 470 的扇形爆發","正北 300、350、400、450 由闊至窄逐段橫掃，近身有空隙。","同屬地圖炮，出手清彈。每次傷害和持續時間加倍，仍每秒命中一次。"][i]
+				desc=["窄直線 370","闊直線 365，兩段命中","三道直線散射，射程 405","S 形貫穿 500，命中後可彈跳一次。紫色沙塵暴加三風二土或二風三土可發動全場技。","全場清彈。連出三手同花、骷髏、四條或同花順後，強牌機率上限逐級由 40% 降至 10%。出其他牌型逐級恢復。","射程 470 的扇形爆發","正北 300、350、400、450 由闊至窄逐段橫掃，近身有空隙。","同屬地圖炮，出手清彈。威力和時間加倍。期間再出同屬同花，只追擊一次兼清彈，保留原倒數。"][i]
 				tile("augment-sigils",4,5,i,pos,69)
 			1:
 				var mat=app.db.spellMaterials[i+1]
@@ -637,6 +637,32 @@ func shortcut(y,action,key,caption,index,cd=0):
 	if hot or (action=="skill" and app.held and not app.detail):
 		hover_tip(action,y,caption)
 
+# Ground the list under the combo crest. Position follows the signed safe
+# margin on wide displays. No button or hit box over the battlefield.
+const FIELD_MASK={"fire":1,"frost":2,"quake":4,"gale":8,"sand":12}
+func field_rack(top):
+	var x=14-app.margin
+	for f in g.fields:
+		if f[2]<=0:continue
+		var mask=FIELD_MASK[f[0]]
+		var ink=pigment(mask)
+		var royal=f.size()>4 and f[4]
+		var rim=GOLD if royal else ink
+		var nameplate=app.driver.rules.field_name(f[0],royal)
+		var left=ceilf(f[2]*10.-.00001)*.1
+		var fraction=f[2]/maxf(.001,f[1]+f[2])
+		var p=Vector2(x+19,top+16)
+		box(Rect2(x,top,193,32),Color("090d194d"),Color(rim,.48 if royal else .24),6)
+		draw_circle(p,14,Color("11101bb0"))
+		tile("volume-"+str(mask),6,5,14,p,34)
+		if royal:
+			var edge=PackedVector2Array([p+Vector2(-16,0),p-Vector2(0,16),p+Vector2(16,0),p+Vector2(0,16),p+Vector2(-16,0)])
+			draw_polyline(edge,GOLD,1.25,true)
+		label(nameplate,x+41,top+20,95,16,GOLD if royal else IVORY,HORIZONTAL_ALIGNMENT_LEFT)
+		label("%.1fs"%left,x+135,top+20,49,16,Color("ffac76") if left<=1. else IVORY,HORIZONTAL_ALIGNMENT_RIGHT)
+		bar(Vector2(x+112,top+25),142,2,fraction,ink)
+		top+=36
+
 func battle():
 	if g.transition:
 		for item in glass:item.visible=false
@@ -694,17 +720,7 @@ func battle():
 	if g.trial and not g.transition and g.wave<60:button(Rect2(768,17,118,37),"跳波  N","skip",null,1)
 	var odds=app.driver.rules.v_biasText()
 	if odds:label(odds,9-app.margin,202,206,16,AQUA)
-	if g.fields:
-		var line_items=[]
-		for f in g.fields:
-			var title=app.driver.rules.field_name(f[0],f.size()>4 and f[4])
-			line_items.append("%s  %.1fs"%[title,maxf(0.,ceilf(f[2]*10.-.00001)*.1)])
-		if line_items:
-			var caption="   ".join(line_items)
-			var baseline=187 if g.map<3 else (262 if g.mask else 98)
-			var width=minf(784.,app.font.get_string_size(caption,HORIZONTAL_ALIGNMENT_CENTER,-1,16).x+24.)
-			box(Rect2(640-width*.5,baseline-18,width,24),Color("090f1c4d"),Color("6ccfd860"),8)
-			label(caption,248,baseline,784,16,AQUA)
+	if g.fields:field_rack(213 if odds else 185)
 	if g.mask:
 		box(Rect2(408,80,464,38),Color("0d0b1c4d"),Color(pigment(g.mask),.72),7)
 		var s=g.castName+"    "+g.hint if g.type else "繼續揀牌"
@@ -791,12 +807,12 @@ func transition_panel():
 const WEATHER=[
 	["天火雨","火同花  ·  3 MP","5 秒，5 次。火雨逐秒增強，出手清彈。",1],
 	["暴風雪","水同花  ·  3 MP","5 秒，5 次。地面怪減速 50%，無需增幅。",2],
-	["裂地震波","土同花  ·  3 MP","2.5 秒，3 次。推遲敵人射擊和攻城。",4],
+	["裂地震波","土同花  ·  3 MP","2.5 秒，14／22／30。延後射擊和攻城。",4],
 	["逆風嘯","風同花  ·  3 MP","4 秒，4 次。每秒清彈，命中向北推 20，最多 80。",8],
 	["沙塵暴","沙塵暴增幅  ·  土風蛇","兩土三風或三土兩風。8 秒致盲，地面怪減速 20%。",12],
 	["焚天星雨","火同花順  ·  5 MP","10 秒，10 次。火雨逐漸增強，每次雙倍傷害。",1],
 	["強化暴風雪","水同花順  ·  5 MP","10 秒，10 次雙倍傷害。地面怪減速 50%，無需增幅。",2],
-	["地脈崩裂","土同花順  ·  5 MP","5 秒，5 次雙倍傷害。推遲敵人射擊和攻城。",4],
+	["地脈崩裂","土同花順  ·  5 MP","5 秒，28／36／44／52／60。延後射擊和攻城。",4],
 	["白虎風暴","風同花順  ·  5 MP","8 秒，8 次雙倍傷害。每秒清彈，向北推 20，最多 160。",8]]
 const TECH=[
 	["主角","幻影分身","分身在側後方出現，複製施放時的能力、裝備及增幅。獨立 HP，造成 90% 傷害，承傷 110%，同步跟牌。",0],

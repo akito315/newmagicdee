@@ -31,7 +31,12 @@ func update_state(state):
 func _draw():
 	if not g.has("player"):return
 	if sky:
-		for f in g.fields:weather(f)
+		# Additive storms share one exposure budget. Weight their actual
+		# fades so a storm entering or leaving never pops the others.
+		var light=0.
+		for f in g.fields:light+=weather_envelope(f)
+		var exposure=1./maxf(1.,light)
+		for f in g.fields:weather(f,exposure)
 	for f in g.spells:
 		if (f[0] in ["royal","flush"])==sky:spell(f)
 	for hit in g.sparks:
@@ -195,12 +200,15 @@ func spell(f):
 				if z>0:bloom(m,target,187,z,strength)
 		_:bloom(m,q,size*2.2,age,strength)
 
-func weather(f):
+func weather_envelope(f):
+	return smoothstep(-.08,.2,f[1])*smoothstep(0,.38,f[2])
+
+func weather(f,exposure):
 	var kind=f[0]
 	var age=f[1]
 	var seed=f[3]
 	var royal=f.size()>4 and f[4]
-	var gain=smoothstep(-.08,.2,age)*smoothstep(0,.38,f[2])
+	var gain=weather_envelope(f)*exposure
 	var cycle=floori(age)
 	var phase=age-cycle
 	# A single seeded weather system lives across the whole cast. Only

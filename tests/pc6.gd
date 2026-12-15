@@ -3,7 +3,7 @@ extends "pc5.gd"
 const TARGET={"x":640.,"y":45.}
 const KINDS=["fire","frost","quake","gale"]
 const DURATIONS=[5.,5.,2.5,4.]
-const POWER=[7.,3.,34.,6.]
+const POWER=[7.,3.,14.,6.]
 
 func arrange(ids):
 	var deck=r.v_freshDeck()
@@ -48,6 +48,7 @@ func field(suit,royal):
 		var damage=(100000.-e.hp)/normalizer-total
 		hits.append(snappedf(damage,.01))
 		var want=POWER[suit]*(2 if royal else 1)*(1.+.8*i/(duration-1) if suit==0 else 1.)
+		if suit==2:want=([28.,36.,44.,52.,60.] if royal else [14.,22.,30.])[i]
 		check(abs(damage-want)<.00001 and f.pulsesDone==i+1,label+" pulse "+str(i))
 		total+=damage
 		if 100000.-e.hp>=15. and kill<0:kill=i
@@ -68,7 +69,7 @@ func streak():
 		var cards=arrange(hands[indexes[i]])
 		check(r.v_handType(cards)==kinds[i],"test fixture")
 		if i==2:
-			tick([["select",0],["clear"]])
+			tick([["select",0],["cancel"]])
 			b.player.mana=0
 			r.v_castAt({"x":610.,"y":291.},cards)
 			b.player.mana=6

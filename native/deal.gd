@@ -6,6 +6,7 @@ const CAPS = [1.0, 0.4, 0.3, 0.2, 0.1]
 var plans = {}
 var last_natural := -1.0
 var forced_deals := 0
+var early_shuffles := 0
 
 func advance(game: Dictionary, kind: String):
 	var stage = int(game.get("dealStage", 0))
@@ -167,8 +168,13 @@ class Plan:
 class Work:
 	var inputs: Array
 	var result: Plan
+	var reserve: Array = []
+	var fallback: Plan
 	func build():
-		result = Plan.new(inputs[0],inputs[1],inputs[2],inputs[3])
+		if not result:
+			result = Plan.new(inputs[0],inputs[1],inputs[2],inputs[3])
+		if result.low<=0. and reserve:
+			fallback = Plan.new(reserve[0],reserve[1],reserve[2],reserve[3])
 
 var job: Work
 var task := -1
@@ -187,7 +193,7 @@ func _inputs(pool: Array, forced: Array, size: int, bias) -> Array:
 	return [masks,keep,size,int(bias) if bias != null else -1]
 
 func _save_plan(inputs: Array, plan: Plan):
-	if plans.size()>=8: plans.erase(plans.keys()[0])
+	if not plans.has(inputs) and plans.size()>=8: plans.erase(plans.keys()[0])
 	plans[inputs] = plan
 
 func finish():
@@ -195,6 +201,7 @@ func finish():
 	if task == -1: return
 	WorkerThreadPool.wait_for_task_completion(task)
 	_save_plan(job.inputs,job.result)
+	if job.fallback: _save_plan(job.reserve,job.fallback)
 	job = null
 	task = -1
 	waiting_for = []
@@ -210,9 +217,19 @@ func warm(game: Dictionary):
 	var size := int(game.handLimit)
 	var crosses: bool = game.deck.size()<size
 	var inputs := _inputs(game.discard+game.hand if crosses else game.deck, game.deck if crosses else [], size, game.get("bias"))
-	if plans.has(inputs): return
+	# If the tail forces a high hand, pre-count the combined pool too.
+	# This is only arithmetic. No card moves and no random draws in warm().
+	var cached = plans.get(inputs)
+	if cached and cached.low>0.: return
+	var reserve := []
+	if crosses or game.get("discard",[]) or game.get("hand",[]):
+		reserve = _inputs(game.deck+game.get("discard",[])+game.get("hand",[]),[],size,game.get("bias"))
+		if plans.has(reserve) or reserve==inputs: reserve=[]
+	if cached and not reserve: return
 	job = Work.new()
 	job.inputs = inputs
+	job.result = cached
+	job.reserve = reserve
 	waiting_for = inputs
 	task = WorkerThreadPool.add_task(job.build, false, "Count next hand")
 
@@ -232,7 +249,7 @@ func plan_for(hand: Array, deck: Array, prefix: int, bias) -> Plan:
 # Keep all natural low hands. With probability cap/p retain a natural high
 # hand; otherwise sample from the weighted low subset. The prefix is the
 # mandatory end of the old deck when a draw crossed a reshuffle boundary.
-func limit(game: Dictionary, prefix: int, uniform: Callable):
+func limit(game: Dictionary, prefix: int, uniform: Callable, redraw: Callable = Callable()):
 	var stage := int(game.get("dealStage",0))
 	last_natural = -1.
 	if stage == 0 or not valuable(game.hand): return
@@ -240,7 +257,17 @@ func limit(game: Dictionary, prefix: int, uniform: Callable):
 	last_natural = p.natural
 	if p.low <= 0.:
 		forced_deals += 1
-		return
+		# No legal low hand exists, even before seeing the provisional hand.
+		# Roll back the whole unshown draw, including any mandatory old tail.
+		# Only this case may mix in already spent cards, once, before dealing.
+		if not redraw.is_valid() or (prefix==0 and not game.get("discard",[])): return
+		redraw.call()
+		early_shuffles += 1
+		prefix = 0
+		if not valuable(game.hand):return
+		p = plan_for(game.hand,game.deck,0,game.get("bias"))
+		last_natural = p.natural
+		if p.low <= 0.:return
 	var cap := float(CAPS[stage])
 	if p.natural<=cap or uniform.call()*p.natural < cap: return
 	var chosen := p.pick_low(uniform.call())

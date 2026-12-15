@@ -1,8 +1,8 @@
 # 鋤DEE魔法守城 · Prototype 0.6h
 
-## 0.7.0-pc6 · Windows x64 原生試玩版
+## 0.7.0-pc7 · Windows x64 原生試玩版
 
-[下載及版本說明](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc6) · [PC6 戰鬥平衡及實測](design/0.7.0-pc6.md) · [PC5 同花清彈及戰場](design/0.7.0-pc5.md) · [操作及金庫匯入](native/PLAY.txt) · [實作及驗證](native/README.md) · [PC4 動作及操作](design/0.7.0-pc4.md) · [PC3 修正與實測](design/0.7.0-pc3.md) · [六章畫面與實測](design/0.7.0-pc2.md) · [PC1 與 HTML 對照報告](design/0.7.0-pc.md)
+[下載及版本說明](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc7) · [PC7 手牌、地圖炮及實測](design/0.7.0-pc7.md) · [PC6 戰鬥平衡及實測](design/0.7.0-pc6.md) · [PC5 同花清彈及戰場](design/0.7.0-pc5.md) · [操作及金庫匯入](native/PLAY.txt) · [實作及驗證](native/README.md) · [PC4 動作及操作](design/0.7.0-pc4.md) · [PC3 修正與實測](design/0.7.0-pc3.md) · [六章畫面與實測](design/0.7.0-pc2.md) · [PC1 與 HTML 對照報告](design/0.7.0-pc.md)
 
 此分支在 `native/` 加入 Godot 4.7.2 桌面版。解壓整個 CastleMagic 資料夾後開啟 CastleMagic.exe。網頁版仍在 main，網址及瀏覽器金庫不變。兩邊獨立存檔，如要帶入網頁金庫，請在首次開局前先看匯入指引。
 

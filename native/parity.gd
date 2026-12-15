@@ -4,8 +4,8 @@ var rules=preload("res://defense.gd").new()
 var faults=0
 var fields=0
 # Keep the archived HTML dataset immutable. Both sides of every approved
-# PC6 change must match; any other difference still fails the run.
-const DURATION_CHANGES={"fieldStyles.frost[2]":[8,5],"fieldStyles.fire[2]":[6,5],"fieldStyles.quake[2]":[1,2.5]}
+# PC6/PC7 change must match; any other difference still fails the run.
+const FIELD_CHANGES={"fieldStyles.frost[2]":[8,5],"fieldStyles.fire[2]":[6,5],"fieldStyles.quake[2]":[1,2.5],"fieldStyles.quake[3]":[34,14]}
 var approved=0
 func compare(a,b,path):
 	if a is Dictionary and b is Dictionary:
@@ -21,12 +21,12 @@ func compare(a,b,path):
 		for i in mini(a.size(),b.size()):compare(a[i],b[i],path+"["+str(i)+"]")
 	elif a==null and b is Callable:pass
 	elif (a is int or a is float) and (b is int or b is float):
-		if DURATION_CHANGES.has(path):
-			var change=DURATION_CHANGES[path]
+		if FIELD_CHANGES.has(path):
+			var change=FIELD_CHANGES[path]
 			if a!=change[0] or b!=change[1]:miss(path,a,b)
 			else:
 				approved+=1
-				print("PC6 approved ", path, " ", a, " -> ", b)
+				print("Approved ", path, " ", a, " -> ", b)
 		elif absf(a-b)>0.000001:miss(path,a,b)
 		fields+=1
 	elif not is_same(a,b):miss(path,a,b)
@@ -43,7 +43,7 @@ func _init():
 		var before=faults
 		compare(data.table[k],rules.get("v_"+k),k)
 		print(k," (",data.table[k].size(),") differences ",faults-before)
-	if approved!=DURATION_CHANGES.size():miss("duration coverage",DURATION_CHANGES.size(),approved)
+	if approved!=FIELD_CHANGES.size():miss("field data coverage",FIELD_CHANGES.size(),approved)
 	print("Compared data leaves ",fields," approved changes ",approved)
 	var deck=rules.v_freshDeck()
 	deck.sort_custom(func(a,b):return a.id<b.id)
