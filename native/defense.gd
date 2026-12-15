@@ -233,7 +233,7 @@ func _init():
 	v_cloneVulnerability = 1.1
 	v_characterWidth = 32
 	v_twinSpacing = (6.5 * v_characterWidth)
-	v_royalNames = ["焚天星雨", "強化暴風雪", "地脈崩裂", "白虎風暴"]
+	v_royalNames = ["焚天星雨", "凜冬天幕", "地脈崩裂", "白虎風暴"]
 	v_fieldStyles = {"frost": ["暴風雪", 4, 5, 3], "sand": ["沙塵暴", 6, 8, 3], "fire": ["天火雨", 0, 5, 7], "gale": ["逆風嘯", 3, 4, 6], "quake": ["裂地震波", 2, 2.5, 14]}
 	v_autoRange = 280
 	v_towerShotInterval = 1.45

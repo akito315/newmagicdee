@@ -156,6 +156,7 @@ func old_quake():
 func run():
 	seed(681633)
 	r.v_tick({"init":true,"trial":true})
+	check(r.field_name("frost",false)=="暴風雪" and r.field_name("frost",true)=="凜冬天幕","water names")
 	indexed()
 	for i in 4:overlay(i)
 	wind_clear(false)
