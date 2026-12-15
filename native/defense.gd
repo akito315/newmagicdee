@@ -1186,7 +1186,7 @@ func wind_step(e: Dictionary):
 			break
 		y = e.y
 
-func v_pulseField(p_field: Variant = null):
+func v_pulseField(p_field: Variant = null, damage_only: bool = false):
 	var u_28632 = _read(v_fieldStyles, p_field.get("kind"))
 	var v_art = _read(u_28632,1)
 	var pulse = int(p_field.get("pulsesDone",0))
@@ -1209,7 +1209,7 @@ func v_pulseField(p_field: Variant = null):
 		if (_same(p_field.get("kind"), "quake")):
 			v_enemy["shot"] = max(v_enemy.get("shot"), (1.5 * v_controlScale(v_enemy)))
 			v_enemy.siegeTime = maxf(_value(v_enemy.get("siegeTime")),v_game.time+2.*v_controlScale(v_enemy))
-		if p_field.kind=="gale" and not p_field.get("legacy"):
+		if p_field.kind=="gale" and not damage_only and not p_field.get("legacy"):
 			wind_step(v_enemy)
 		var v_contactMask = _read({"frost": 2, "sand": 12, "fire": 1, "gale": 8, "quake": 4}, p_field.get("kind"))
 		v_registerContact(v_enemy, v_contactMask, false, p_field.get("kind"))
@@ -1235,7 +1235,7 @@ func v_prepareEchoes(p_type: Variant = null, p_cards: Variant = null, p_weights:
 func part_launchMagic_32585(p_f, from_weather):
 	return (not _same(p_f.get("kind"), from_weather))
 
-func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Variant = null, p_echoes: Variant = null):
+func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Variant = null, p_echoes: Variant = null, follow_up: bool = false):
 	if p_echoes == null: p_echoes = v_prepareEchoes(p_type, p_cards, p_cast.get("weights"))
 	var v_kind = v_fieldType(p_type, p_cards)
 	var v_s = v_game.get("siege")
@@ -1245,7 +1245,9 @@ func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Vari
 	v_chargeFields(p_cast, v_kind)
 	var v_global = (_same(p_type, "royal"))
 	var v_directTool = ((_last if _test(v_global) else (not _ok(v_nearest(p_cast.get("point"), v_s.get("units"), 30)))) if _test((_same(v_s.get("role"), 3))) else _last)
-	if v_global or (not _ok(v_kind) and (v_s.role != 3 or _ok(v_directTool))):
+	# A copied gale gets its own visible impact, never a new storm clock.
+	var wind_echo: bool = follow_up and v_kind=="gale"
+	if wind_echo or v_global or (not _ok(v_kind) and (v_s.role != 3 or _ok(v_directTool))):
 		var v_event = v_queueBattleSpell(p_cast.get("origin"), p_cast.get("point"), p_type, p_cast.get("element"), p_cast.get("elementMask"))
 		p_cast["fxSeed"] = v_event.get("turn")
 		v_event["geometry"] = p_cast
@@ -1293,7 +1295,7 @@ func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Vari
 		var u_32521 = u_32511
 		var v_weather_loc15 = _read(u_32521,0)
 		var v_power_loc16 = _read(u_32521,1)
-		var bonus = not v_global and protected_field(v_weather_loc15)
+		var bonus = wind_echo or (not v_global and (protected_field(v_weather_loc15) or p_cast.get("instantField",false)))
 		var v_field = {"kind":v_weather_loc15, "turn":v_runRandom(), "weights":p_cast.weights,
 			"start":v_game.time,"end":v_game.time+field_duration(v_weather_loc15,v_global),
 			"next":v_game.time+1., "royal":v_global, "pulsesDone":0, "rising":true,
@@ -1305,7 +1307,7 @@ func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Vari
 			_push(v_s.get("fields"), [v_field])
 		_invoke(v_soundscape.get("play"), ["field", p_cast.get("element"), v_weather_loc15])
 		_invoke(v_soundscape.get("play"), ["drum", 2])
-		v_pulseField(v_field)
+		v_pulseField(v_field,wind_echo)
 		v_showNotice(field_name(v_weather_loc15,v_global)+("  ·  追擊一次" if bonus else ""))
 
 func v_addTower(p_kind: Variant = null):
@@ -3173,7 +3175,9 @@ func part_biasText_106947(p_c):
 func v_biasText():
 	if (_same(v_game.get("bias"), null)):
 		return ""
-	var v_deck = (v_game.get("deck") if _ok(_length(v_game.get("deck"))) else v_game.get("discard"))
+	var note=deal.conduit_note(v_game,v_handType(v_chosenCards.call()))
+	if note:return v_elements[v_game.bias].name+"導流 · "+note
+	var v_deck = v_game.deck
 	var v_n = _length(_filter(v_deck, part_biasText_106947))
 	return _plus(_plus(_plus(_read(v_elements, v_game.get("bias")).get("name"), "導流 "), _toFixed((((100 * 21) * v_n) / float(max(1, _plus((13 * _length(v_deck)), (8 * v_n))))), 1)), "%")
 
@@ -5168,6 +5172,8 @@ func v_pickAffordableGroup():
 	var v_current = _findIndex(v_affordable, part_pickAffordableGroup_170135.bind(v_mask))
 	var v_foes = ([] if _ok(v_mask) else _filter(v_game.get("enemies"), part_pickAffordableGroup_170211))
 	var v_suggested = (v_recommendedHand(v_affordable, v_foes, v_nearest(v_game.get("player"), v_foes)) if v_foes.size()>0 else null)
+	if not v_mask and not v_foes and pending_barrage():
+		v_suggested=Advice.intercept(self,v_affordable)
 	var v_next = (_last if _test(v_suggested) else (_read(v_affordable, _mod(_plus(v_current, 1), _length(v_affordable))) if _ok((_value(v_current) >= _value(0))) else (_last if _test(_find(v_affordable, part_pickAffordableGroup_170457.bind(v_mask))) else _read(v_affordable, 0))))
 	_clear(v_selected)
 	_forEach(v_game.get("hand"), part_pickAffordableGroup_170555.bind(v_next))
@@ -5255,6 +5261,21 @@ func part_castAssistedHand_173685(p__, p_i, from_next):
 func part_castAssistedHand_173730(p_g):
 	return (_value(_read(v_spells, p_g.get("type")).get("cost")) <= _value(v_game.get("player").get("mana")))
 
+# Map spells may defend an empty lane after the last attacker dies.
+# Return through v_castAt for the same legality, cooldown and mana checks.
+func pending_barrage() -> bool:
+	return not v_game.bullets.is_empty() or not v_game.mortars.is_empty() or not v_game.volley.is_empty() or not v_game.get("rays",[]).is_empty()
+
+func intercept_without_target(chosen: Array):
+	if not pending_barrage():return v_reject("戰場暫時冇敵人")
+	var point={"x":v_game.player.x,"y":v_WALL_TOP-48.}
+	if chosen:
+		if v_fieldType(v_handType(chosen),chosen):return v_castAt(point,chosen)
+		return v_reject("只剩敵彈 · 請選全場法術")
+	var group=Advice.intercept(self,v_groupsForFinder())
+	if group==null:return v_reject("沒有可用的全場法術")
+	return v_castAt(point,_filter(v_game.hand,part_castAssistedHand_173685.bind(group)))
+
 func v_castAssistedHand():
 	if ((((((not _same(v_mode, "playing")) or _ok(v_orientationBlocked)) or _ok(v_pointer)) or _ok(v_thumbAim)) or _ok(v_padAim)) or _ok(v_game.get("transition"))):
 		return null
@@ -5266,10 +5287,9 @@ func v_castAssistedHand():
 		return v_reject("Mana 不足")
 	var v_foes = _filter(v_game.get("enemies"), part_castAssistedHand_173242)
 	var v_target = v_nearest(v_game.get("player"), v_foes)
-	if (not _ok(v_target)):
-		return v_reject("戰場暫時冇敵人")
-	var v_point = {"x": v_target.get("x"), "y": v_target.get("y")}
 	var v_current = v_chosenCards.call()
+	if (not _ok(v_target)):return intercept_without_target(v_current)
+	var v_point = {"x": v_target.get("x"), "y": v_target.get("y")}
 	if _ok(_length(v_current)):
 		return v_castAt(v_point, v_current)
 	var v_groups = v_groupsForFinder()
@@ -5363,6 +5383,10 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 	v_scoreTier(v_type)
 	v_cast["mapOnly"] = (_last if _test((_same(v_type, "royal"))) else (not _ok((not _ok(v_fieldType(v_type, p_cards))))))
 	_write(v_game.get("player"), "castMapOnly", v_cast.get("mapOnly"))
+	# A protected one-shot stays a one-shot even if its delayed copy
+	# arrives just after the previous straight flush expires.
+	if v_type=="flush" and protected_field(v_fieldType(v_type,p_cards)):
+		v_cast.instantField=true
 	if (_ok(v_game.get("spellCombo")) and (_value(v_runRandom()) < _value(0.5))):
 		_push(v_game.get("followUps"), [{"cast": _combine([v_cast, {"point": p_point}]), "type": v_type, "cards": _slice(p_cards), "echoes": _filter(v_echoes, part_castAt_177141), "due": _plus(v_game.get("time"), 0.35)}])
 	if _ok(v_cast.get("mapOnly")):
@@ -5428,7 +5452,7 @@ func v_advanceCasts():
 		var v_cards = _read(u_178948, "cards")
 		var v_echoes = _read(u_178948, "echoes")
 		v_cast["start"] = _write(v_cast, "next", v_game.get("time"))
-		v_launchMagic(v_cast, v_type, v_cards, v_echoes)
+		v_launchMagic(v_cast, v_type, v_cards, v_echoes, true)
 		_invoke(v_soundscape.get("play"), ["cast", v_cast.get("element")])
 		v_showNotice("法術連擊", 0.8)
 	for u_179157 in _items(v_game.get("casts")):

@@ -2,27 +2,27 @@ extends RefCounted
 # One step per successful player hand. Transient probability tables never enter
 # the save file. A missing counter in an older checkpoint means a fresh streak.
 const HIGH = ["flush", "house", "four", "royal"]
-const CAPS = [1.0, 0.4, 0.3, 0.2, 0.1]
+const CAPS = [1.0, 0.3, 0.2, 0.1, 0.05]
 var plans = {}
 var last_natural := -1.0
 var forced_deals := 0
 var early_shuffles := 0
 
+# The warning and the commit share the same transition. A missing
+# recovery counter (PC7 and earlier) starts with no partial credit.
+static func next_stage(game: Dictionary, high: bool) -> int:
+	var stage := int(game.get("dealStage",0))
+	if high:
+		if stage>0:return mini(stage+1,CAPS.size()-1)
+		return int(game.get("dealStreak",0)>=2)
+	return maxi(0,stage-int(game.get("dealRecovery",0)>0))
+
 func advance(game: Dictionary, kind: String):
-	var stage = int(game.get("dealStage", 0))
-	var streak = int(game.get("dealStreak", 0))
-	if stage > 0:
-		stage = clampi(stage + (1 if kind in HIGH else -1), 0, 4)
-		streak = 0
-	elif kind in HIGH:
-		streak += 1
-		if streak == 3:
-			stage = 1
-			streak = 0
-	else:
-		streak = 0
+	var high := kind in HIGH
+	var stage := next_stage(game,high)
+	game.dealStreak = int(game.get("dealStreak",0))+1 if high and not stage else 0
+	game.dealRecovery = int(not high and stage>0 and not game.get("dealRecovery",0))
 	game.dealStage = stage
-	game.dealStreak = streak
 
 static func valuable(hand: Array) -> bool:
 	var suits = [0,0,0,0]
@@ -206,6 +206,26 @@ func finish():
 	task = -1
 	waiting_for = []
 
+func upcoming(game: Dictionary) -> Array:
+	var crosses: bool = game.deck.size()<game.handLimit
+	return _inputs(game.discard+game.hand if crosses else game.deck, game.deck if crosses else [], game.handLimit, game.get("bias"))
+
+# No random draws, deck changes or waits on the rendering thread.
+func conduit_note(game: Dictionary, kind) -> String:
+	if game.deck.size()<game.handLimit:return "即將重洗"
+	var high := next_stage(game,true)
+	var low := next_stage(game,false)
+	if not kind and high!=low and not valuable(game.hand):high=low
+	var undecided: bool = not kind and high!=low
+	var stage := high if not kind or kind in HIGH else low
+	if not stage:return ""
+	var plan=plans.get(upcoming(game))
+	var forced: bool = (game.deck.size()==game.handLimit and valuable(game.deck)) or (plan!=null and plan.low<=0.)
+	if forced:return "可能重洗" if undecided and not low else "即將重洗"
+	if plan==null:return "計算中"
+	if plan.natural>CAPS[stage]:return "按牌型調整" if undecided else "強牌受限"
+	return ""
+
 func warm(game: Dictionary):
 	if not game.get("dealStage",0) and game.get("dealStreak",0)<2: return
 	if task != -1:
@@ -216,7 +236,7 @@ func warm(game: Dictionary):
 		finish()
 	var size := int(game.handLimit)
 	var crosses: bool = game.deck.size()<size
-	var inputs := _inputs(game.discard+game.hand if crosses else game.deck, game.deck if crosses else [], size, game.get("bias"))
+	var inputs := upcoming(game)
 	# If the tail forces a high hand, pre-count the combined pool too.
 	# This is only arithmetic. No card moves and no random draws in warm().
 	var cached = plans.get(inputs)

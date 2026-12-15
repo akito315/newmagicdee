@@ -64,7 +64,7 @@ func streak():
 	var kinds=["flush","house","four","royal","flush","four","house","single","pair","triple","straight","royal","pair"]
 	var hands=[[0,4,8,12,20],[0,1,2,4,5],[0,1,2,3],[0,4,8,12,16],[0],[0,1],[0,1,2],[0,5,10,15,16]]
 	var indexes=[0,1,2,3,0,2,1,4,5,6,7,3,5]
-	var expected=[0,0,1,2,3,4,4,3,2,1,0,0,0]
+	var expected=[0,0,1,2,3,4,4,4,3,3,2,3,3]
 	for i in indexes.size():
 		var cards=arrange(hands[indexes[i]])
 		check(r.v_handType(cards)==kinds[i],"test fixture")

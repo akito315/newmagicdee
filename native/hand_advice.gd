@@ -68,6 +68,36 @@ static func in_pattern(r, aim: Dictionary, foes: Array, kind: String) -> Array:
 				break
 	return hits
 
+# No living target. Spend as little as possible for a real full-map
+# dispel. A plain straight cannot substitute for unlocked sandstorm.
+static func intercept(r, groups: Array):
+	var game: Dictionary=r.v_game
+	var best=null
+	var price:=99
+	for group in groups:
+		var kind: String=group.type
+		if kind not in ["flush","royal","straight"]:continue
+		var cost: int=r.v_spells[kind].cost
+		if cost>=price or cost>game.player.mana:continue
+		if kind=="straight":
+			if not game.siege.get("sand"):continue
+			var cards: Array=[]
+			for i in game.hand.size():
+				if group.mask & (1<<i):cards.append(game.hand[i])
+			if not r.v_fieldType(kind,cards):continue
+		best=group
+		price=cost
+		if price==3:break
+	return best
+
+# Preview the tier that will be in effect on this hit without mutating
+# the streak counter or consuming the random threshold.
+static func power_after(r, g: Dictionary, kind: String) -> float:
+	var i:=TYPES.find(kind)
+	var points: int=g.tier.points+r.v_tierPoints[i]
+	var falls: bool=g.tier.peak-i>=3 and g.tier.low>0 and g.tier.low+1>=g.tier.threshold
+	return g.power*(10+floori((g.hit+1.e-9)/20.)+floori(points/10.))*.1*(.7 if falls else 1.)
+
 static func choose(r, groups: Array, enemies: Array, target):
 	if target==null:return null
 	var g: Dictionary=r.v_game
@@ -83,7 +113,12 @@ static func choose(r, groups: Array, enemies: Array, target):
 	var top:=-INF
 	var footprints: Dictionary={}
 	var aims: Dictionary={}
-	var power: float=g.power*r.v_multiplier.call()
+	var finish=null
+	var cost_to_finish:=99
+	var finish_score:=-INF
+	var incoming: bool=g.spawned<r.v_waves[g.wave].count and g.nextSpawn<=g.time+1.
+	var threatened: bool=salvo>0 or enemies.any(func(e):return e.get("aimAngle")!=null or e.get("telegraph")!=null)
+	var powers: Dictionary={}
 	for candidate in candidates(groups,g.hand,int(g.player.mana),r.v_spells):
 		var group: Dictionary=candidate[1]
 		var kind: String=group.type
@@ -103,7 +138,9 @@ static func choose(r, groups: Array, enemies: Array, target):
 		var weights: Array=[]
 		for i in 4:weights.append(float((int(candidate[2])>>(3*i))&7)/group.size)
 		var mix:=Vector4(weights[0],weights[1],weights[2],weights[3])
-		var strength: float=power*r.v_cardRates(weights,g.fatigue,g.siege.get("weapon")).damageRate*(1.+r.v_rankBonus(cards,kind))
+		if not powers.has(kind):powers[kind]=power_after(r,g,kind)
+		var power: float=powers[kind]*r.v_cardRates(weights,g.fatigue,g.siege.get("weapon")).damageRate
+		var rank: float=1.+r.v_rankBonus(cards,kind)
 		var first: float=spell.power
 		var total: float=first*(1 if kind=="four" else spell.pulses)
 		var score:=0.
@@ -123,19 +160,24 @@ static func choose(r, groups: Array, enemies: Array, target):
 			total=first
 			for j in range(1,count):
 				total+=r.field_hit(weather,royal,j)/(1.+.23*j)
+			# Incoming reinforcements can benefit from a longer field,
+			# but do not count damage on enemies that have not spawned.
+			if incoming and count>1:score+=minf(1.2,(count-1)*.22)*redundancy
 			score+=danger*3.2
 			if weather=="gale":score+=minf(6.,danger)*redundancy
 			control={"frost":3.65,"gale":2.1,"sand":3.9,"quake":1.2}.get(weather,0.) if count>1 else 0.
 		var utility:=0.
+		var clears: bool=coverage.size()==foes.size() and kind!="four"
 		for f in coverage:
 			var life: float=f[1]
 			var affinity:=mix.dot(f[3])
-			var scale: float=strength*affinity
+			var scale: float=power*affinity
 			if f[6] and not weather and weights[2]==0. and absf(aim.origin.x-f[0].x)<=absf(aim.origin.y-f[0].y):scale*=.45
-			var immediate: float=first*scale
-			var expected: float=total*scale
+			var immediate: float=(first*scale if weather else roundi(first*scale))*rank
+			var expected: float=total*scale*rank
+			if immediate<life:clears=false
 			var kill:=3.4 if immediate>=life else (1.9 if expected>=life else 0.)
-			var help:=control*float(f[4])
+			var help:=control*float(f[4]) if immediate<life else 0.
 			if f[5]:help*=0. if weather=="frost" else .5
 			# Reward elemental advantage separately from raw burst; cap
 			# its value once even neutral damage would finish the target.
@@ -143,7 +185,14 @@ static func choose(r, groups: Array, enemies: Array, target):
 			utility+=f[2]*(kill+counter+minf(1.,expected/life)*2.+minf(life,expected)/32.+minf(life,immediate)/55.+help)
 		score+=utility*redundancy
 		score-=spell.cost*(.62 if foes.size()>=8 else 1.35)
+		# Equal immediate outcomes: prefer the cheapest lethal hand.
+		# Do not override interception or a field covering the next batch.
+		if clears and not threatened and not incoming:
+			if spell.cost<cost_to_finish or (spell.cost==cost_to_finish and score>finish_score):
+				cost_to_finish=spell.cost
+				finish=group
+				finish_score=score
 		if score>top:
 			top=score
 			best=group
-	return best
+	return finish if finish!=null else best
