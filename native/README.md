@@ -1,6 +1,6 @@
-# 鋤DEE魔法守城 · Godot PC 0.7.0-pc7a
+# 鋤DEE魔法守城 · Godot PC 0.7.0-pc8
 
-[玩家操作及金庫匯入方法](PLAY.txt) · [PC7a 凜冬天幕](../design/0.7.0-pc7a.md) · [PC7 手牌、地圖炮及實測](../design/0.7.0-pc7.md) · [PC6 規則及實測](../design/0.7.0-pc6.md) · [PC5 變動及實測](../design/0.7.0-pc5.md) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
+[玩家操作及金庫匯入方法](PLAY.txt) · [PC8 風暴攔截與強牌對照](../design/0.7.0-pc8.md) · [PC7a 凜冬天幕](../design/0.7.0-pc7a.md) · [PC7 手牌、地圖炮及實測](../design/0.7.0-pc7.md) · [PC6 規則及實測](../design/0.7.0-pc6.md) · [PC5 變動及實測](../design/0.7.0-pc5.md) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
 
 遊戲入口是 `project.godot` 和 `fortress.tscn`。此目錄為獨立的 Godot 4 專案。外層的 0.6h 網頁遊戲不會進入 PCK。程式使用 GDScript，渲染用 Godot Compatibility、CanvasItem 與一個透明的 3D SubViewport。桌面版不需要 Node、瀏覽器、QuickJS 或其他戰鬥程序。選擇觀看舊示範影片時才會由系統開啟離線 MP4。
 
@@ -57,6 +57,12 @@ PC7 增加三組可重現的測試。`pc7.gd` 逐一比較牌組索引和正式�
 godot --headless --path native --script "$PWD/tests/pc7.gd" -- --native-test
 godot --headless --path native --script "$PWD/tests/pc7-input.gd" -- --native-test
 godot --headless --path native --script "$PWD/tests/pc7-rate.gd" -- --native-test
+```
+
+PC8 沿用 PC7 抽牌樣本，新增風暴連擊、最後一箭、護場、導流、半步恢復與收尾建議測試。可用匯出包重跑。
+
+```sh
+godot --headless --path native --main-pack "$PWD/native/dist/CastleMagic.pck" --script "$PWD/tests/pc8.gd" -- --native-test
 ```
 
 ## Windows x86-64 發行
