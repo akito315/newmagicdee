@@ -212,7 +212,7 @@ func upcoming(game: Dictionary) -> Array:
 
 # No random draws, deck changes or waits on the rendering thread.
 func conduit_note(game: Dictionary, kind) -> String:
-	if game.deck.size()<game.handLimit:return "即將重洗"
+	if game.deck.size()<game.handLimit:return "即將重整牌庫"
 	var high := next_stage(game,true)
 	var low := next_stage(game,false)
 	if not kind and high!=low and not valuable(game.hand):high=low
@@ -221,7 +221,7 @@ func conduit_note(game: Dictionary, kind) -> String:
 	if not stage:return ""
 	var plan=plans.get(upcoming(game))
 	var forced: bool = (game.deck.size()==game.handLimit and valuable(game.deck)) or (plan!=null and plan.low<=0.)
-	if forced:return "可能重洗" if undecided and not low else "即將重洗"
+	if forced:return "可能重整牌庫" if undecided and not low else "即將重整牌庫"
 	if plan==null:return "計算中"
 	if plan.natural>CAPS[stage]:return "按牌型調整" if undecided else "強牌受限"
 	return ""

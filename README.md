@@ -2,9 +2,9 @@
 
 ## 0.7.0-pc8 · Windows x64 原生試玩版
 
-[PC8 風暴攔截與強牌對照](design/0.7.0-pc8.md) · [上一版 PC7a 下載](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc7a) · [PC7a 凜冬天幕](design/0.7.0-pc7a.md) · [PC7 手牌、地圖炮及實測](design/0.7.0-pc7.md) · [PC6 戰鬥平衡及實測](design/0.7.0-pc6.md) · [PC5 同花清彈及戰場](design/0.7.0-pc5.md) · [操作及金庫匯入](native/PLAY.txt) · [實作及驗證](native/README.md) · [PC4 動作及操作](design/0.7.0-pc4.md) · [PC3 修正與實測](design/0.7.0-pc3.md) · [六章畫面與實測](design/0.7.0-pc2.md) · [PC1 與 HTML 對照報告](design/0.7.0-pc.md)
+[PC8 更新包](https://github.com/akito315/newmagicdee/raw/refs/heads/pc8-win64/update.zip) · [先讀安裝次序及測試限制](design/0.7.0-pc8.md) · [PC8 風暴攔截與強牌對照](design/0.7.0-pc8.md) · [上一版 PC7a 下載](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc7a) · [PC7a 凜冬天幕](design/0.7.0-pc7a.md) · [PC7 手牌、地圖炮及實測](design/0.7.0-pc7.md) · [PC6 戰鬥平衡及實測](design/0.7.0-pc6.md) · [PC5 同花清彈及戰場](design/0.7.0-pc5.md) · [操作及金庫匯入](native/PLAY.txt) · [實作及驗證](native/README.md) · [PC4 動作及操作](design/0.7.0-pc4.md) · [PC3 修正與實測](design/0.7.0-pc3.md) · [六章畫面與實測](design/0.7.0-pc2.md) · [PC1 與 HTML 對照報告](design/0.7.0-pc.md)
 
-此分支在 `native/` 加入 Godot 4.7.2 桌面版。解壓整個 CastleMagic 資料夾後開啟 CastleMagic.exe。網頁版仍在 main，網址及瀏覽器金庫不變。兩邊獨立存檔，如要帶入網頁金庫，請在首次開局前先看匯入指引。
+此分支在 `native/` 加入 Godot 4.7.2 桌面版。新安裝要先解壓 PC7a 底包，再於同一位置解壓 PC8 更新包，覆蓋後開啟 CastleMagic.exe。網頁版仍在 main，網址及瀏覽器金庫不變。兩邊獨立存檔，如要帶入網頁金庫，請在首次開局前先看匯入指引。
 
 ## 0.6h · 守住正門
 

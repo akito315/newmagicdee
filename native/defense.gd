@@ -5271,7 +5271,7 @@ func intercept_without_target(chosen: Array):
 	var point={"x":v_game.player.x,"y":v_WALL_TOP-48.}
 	if chosen:
 		if v_fieldType(v_handType(chosen),chosen):return v_castAt(point,chosen)
-		return v_reject("只剩敵彈 · 請選全場法術")
+		return v_reject("只有敵彈 · 請選全場法術")
 	var group=Advice.intercept(self,v_groupsForFinder())
 	if group==null:return v_reject("沒有可用的全場法術")
 	return v_castAt(point,_filter(v_game.hand,part_castAssistedHand_173685.bind(group)))
