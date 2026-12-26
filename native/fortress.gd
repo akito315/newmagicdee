@@ -322,7 +322,15 @@ func act(a,b=null):
 			if commands:return
 			commands.append(["atelier",b])
 			end_forge()
+		"choice":
+			if g.mode=="shop":
+				if commands:return
+				# First focus on the confirmation screen is always Cancel.
+				var shop_rules=driver.rules
+				nav=shop_rules.v_shopSlots.find(shop_rules.v_shopSlot) if shop_rules.v_pendingTrade else (b if b in [0,1,2] else 0)
+			commands.append([a,b])
 		"market":
+			if commands:return
 			end_forge()
 			nav=0
 			commands.append([a,b])

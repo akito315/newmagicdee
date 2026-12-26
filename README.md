@@ -1,12 +1,16 @@
 # 鋤DEE魔法守城 · Prototype 0.6h
 
-## 0.7.0-pc12a · 星軌牌庫與命運牌坊 · Windows x64 原生試玩版
+## 0.7.0-pc12b · 城門商店與超闊主畫面 · Windows x64 原生試玩版
 
-[直接下載遊戲](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc12a-win64/CastleMagic-Windows.zip) · [PC11、PC12 更新包](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc12a-win64/update.zip) · [玩法、畫面及測試報告](design/0.7.0-pc12.md) · [操作及金庫匯入](native/PLAY.txt)
+[直接下載遊戲](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc12b-win64/CastleMagic-Windows.zip) · [PC11、PC12、PC12a 更新包](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc12b-win64/update.zip) · [玩法、畫面及測試報告](design/0.7.0-pc12b.md) · [操作及金庫匯入](native/PLAY.txt)
 
-初次安裝只需解壓遊戲包並開啟 CastleMagic/CastleMagic.exe。已有 PC11 或 PC12 可只下載更新包，在舊 CastleMagic 資料夾的上一層解壓合併。圖鑑的舊教學影片可另取，詳見報告。
+初次安裝只需解壓遊戲包並開啟 CastleMagic/CastleMagic.exe。已有 PC11、PC12 或 PC12a 可只下載更新包，在舊 CastleMagic 資料夾的上一層解壓合併。圖鑑的舊教學影片可另取，詳見報告。
+
+![城門商店實付差額](design/pc12b/compare.jpg)
 
 ## 歷史版本
+
+[PC12a 星軌牌庫與命運牌坊](design/0.7.0-pc12.md)
 
 [PC11 裂隙商會與雙王](design/0.7.0-pc11.md)
 

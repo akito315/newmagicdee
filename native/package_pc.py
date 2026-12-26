@@ -18,7 +18,7 @@ def assets():
     stems="""codex-tools masks seals sigils ruined-pass chapter-2 chapter-3 chapter-4 chapter-5 chapter-6
     raider archer void-bat void-wolf siege-ogre overlord invaders crown-clan crystal-clan
     flight-front flight-se flight-side flight-ne flight-back grounded
-    title-lettering four-heroes-menu void-court menu-relics grimoire-deck wind-white-tiger fire water earth wind siege-legends
+    title-lettering four-heroes-menu moon-keep void-court menu-relics grimoire-deck wind-white-tiger fire water earth wind siege-legends
     hero-skills cast-directions turret-heads puppet-gait puppeteer-conduct puppet-directions rune-snare palisade emplacements
     return-gate watchtower reliquary loot-relics device-sigils augment-sigils combo-crest combo-letters talent-relics treasury cancel-hand
     tempest-frost tempest-gale tempest-sand tempest-fire tempest-quake

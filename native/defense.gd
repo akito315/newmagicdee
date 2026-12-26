@@ -120,6 +120,7 @@ var v_paid
 var v_panel
 var v_pendingSave
 var v_pendingTrade
+var trade_quote={}
 var v_phaseActive
 var v_pointer
 var v_prevRate
@@ -6536,9 +6537,12 @@ func v_renderShop():
 	var v_coins = _plus(8, (4 * v_level))
 	var v_shards = _plus(1, floori((v_level / float(3))))
 	var v_net = ((_value(_read(v_shopPrices, v_offer.get("rarity"))) - v_resale(v_held)) if _ok(v_offer) else 0)
-	v_showPanel("城門商店", _plus(_plus(_plus("金幣 ", v_game.get("gold")), "　符鐵 "), v_game.get("shards")), ("方向鍵選擇 · 右側動作鍵確認 · 下方動作鍵返回" if _ok(v_padActive) else "每波換貨 · 吸收裝備或精英戰利品可得符鐵"))
+	# One quote for both the counter and its confirmation. Never persisted in the run.
+	trade_quote={"held":v_held,"offer":v_offer,"upgrade":v_forging,"sell":v_resale(v_held),
+		"coins":v_coins,"iron":v_shards,"net":v_net}
+	v_showPanel("城門商店", _plus(_plus(_plus("金幣 ", v_game.get("gold")), "　符鐵 "), v_game.get("shards")), ("方向鍵選擇 · 右側動作鍵確認 · 下方動作鍵返回" if _ok(v_padActive) else "每三波換貨 · 吸收裝備或精英戰利品可得符鐵"))
 	var v_shelf = v_byId("shop-shelf")
-	_replaceChildren(v_shelf, [v_gearPlate("已裝備", v_held, "裝備欄空置"), (v_gearPlate("強化後", v_forging, "已達上限") if _ok((_same(v_pendingTrade, "forge"))) else v_gearPlate("本波貨品", v_offer, "本波售罄"))])
+	_replaceChildren(v_shelf, [v_gearPlate("已裝備", v_held, "裝備欄空置"), (v_gearPlate("強化後", v_forging, "已達上限") if _ok((_same(v_pendingTrade, "forge"))) else v_gearPlate("本期貨品", v_offer, "本期售罄"))])
 	var v_actions = v_byId("actions")
 	v_actions["className"] = "shop-actions"
 	_replaceChildren(v_actions, [])
