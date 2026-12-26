@@ -3,7 +3,7 @@ const Masks=preload("res://masks.gd")
 # Card slots stay fixed until the next deal. The mask is a set of hand
 # indices, independent of the IDs on the physical cards.
 static func groups(hand: Array) -> Array:
-	if hand.any(func(c):return c.id>=52):return Masks.groups(hand,groups)
+	if hand.any(func(c):return c.id in [52,53]):return Masks.groups(hand,groups)
 	var n := hand.size()
 	var singles := []
 	var pairs := []
@@ -42,15 +42,16 @@ static func groups(hand: Array) -> Array:
 						# Five adjacent bits, highest rank at most Ace.
 						var run := r<4096 and r==31*(r & -r)
 						var kind: String
-						if flush:kind="royal" if run else "flush"
-						elif run:kind="straight"
+						if run:kind="royal" if flush else "straight"
 						else:
 							var rest := r & (r-1)
-							if rest & (rest-1): continue
+							if rest & (rest-1):
+								if flush:fives.append({"mask":abcd|(1<<e),"type":"flush","size":5})
+								continue
 							# Exactly two ranks. A singleton on either side
 							# implies four + kicker. Otherwise it is 3 + 2.
 							var same := 1+int(ranks[b]==ra)+int(ranks[c]==ra)+int(ranks[d]==ra)+int(ranks[e]==ra)
-							kind="four" if same==4 or same==1 else "house"
+							kind="four" if same>=4 or same==1 else "house"
 						fives.append({"mask":abcd|(1<<e),"type":kind,"size":5})
 	return pairs+triples+quads+fives+singles
 

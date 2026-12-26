@@ -71,7 +71,7 @@ static func acquire(r,i):
 				game.discard=[]
 				r.v_shuffle(game.deck)
 			game.hand.append(r.v_drawWeighted(game.deck))
-		game.hand.sort_custom(func(a,b):return a.id<b.id)
+		game.hand.sort_custom(func(a,b):return a.get("face",a.id)<b.get("face",b.id))
 		r.v_renderHand()
 		r.deal.warm(game)
 	else:
@@ -105,7 +105,7 @@ static func item(r,i):
 
 static func stock(r):
 	var g=r.v_game
-	if g.get("market",{}).get("wave")==g.wave:return
+	if floori(g.get("market",{}).get("wave",-3)/3.)==floori(g.wave/3.):return
 	g.market={"wave":g.wave,"rerolls":0,"packs":[],"items":[],"notice":""}
 	var pools=pool(r)
 	var eligible=[]
@@ -209,7 +209,7 @@ static func act(r,code):
 			r.v_pendingSave=true
 		return
 	if g.get("draft"):
-		if code==99:g.erase("draft")
+		if code==99 and not g.get("freePack"):g.erase("draft")
 		elif code>=30 and code<30+g.draft.cards.size():
 			var c=g.draft.cards[code-30]
 			if not valid(r,c):return
@@ -217,8 +217,8 @@ static func act(r,code):
 			if not g.draft.left:g.erase("draft")
 			give(r,c)
 		else:return
-	elif code in [0,1]:
-		r.counter=code
+	elif code in [0,1,3]:
+		r.counter=2 if code==3 else code
 		if code==1:r.v_renderShop()
 	elif r.counter!=0:return
 	elif code==2:
@@ -290,7 +290,7 @@ static func trigger(r,cast,kind,cards):
 		g.gate=mini(100,g.gate+2)
 	if perks.has("laugh"):
 		for c in g.hand:
-			if c.id>=52 and not cards.any(func(q):return q.id==c.id):
+			if c.id in [52,53] and not cards.any(func(q):return q.id==c.id):
 				var e=r.v_nearest(p,g.enemies)
 				if e:r.v_fireDeviceShot(p,e,36,3,"散場小丑")
 	if perks.has("scale"):

@@ -15,6 +15,12 @@ var pointing=Vector2(640,275)
 var commands=[]
 var assist=false
 var slow=true
+var focus_pct=30
+var central=true
+var forging=-1
+var chosen_id=-1
+var desired_suit=-1
+var album_tab=0
 var reduce=false
 var peek_range=false
 var pick=0
@@ -96,6 +102,9 @@ func _ready():
 	if not test and opts.load("user://settings.ini")==OK:
 		assist=opts.get_value("pc","assist",false)
 		slow=opts.get_value("pc","slow",true)
+		central=opts.get_value("pc","central",true)
+		focus_pct=int(opts.get_value("pc","focus_pct",30))
+		if focus_pct not in [20,30,50]:focus_pct=30
 		muted=opts.get_value("pc","muted",false)
 		AudioServer.set_bus_mute(0,muted)
 		classic=opts.get_value("pc","classic",false)
@@ -111,7 +120,7 @@ func _ready():
 	for layer in layers:
 		layer.app=self
 		add_child(layer)
-	for key in ["sigils","seals","masks","four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
+	for key in ["codex-tools","sigils","seals","masks","four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
 	loader.start(_warmup)
 	if DisplayServer.get_name()!="headless":
 		flight.prepare(self)
@@ -165,7 +174,7 @@ func texture(key):
 		pending.erase(key)
 		waiting.unlock()
 		if not img:img=Image.load_from_file(root+key+(".png" if key in ["assist-cast","find-hand"] else ".webp"))
-		if img and key in ["seals","sigils"]:
+		if img and key in ["seals","sigils","codex-tools"]:
 			# Black-matte inventory art is composed on the menu itself. Convert
 			# very dark atlas pixels once at load time, never in the draw loop.
 			img.convert(Image.FORMAT_RGBA8)
@@ -219,7 +228,7 @@ func choose_size():
 
 func save_settings():
 	if test:return
-	for v in [["resolution",display_preset],["muted",muted],["classic",classic],["assist",assist],["slow",slow],["reduce",reduce],["voice",score.language],["volume",score.gains]]:
+	for v in [["resolution",display_preset],["muted",muted],["classic",classic],["assist",assist],["slow",slow],["central",central],["focus_pct",focus_pct],["reduce",reduce],["voice",score.language],["volume",score.gains]]:
 		opts.set_value("pc",v[0],v[1])
 	opts.save("user://settings.ini")
 
@@ -229,6 +238,13 @@ func go(to):
 		proposed={}
 	screen=to;page=0;chapter=0;examine=-1;nav=0;message="";pin=""
 	hud.buttons=[]
+
+func end_forge():
+	forging=-1
+	chosen_id=-1
+	desired_suit=-1
+	album_tab=0
+	nav=0
 
 func act(a,b=null):
 	if a=="":return
@@ -282,7 +298,32 @@ func act(a,b=null):
 			go("")
 		"roster_check":
 			go("replace" if g.slot else "roster")
+		"ledger":
+			if screen=="ledger":
+				go("")
+			elif g.mode=="playing" and not screen and not g.transition and not held and not wall_key and not wall_pad and not drag and not g.placing and not commands:
+				end_forge()
+				rt_armed=false
+				detail=false
+				go("ledger")
+		"zone":
+			album_tab=b
+			chosen_id=-1
+			nav=0
+		"forge":
+			end_forge()
+			forging=b
+		"target":
+			chosen_id=b
+			desired_suit=-1
+		"suit":
+			desired_suit=b
+		"atelier":
+			if commands:return
+			commands.append(["atelier",b])
+			end_forge()
 		"market":
+			end_forge()
 			nav=0
 			commands.append([a,b])
 		"role":
@@ -325,8 +366,14 @@ func act(a,b=null):
 			score.language="en" if score.language=="ja" else "ja";save_settings()
 		"assist_opt":
 			assist=not assist;save_settings()
+		"central_opt":
+			central=not central
+			save_settings()
 		"slow_opt":
-			slow=not slow;save_settings()
+			if not slow:slow=true;focus_pct=20
+			elif focus_pct==50:slow=false
+			else:focus_pct=30 if focus_pct==20 else 50
+			save_settings()
 		"reduce":
 			reduce=not reduce;save_settings()
 		"art":
@@ -347,12 +394,15 @@ func act(a,b=null):
 				inspected_slot=int(b)
 				commands.append(["pause"])
 		"pause":
+			if forging!=-1:end_forge();return
 			go("");commands.append([a])
 		_:
 			commands.append([a,b])
 	if a not in ["release","select","cast","aim","assist"]:score.sample("select",1,.09)
 
 func cancel():
+	if screen=="ledger":act("ledger");return
+	if forging!=-1:end_forge();return
 	if screen!="":
 		if screen in ["inventory","confirm","restart","report"]:go("")
 		elif screen in ["pin","gold","import"]:go("settings")
@@ -370,7 +420,7 @@ func _input(e):
 		pad=false;pointing=get_local_mouse_position()
 		if not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
 			if held:act("release");held=false
-			if drag and pointing.y<570 and pointing.distance_to(mouse_start)>14:
+			if drag and pointing.y<570 and pointing.distance_to(mouse_start)>(32 if central else 14):
 				act("aim");act("cast")
 			elif drag and deselect>=0:act("select",deselect)
 			drag=false
@@ -382,7 +432,7 @@ func _input(e):
 				if b[1]=="page" and b[2]==target:act("page",target);break
 			return
 		if e.button_index==MOUSE_BUTTON_RIGHT:
-			if g.mode=="playing":act("cancel")
+			if g.mode=="playing" and not screen:act("end_preview" if g.aim else "cancel")
 			else:cancel()
 			return
 		if e.button_index!=MOUSE_BUTTON_LEFT:return
@@ -406,6 +456,7 @@ func _input(e):
 			if held:act("release");held=false
 			return
 		if not e.pressed:return
+		if e.keycode==KEY_TAB and (screen=="ledger" or (not screen and g.mode=="playing")):act("ledger");return
 		if e.keycode==KEY_M:act("mute");return
 		if e.keycode==KEY_F11:act("fullscreen");return
 		if e.keycode==KEY_ESCAPE:cancel();return
@@ -430,7 +481,7 @@ func _input(e):
 					pointing=Vector2(clampf(g.player[0],driver.rules.v_LEFT+200,driver.rules.v_RIGHT-200),driver.rules.v_WALL_TOP-112)
 				act("extra","key")
 			KEY_G:act("field")
-			KEY_SPACE:act("skip" if g.transition else "aim")
+			KEY_SPACE:act("skip" if g.transition else "space")
 			KEY_P:act("pause")
 			KEY_H:act("shop")
 			KEY_B:act("speed")
@@ -447,6 +498,9 @@ func _input(e):
 			if e.button_index==JOY_BUTTON_X and held:act("release");held=false
 			return
 		var k=e.button_index
+		if k==JOY_BUTTON_BACK and (screen=="ledger" or (g.mode=="playing" and Input.is_joy_button_pressed(e.device,JOY_BUTTON_LEFT_SHOULDER))):
+			act("ledger")
+			return
 		if screen=="" and g.mode in ["playing","paused","shop"] and k==JOY_BUTTON_BACK:
 			act("pause" if g.mode=="shop" else "shop")
 			return
@@ -488,7 +542,9 @@ func _input(e):
 				cursor=clampi(cursor,0,g.hand.size()-1)
 				act("select",cursor)
 			JOY_BUTTON_LEFT_SHOULDER:cursor=g.hand.size()-1 if cursor<0 else posmod(cursor-1,g.hand.size())
-			JOY_BUTTON_RIGHT_SHOULDER:cursor=posmod(cursor+1,g.hand.size())
+			JOY_BUTTON_RIGHT_SHOULDER:
+				if central and not g.spread:act("fan")
+				cursor=posmod(cursor+1,g.hand.size())
 	if e is InputEventJoypadMotion:
 		if e.axis in [JOY_AXIS_TRIGGER_LEFT,JOY_AXIS_TRIGGER_RIGHT]:
 			var down=e.axis_value>.55
@@ -547,7 +603,9 @@ func motion(dt):
 			elif not held and not stick_latch and a.length()>.62:
 				stick_latch=true
 				cursor=clampi(cursor,0,g.hand.size()-1)
-				if abs(a.x)>abs(a.y):cursor=posmod(cursor+signi(int(a.x*10)),g.hand.size())
+				if abs(a.x)>abs(a.y):
+					if central and not g.spread:act("fan")
+					cursor=posmod(cursor+signi(int(a.x*10)),g.hand.size())
 				elif g.hand[cursor][1]!=(a.y<0):act("select",cursor)
 		else:stick_latch=false
 	if wall_key or wall_pad:
@@ -599,11 +657,14 @@ func _process(dt):
 	if test:bench_mode=OS.get_cmdline_user_args().has("--bench")
 	if test:exercise()
 	if closing:return
+	if screen=="ledger":
+		hud.queue_redraw()
+		return
 	var move=motion(dt)
 	peek_range=held and total_time-hold_at>=.38 and g.get("role")==3
 	var last=g.mode
 	if last=="playing" or commands:
-		var frame=driver.exchange({"bench":test_part,"dt":1./60 if test else dt,"commands":commands,"x":pointing.x,"y":pointing.y,"dx":move.x,"dy":move.y,"slow":slow,"assist":assist})
+		var frame=driver.exchange({"bench":test_part,"dt":1./60 if test else dt,"commands":commands,"x":pointing.x,"y":pointing.y,"dx":move.x,"dy":move.y,"central":central,"focusRate":focus_pct/100.,"slow":slow,"assist":assist})
 		commands=[]
 		if frame.is_empty():return
 		g=frame
@@ -611,6 +672,7 @@ func _process(dt):
 		if not g.get("aim"):rt_armed=false
 		if g.mode!="paused":inspected_slot=-1
 		if last!=g.mode:
+			end_forge()
 			nav=0;held=false;drag=false;detail=false;rt_armed=false
 		for layer in layers:layer.update_state(g)
 		score.muted=muted

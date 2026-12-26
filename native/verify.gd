@@ -172,7 +172,7 @@ func coverage():
 	state.gold=500
 	state.shards=15
 	for i in 3:
-		step([["shop"]]);step([["choice",i]])
+		step([["shop"],["market",1]]);step([["choice",i]])
 		step([["choice",3]])
 		check(rules.v_mode=="shop","Review "+str(i))
 		step([["choice",1]])

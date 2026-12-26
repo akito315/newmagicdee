@@ -41,7 +41,7 @@ static func complete(base:Array):
 			while ranks&(1<<rank):rank-=1
 			suit=base[0].element
 			kind="royal" if (suits&(suits-1))==0 else "straight"
-		elif (suits&(suits-1))==0:
+		elif distinct>2 and (suits&(suits-1))==0:
 			suit=base[0].element
 			rank=15
 			while ranks&(1<<rank):rank-=1
@@ -59,7 +59,7 @@ static func complete(base:Array):
 
 static func resolve(cards:Array)->Array:
 	if cards.is_empty() or cards.size()>5:return cards
-	if not cards.any(func(c):return c.id>=52):return cards
+	if not cards.any(func(c):return c.id in [52,53]):return cards
 	if cards.any(func(c):return c.id==BLACK):return cards
 	var base=[]
 	for c in cards:
