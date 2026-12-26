@@ -73,7 +73,7 @@ func button(r,title,action,arg=null,icon=1,active=false):
 		if action=="speed":
 			emblem(action,dest)
 			label(str(int(g.speed))+"×",dest.position.x,dest.position.y+.855*size,size,12,IVORY)
-		elif action=="skip":emblem(action,dest)
+		elif action=="skip" or (action=="market" and arg==99):emblem("skip",dest)
 		elif title=="返回":image("return-gate",dest)
 		elif action=="central_opt" or title=="命運牌坊" or action=="zone":relic(0,location,size*.6)
 		elif action=="atelier" and app.forging>=0:relic(app.forging+2,location,size*.82)
@@ -561,7 +561,7 @@ func pack_table(r,run,m):
 			tile("volume-"+str(1<<i),6,5,int(app.total_time*24)%30,Vector2(x+111,317),168)
 			button(Rect2(x+8,439,211,62),SUITS[i],"market",40+i,16+i)
 		return
-	if last_pack!=pack:
+	if not is_same(last_pack,pack):
 		opened_at=app.total_time
 		last_pack=pack
 	var elapsed=app.total_time-opened_at if not app.reduce else 2.
@@ -601,8 +601,14 @@ func pack_table(r,run,m):
 			var cx=[150,398,647,895,1142,1391][(pack.family%2)*3+pack.grade]
 			var cy=[130,384,638,892][int(pack.family/2)]
 			draw_texture_rect_region(half,Rect2(640+side*(1.-a)*240+(0 if side==1 else -95),221,95,264),Rect2(cx+(0 if side==1 else -86),cy-119,86,238),Color(1,1,1,a))
-	if not run.get("freePack"):button(Rect2(909,598,244,52),"略過餘下選項","market",99,12)
-	label(m.notice,126,632,751,16,AQUA)
+	pack_exit(run,elapsed>=.52+(count-1)*.045)
+
+func pack_exit(run,ready):
+	# Do not let the skip action take default focus before the first card flips.
+	var free=run.get("freePack")
+	var note="略過只放棄這包，原有掉落照常保留" if free else "已開封，略過不退回金幣" + ("及封印" if run.get("draft") else "")
+	label(run.market.notice if run.market.notice else note,126,632,751,16,AQUA if run.market.notice else DIM)
+	button(Rect2(909,598,244,52),"略過此包" if free or run.get("newCards") else "略過餘下選項","market" if ready else "",99,12)
 
 func equipment_shop():
 	overlay("城門商店","本局金幣  %d    ·    符鐵  %d"%[g.gold,g.shards])
@@ -1460,7 +1466,7 @@ func card_offer(run):
 	var prize=run.get("freePack")
 	var faces=run.newCards
 	overlay(award_title(run) if prize else "星軌牌包   ·   三選一","選一張加入本局牌庫   ·   "+("免費獎勵，無需封印" if prize else "已付金幣，未選前可中斷續玩"))
-	if last_pack!=faces:
+	if not is_same(last_pack,faces):
 		last_pack=faces
 		opened_at=app.total_time
 	var w=1030./faces.size()
@@ -1477,7 +1483,8 @@ func card_offer(run):
 		else:card(face,center+Vector2.UP*(16 if active else 8),0.,1.,false,true,"",false,-1,false,1.89*u)
 		label(Atelier.title(face),center.x-90,476,180,21,GOLD if active else IVORY)
 	crest(640,537,330)
-	label("只增加牌庫張數，手牌上限維持 %d 張"%run.handLimit,170,595,940,18,DIM)
+	label("只增加牌庫張數，手牌上限維持 %d 張"%run.handLimit,170,575,940,18,DIM)
+	pack_exit(run,app.reduce or app.total_time-opened_at>=.26+(faces.size()-1)*.03)
 
 func atelier_shop(run):
 	overlay("命運牌坊","局內金幣   %d     ·     牌庫共 %d 張     ·     每批各限購一次"%[g.gold,Atelier.amount(run)])

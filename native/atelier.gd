@@ -120,6 +120,7 @@ static func act(r,cmd):
 	if r.counter!=2:return
 	if cmd[0]=="buy" and g.market.booster and g.gold>=PACK_COST:
 		g.gold-=PACK_COST
+		g.market.notice=""
 		g.newCards=g.market.booster
 		g.market.booster=[]
 		r.v_pendingSave=true

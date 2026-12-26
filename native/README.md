@@ -1,6 +1,6 @@
-# 鋤DEE魔法守城 · Godot PC 0.7.0-pc12
+# 鋤DEE魔法守城 · Godot PC 0.7.0-pc12a
 
-[PC12 星軌牌庫與命運牌坊](../design/0.7.0-pc12.md) · [PC11 裂隙商會與雙王](../design/0.7.0-pc11.md) · [玩家操作及金庫匯入方法](PLAY.txt) · [PC8 風暴攔截與強牌對照](../design/0.7.0-pc8.md) · [PC7a 凜冬天幕](../design/0.7.0-pc7a.md) · [PC7 手牌、地圖炮及實測](../design/0.7.0-pc7.md) · [PC6 規則及實測](../design/0.7.0-pc6.md) · [PC5 變動及實測](../design/0.7.0-pc5.md) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
+[PC12a 星軌牌庫與命運牌坊](../design/0.7.0-pc12.md) · [PC11 裂隙商會與雙王](../design/0.7.0-pc11.md) · [玩家操作及金庫匯入方法](PLAY.txt) · [PC8 風暴攔截與強牌對照](../design/0.7.0-pc8.md) · [PC7a 凜冬天幕](../design/0.7.0-pc7a.md) · [PC7 手牌、地圖炮及實測](../design/0.7.0-pc7.md) · [PC6 規則及實測](../design/0.7.0-pc6.md) · [PC5 變動及實測](../design/0.7.0-pc5.md) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
 
 遊戲入口是 `project.godot` 和 `fortress.tscn`。此目錄為獨立的 Godot 4 專案。外層的 0.6h 網頁遊戲不會進入 PCK。程式使用 GDScript，渲染用 Godot Compatibility、CanvasItem 與一個透明的 3D SubViewport。桌面版不需要 Node、瀏覽器、QuickJS 或其他戰鬥程序。選擇觀看舊示範影片時才會由系統開啟離線 MP4。
 
@@ -59,7 +59,7 @@ godot --headless --path native --script "$PWD/tests/pc7-input.gd" -- --native-te
 godot --headless --path native --script "$PWD/tests/pc7-rate.gd" -- --native-test
 ```
 
-PC12 測試可按下方指令分別使用 tests/pc12.gd 和 tests/pc12-controls.gd。前者覆蓋抽牌、商店和首領，後者走實際鍵盤事件、暫停及恢復流程。
+PC12a 的 tests/pc12a.gd 驗證九類封包略過、連續獎勵、已付費選擇與回魔。PC12 測試可按下方指令分別使用 tests/pc12.gd 和 tests/pc12-controls.gd。前者覆蓋抽牌、商店和首領，後者走實際鍵盤事件、暫停及恢復流程。
 
 PC11 測試涵蓋 54 張實體牌、兩組鍵盤選位、手牌擴充限制、封包抽取及交易存檔、三類攻城彈。入口檢查同時約束六章地形及裂縫下方的落腳點。
 

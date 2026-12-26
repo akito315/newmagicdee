@@ -4462,13 +4462,22 @@ func v_absorbShot(p_b: Variant = null):
 	v_relicBurst(v_game.get("player"), 2, 84)
 	return true
 
+# Preserve partial points in the units of existing run saves.
+const MANA_UNIT=0.92
+const MANA_STILL_SECONDS=0.8
+const MANA_MOVE_SECONDS=1.2
+func natural_mana(dt,resting,stats,gear):
+	var interval=MANA_STILL_SECONDS if resting else MANA_MOVE_SECONDS
+	var bonus=stats.get("manaRegen",0.)+_number(_read(gear.get("charm"),"regen"))
+	return dt*MANA_UNIT*(1.+bonus)/interval
+
 func v_overflowMana(p_dt: Variant = null):
 	var v_d = v_game.get("devices")
 	var v_p = v_game.get("player")
 	if ((not _same(_read(v_game.get("siege").get("charm"), "passive"), "watch")) or _ok(v_d.get("guard"))):
 		return null
-	v_d["overflow"] = _plus((_last if _test(v_d.get("overflow")) else 0), (_value((p_dt * _value((1 if _ok(v_p.get("moving")) else 2)))) * _value(_plus(_plus(1, v_game.get("manaRegen")), (_last if _test(v_game.get("siege").get("charm").get("regen")) else 0)))))
-	if (_value(v_d.get("overflow")) >= _value((0.92 * 3))):
+	v_d["overflow"]=v_d.get("overflow",0.)+natural_mana(p_dt,not v_p.get("moving"),v_game,v_game.siege)
+	if v_d.overflow+1e-9>=MANA_UNIT*3:
 		v_d["overflow"] = 0
 		v_d["guard"] = true
 		v_relicBurst(v_p, 2, 75)
@@ -5840,10 +5849,10 @@ func v_recoverActor(p_actor: Variant = null, p_stats: Variant = null, p_gear: Va
 			v_overflowMana(p_dt)
 		p_stats["manaTimer"] = 0
 		return null
-	_change(p_stats, "manaTimer", "+=", ((p_dt * (2 if _ok(v_resting) else 1)) * _value(_plus(_plus(1, p_stats.get("manaRegen")), (_last if _test(_read(p_gear.get("charm"), "regen")) else 0)))))
-	if (_value(p_stats.get("manaTimer")) >= _value(0.92)):
+	_change(p_stats,"manaTimer","+=",natural_mana(p_dt,v_resting,p_stats,p_gear))
+	if p_stats.manaTimer+1e-9>=MANA_UNIT:
 		_bump(p_actor, "mana", 1, false)
-		_change(p_stats, "manaTimer", "-=", 0.92)
+		p_stats.manaTimer=maxf(0.,p_stats.manaTimer-MANA_UNIT)
 
 func part_update_194783(p_f):
 	return (_value((_value(v_game.get("time")) - _value(p_f.get("at")))) < _value(0.42))
@@ -6433,7 +6442,7 @@ func v_openShop():
 
 func v_shopBack():
 	if v_game.get("newCards") or v_game.get("draft") or v_game.market.get("attune"):
-		v_game.market.notice="請先選取一項獎勵" if v_game.get("freePack") or v_game.get("newCards") else "請完成選擇，或略過餘下選項"
+		v_game.market.notice="請先選擇導流元素" if v_game.market.get("attune") else "請選擇獎勵，或按右下角略過"
 		return
 	if _ok(v_pendingTrade):
 		v_pendingTrade = ""
@@ -6714,7 +6723,6 @@ func v_input(p_cmd: Variant = null, p_r: Variant = null):
 		return null
 	if v_a=="atelier":return Atelier.act(self,v_b)
 	if v_a=="market" and v_mode=="shop":
-		if v_game.get("newCards"):return
 		Bazaar.act(self,v_b)
 		Atelier.finish_gift(self)
 		return

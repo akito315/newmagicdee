@@ -208,9 +208,16 @@ static func act(r,code):
 			m.erase("attune")
 			r.v_pendingSave=true
 		return
+	# An opened pack is already paid for. Closing it only discards unclaimed options.
+	if code==99 and (g.get("newCards") or g.get("draft")):
+		g.erase("newCards")
+		g.erase("draft")
+		m.notice="已略過餘下選項"
+		r.v_pendingSave=true
+		return
+	if g.get("newCards"):return
 	if g.get("draft"):
-		if code==99 and not g.get("freePack"):g.erase("draft")
-		elif code>=30 and code<30+g.draft.cards.size():
+		if code>=30 and code<30+g.draft.cards.size():
 			var c=g.draft.cards[code-30]
 			if not valid(r,c):return
 			g.draft.left-=1
