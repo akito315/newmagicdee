@@ -15,6 +15,11 @@ var voice_until=0
 var clock=0.
 var recent={}
 var quiet=false
+var position_bus=-1
+var pan=AudioEffectPanner.new()
+func _exit_tree():
+	if position_bus>0 and position_bus<AudioServer.bus_count and AudioServer.get_bus_name(position_bus)=="Siege":
+		AudioServer.remove_bus(position_bus)
 
 # Short PCM slices share one immutable resource per cue and variant. No seek
 # or codec work on the battle thread. Boundaries use the source sample rate.
@@ -26,6 +31,10 @@ func clip(data:PackedByteArray, hz:int, point:Array):
 	return stream
 
 func configure(path):
+	position_bus=AudioServer.bus_count
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(position_bus,"Siege")
+	AudioServer.add_bus_effect(position_bus,pan)
 	bank=JSON.parse_string(FileAccess.get_file_as_string(path+"audio.json"))
 	var pcm=FileAccess.get_file_as_bytes(path+"score.pcm")
 	for key in bank.cues:
@@ -42,7 +51,7 @@ func configure(path):
 			add_child(player)
 			pools[group].append([player,-1.])
 
-func sample(key,pitch=1.,gain=.23,group=1):
+func sample(key,pitch=1.,gain=.23,group=1,spatial=false):
 	if muted or gains[group]<=0:return
 	var stream
 	if group==2:
@@ -61,6 +70,7 @@ func sample(key,pitch=1.,gain=.23,group=1):
 		var entry=pools[group][i]
 		if entry[1]>clock and group!=2:continue
 		var p=entry[0]
+		p.bus="Siege" if spatial else "Master"
 		p.stream=stream
 		p.pitch_scale=pitch
 		p.volume_db=linear_to_db(gains[group]*gain)
@@ -81,6 +91,14 @@ func play_events(events):
 			if recent.get("mob",0.)<=clock:
 				sample(k,1,.085)
 				recent.mob=clock+.085
+		elif k=="siege_lob":
+			pan.pan=ev[1]*.7
+			sample("warning",.71,.32,1,true)
+			sample("stone",.74,.24,1,true)
+		elif k=="mask_open":
+			sample("phase",.84,.28)
+			tail("chime",.13,1.26,.21)
+			if ev[1]==2:tail("milestone",.31,1.42,.32)
 		elif k=="boss":
 			last_boss=clock
 			sample("drum",.68,.38)

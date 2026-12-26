@@ -1,7 +1,9 @@
 extends RefCounted
+const Masks=preload("res://masks.gd")
 # Card slots stay fixed until the next deal. The mask is a set of hand
 # indices, independent of the IDs on the physical cards.
 static func groups(hand: Array) -> Array:
+	if hand.any(func(c):return c.id>=52):return Masks.groups(hand,groups)
 	var n := hand.size()
 	var singles := []
 	var pairs := []

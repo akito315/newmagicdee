@@ -181,9 +181,9 @@ func coverage():
 	var cards=rules.v_freshDeck()
 	var ids={}
 	for c in cards:
-		check(c.id==4*(c.rank-3)+c.element and not ids.has(c.id),"Atlas identity")
+		check((c.id==4*(c.rank-3)+c.element if c.id<52 else c.id in [52,53] and c.joker) and not ids.has(c.id),"Atlas identity")
 		ids[c.id]=true
-	check(ids.size()==52,"All 52 cards")
+	check(ids.size()==54,"52 originals and two unique masks")
 	for side in [0,200,500]:
 		begin(0)
 		check(rules.v_LEFT==128. and rules.v_RIGHT==1152. and rules.v_walkableWall.left==152. and rules.v_walkableWall.right==1128.,"Flank")

@@ -111,7 +111,7 @@ func _ready():
 	for layer in layers:
 		layer.app=self
 		add_child(layer)
-	for key in ["four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
+	for key in ["sigils","seals","masks","four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
 	loader.start(_warmup)
 	if DisplayServer.get_name()!="headless":
 		flight.prepare(self)
@@ -165,6 +165,15 @@ func texture(key):
 		pending.erase(key)
 		waiting.unlock()
 		if not img:img=Image.load_from_file(root+key+(".png" if key in ["assist-cast","find-hand"] else ".webp"))
+		if img and key in ["seals","sigils"]:
+			# Black-matte inventory art is composed on the menu itself. Convert
+			# very dark atlas pixels once at load time, never in the draw loop.
+			img.convert(Image.FORMAT_RGBA8)
+			var data=img.get_data()
+			for i in range(0,data.size(),4):
+				var peak=maxi(data[i],maxi(data[i+1],data[i+2]))
+				if peak<35:data[i+3]=clampi((peak-12)*11,0,255)
+			img.set_data(img.get_width(),img.get_height(),false,Image.FORMAT_RGBA8,data)
 		if img:images[key]=ImageTexture.create_from_image(img)
 		else:images[key]=null
 	return images[key]
@@ -273,6 +282,9 @@ func act(a,b=null):
 			go("")
 		"roster_check":
 			go("replace" if g.slot else "roster")
+		"market":
+			nav=0
+			commands.append([a,b])
 		"role":
 			pick=int(b)
 		"deploy":
@@ -417,13 +429,15 @@ func _input(e):
 					wall_key=true
 					pointing=Vector2(clampf(g.player[0],driver.rules.v_LEFT+200,driver.rules.v_RIGHT-200),driver.rules.v_WALL_TOP-112)
 				act("extra","key")
-			KEY_R:act("field")
+			KEY_G:act("field")
 			KEY_SPACE:act("skip" if g.transition else "aim")
 			KEY_P:act("pause")
-			KEY_B:act("shop")
-			KEY_T:act("speed")
+			KEY_H:act("shop")
+			KEY_B:act("speed")
 			KEY_N:if g.trial:act("skip")
-			_:if e.keycode>=KEY_1 and e.keycode<=KEY_9 and e.keycode-KEY_1<g.hand.size():act("select",e.keycode-KEY_1)
+			_:
+				var slot=card_slot(e.keycode)
+				if slot>=0 and slot<g.hand.size():act("select",slot)
 	if e is InputEventJoypadButton:
 		pad=true
 		if not e.pressed:
@@ -781,3 +795,8 @@ func inspect_gallery():
 		driver.rules.v_game.player.mana=0
 		reduce=true
 	if frame==97:finish_app()
+
+static func card_slot(code:int)->int:
+	var index=[KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9,KEY_0,KEY_R,KEY_T,KEY_Y].find(code)
+	if index>=0:return index
+	return [KEY_KP_1,KEY_KP_2,KEY_KP_3,KEY_KP_4,KEY_KP_5,KEY_KP_6,KEY_KP_7,KEY_KP_8,KEY_KP_9,KEY_KP_0,KEY_KP_DIVIDE,KEY_KP_MULTIPLY,KEY_KP_SUBTRACT].find(code)

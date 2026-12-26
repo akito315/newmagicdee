@@ -3,8 +3,8 @@ extends SceneTree
 const Terrain=preload("res://world.gd")
 var sim=preload("res://defense.gd").new()
 var failures=0
-# PC2 hash of species, spawn X/Y and clamped X/Y at seven heights.
-const PC2="1ad1c5730e4cad118c534b6a4aee5f488a613f71ec1eddb612633561b8bf8699"
+# PC11 hash of species, spawn X/Y and clamped X/Y at seven heights.
+const PC11="a81092bf1f4530d2611bd795af0f84f38ee557b29ceb252922359a82522e05d9"
 var sha=HashingContext.new()
 func check_path(e):
 	var key=[e.skin,float(e.x),float(e.y)]
@@ -49,13 +49,12 @@ func _init():
 					check_path(e)
 					if sim.v_airborne(e):
 						air+=1
-						continue
-					ground+=1
+					else:ground+=1
 					var lane=sim.v_entryBounds(e)
-					if e.x<lane.lo-.01 or e.x>lane.hi+.01 or e.y<sim.v_groundStart(e):illegal+=1
+					if e.x<lane.lo-.01 or e.x>lane.hi+.01 or (not sim.v_airborne(e) and e.y<sim.v_groundStart(e)):illegal+=1
 					var outside=absf(e.x-rect.get_center().x)>=rect.size.x*.5-22.
-					var gap=absf(e.y-Terrain.gate_y(rect,chapter,e.x))
-					if outside or gap>=Terrain.RIFTS[chapter][0]+9.:misplaced+=1
+					var gap=e.y-Terrain.gate_y(rect,chapter,e.x)
+					if outside or gap<11.99 or gap>43.01 or absf(e.x-rect.get_center().x)>(rect.size.x*.5-22.)*.89:misplaced+=1
 					if index>=sim.ground_entries.size() or not sim.ground_entries[index].is_equal_approx(Vector3(e.x,e.y,battle.time)):
 						failures+=1
 					index+=1
@@ -68,6 +67,6 @@ func _init():
 		print("Chapter ",chapter+1," ground ",ground," air ",air," misplaced ",misplaced," illegal ",illegal)
 	var digest=sha.finish().hex_encode()
 	print("Coordinate hash ",digest)
-	if digest!=PC2:failures+=1
+	if digest!=PC11:failures+=1
 	print("Ingress checks failed ",failures)
 	quit(int(failures>0))

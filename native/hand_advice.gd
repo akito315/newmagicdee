@@ -11,15 +11,16 @@ static func candidates(groups: Array, hand: Array, mana: int, spells: Dictionary
 	var best: Dictionary={}
 	for group in groups:
 		var kind: String=group.type
-		if spells[kind].cost>mana:continue
+		if group.get("special") or spells[kind].cost>mana:continue
 		var mask: int=group.mask
 		var code:=0
 		var mid:=0
 		var nth:=int(group.size)>>1
 		for i in hand.size():
 			if mask & (1<<i):
-				code+=ELEM[int(hand[i].element)]
-				if nth==0:mid=hand[i].rank
+				var card=group.wild if hand[i].id==52 else hand[i]
+				code+=ELEM[int(card.element)]
+				if nth==0:mid=card.rank
 				nth-=1
 		var key: int=(TYPES.find(kind)<<12)|code
 		var rank: int=mask if kind in ["flush","royal","straight"] else mid
@@ -76,6 +77,7 @@ static func intercept(r, groups: Array):
 	var price:=99
 	for group in groups:
 		var kind: String=group.type
+		if group.get("special") and group.size==1 and game.player.mana>=1:return group
 		if kind not in ["flush","royal","straight"]:continue
 		var cost: int=r.v_spells[kind].cost
 		if cost>=price or cost>game.player.mana:continue
@@ -83,11 +85,11 @@ static func intercept(r, groups: Array):
 			if not game.siege.get("sand"):continue
 			var cards: Array=[]
 			for i in game.hand.size():
-				if group.mask & (1<<i):cards.append(game.hand[i])
+				if group.mask & (1<<i):cards.append(group.wild if game.hand[i].id==52 else game.hand[i])
 			if not r.v_fieldType(kind,cards):continue
 		best=group
 		price=cost
-		if price==3:break
+		if price==1:break
 	return best
 
 # Preview the tier that will be in effect on this hit without mutating
@@ -106,6 +108,8 @@ static func choose(r, groups: Array, enemies: Array, target):
 		if e.hp>0:foes.append(threat(r,e))
 	if foes.is_empty():return null
 	var salvo: int=g.bullets.size()+g.mortars.size()*2+g.volley.size()+g.get("rays",[]).size()
+	for group in groups:
+		if group.get("special") and g.player.mana>=group.size and ((group.size==2 and foes.size()>=5) or (group.size==1 and salvo>=3)):return group
 	var danger:=minf(10.,salvo*.65)
 	for b in g.bullets:
 		if absf(b.x-g.player.x)<64. and b.y>g.player.y-145.:danger+=2.
@@ -128,7 +132,7 @@ static func choose(r, groups: Array, enemies: Array, target):
 		if not aim.legal:continue
 		var cards: Array=[]
 		for i in g.hand.size():
-			if group.mask & (1<<i):cards.append(g.hand[i])
+			if group.mask & (1<<i):cards.append(group.wild if g.hand[i].id==52 else g.hand[i])
 		var weather=r.v_fieldType(kind,cards)
 		var coverage=foes
 		if not weather:
@@ -195,4 +199,7 @@ static func choose(r, groups: Array, enemies: Array, target):
 		if score>top:
 			top=score
 			best=group
+	if finish==null and best==null:
+		for group in groups:
+			if group.get("special") and g.player.mana>=group.size:return group
 	return finish if finish!=null else best

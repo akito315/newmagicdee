@@ -108,6 +108,13 @@ func mortar(a):
 	var start=Vector2(a[4],a[5])+Vector2(13,-24)
 	var c=pigment(1<<int(a[6])) if a.size()>6 else AQUA
 	warn(p,a[2],u)
+	if a.size()>7 and a[7]:
+		var w=sin(t*12.) if not app.reduce else .25
+		glint(p,58,Color(1.,.22,.04,.48+.17*w))
+		for side in [-1,1]:
+			var tip=p+Vector2(side*(42.-u*20.),0)
+			draw_polyline(PackedVector2Array([tip+Vector2(side*8,-7),tip,tip+Vector2(side*8,7)]),GOLD,2.4,true)
+		label("攻城",p.x-45,p.y-48,90,15,Color("ffcd95"))
 	ring(p,a[2]*(1.-u),Color(1.,.77,.34,.96),1.7)
 	if u<=0.:return
 	var point=start.lerp(p,u)+Vector2.UP*110.*sin(PI*u)

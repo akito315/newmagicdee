@@ -95,12 +95,12 @@ func tails():
 		check(r.deal.early_shuffles==before+1 and b.discard.is_empty(),"forced tail")
 		var ids={}
 		for c in b.hand+b.deck:ids[c.id]=true
-		check(ids.size()==52 and b.hand.size()==13 and b.deck.size()==39,"physical deck")
+		check(ids.size()==54 and b.hand.size()==13 and b.deck.size()==41,"physical deck")
 		b.hand=[]
 		b.deck=deck.slice(0,37)
 		b.discard=deck.slice(37)
 		r.v_drawHand()
-		check(r.deal.early_shuffles==before+1 and b.discard.size()==15,"optional tail")
+		check(r.deal.early_shuffles==before+1 and b.discard.size()==17,"optional tail")
 		# The old tail alone already includes four equal ranks. A
 		# prefix-preserving reshuffle cannot possibly draw a low hand.
 		b.hand=[]
@@ -110,7 +110,7 @@ func tails():
 		check(r.deal.early_shuffles==before+2,"forced prefix")
 		ids.clear()
 		for c in b.hand+b.deck:ids[c.id]=true
-		check(ids.size()==52 and b.hand.size()==13 and b.deck.size()==39,"combined deck")
+		check(ids.size()==54 and b.hand.size()==13 and b.deck.size()==41,"combined deck")
 	print("Mandatory and optional tails with all conduits")
 
 func advice(element):

@@ -30,7 +30,7 @@ func times(k, cmd, crowd):
 func run():
 	seed(681633)
 	r.v_tick({"init":true,"trial":true})
-	for k in [9,13]:
+	for k in [8,9,13]:
 		for cmd in [["select",0],["find"]]:
 			times(k,cmd,1)
 	for cmd in [["select",0],["find"]]:times(13,cmd,64)

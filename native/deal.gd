@@ -29,7 +29,11 @@ static func valuable(hand: Array) -> bool:
 	var ranks = [0,0,0,0,0,0,0,0,0,0,0,0,0]
 	var pairs := 0
 	var triple := false
+	var red := false
 	for card in hand:
+		if card.id>=52:
+			red=red or card.id==52
+			continue
 		var i := int(card.id) >> 2
 		var s := int(card.id) & 3
 		suits[s] += 1
@@ -38,13 +42,14 @@ static func valuable(hand: Array) -> bool:
 		if ranks[i] == 2: pairs += 1
 		if ranks[i] == 3: triple = true
 		if triple and pairs >= 2: return true
-	return false
+	return red and (triple or pairs>=2 or suits.max()>=4)
 
 # Count only hands without a flush, four or full house. Each rank supplies
 # one subset of its available suits. The memo key records suit counts in
 # 3-bit lanes, hand size in bits 12..15 and pair/triple in bits 16..17.
 class Plan:
 	const OVERFLOW = 0x924
+	const RED = 1 << 18
 	const PAIR = 1 << 16
 	const TRIPLE = 2 << 16
 	var rows: Array = []
@@ -92,7 +97,7 @@ class Plan:
 		var total := 0
 		var fav := 0
 		var must := 0
-		for rank in 13:
+		for rank in masks.size():
 			var optional := int(masks[rank])
 			var forced := int(keep[rank])
 			if not (optional | forced): continue
@@ -100,10 +105,10 @@ class Plan:
 			for suit in 4:
 				if optional & (1<<suit):
 					total += 1
-					if suit == bias: fav += 1
+					if rank<13 and suit == bias: fav += 1
 				if forced & (1<<suit):
 					must += 1
-					if suit == bias: locked += 1
+					if rank<13 and suit == bias: locked += 1
 			var sub := optional
 			while true:
 				var set_mask := sub | forced
@@ -111,17 +116,25 @@ class Plan:
 				var amount := 0
 				for suit in 4:
 					if set_mask & (1<<suit):
-						lanes |= 1 << (3*suit)
+						if rank<13:lanes |= 1 << (3*suit)
 						amount += 1
 				if amount < 4:
 					var marker := PAIR if amount==2 else TRIPLE if amount==3 else 0
 					var forbidden := TRIPLE if amount==2 else PAIR|TRIPLE if amount==3 else 0
+					if rank==13:
+						marker=RED if set_mask&1 else 0
+						forbidden=0
 					choices.append([lanes | (amount << 12),marker,forbidden,sub << (rank*4)])
 				if sub == 0: break
 				sub = (sub-1) & optional
 			rows.append(choices)
 			cache.append({})
-		rows.sort_custom(func(a,b):return a.size()<b.size())
+		# Count masks first so the wildcard constrains every real rank.
+		if masks.size()==14 and (masks[13]|keep[13]):
+			var masks_row=rows.pop_back()
+			rows.sort_custom(func(a,b):return a.size()<b.size())
+			rows.push_front(masks_row)
+		else:rows.sort_custom(func(a,b):return a.size()<b.size())
 		weight_table(total,fav,size-must)
 		low = count(0,0)
 		natural = clampf(1.-low/scale,0.,1.)
@@ -139,6 +152,7 @@ class Plan:
 			var next := state + int(opt[0])
 			# Four is permitted. Five is the first forbidden suit count.
 			if (next & OVERFLOW) & (next << 2): continue
+			if state & RED and (next & OVERFLOW or opt[1]==TRIPLE or (opt[1]==PAIR and state&PAIR)):continue
 			sum += count(i+1, next | int(opt[1]))
 		memo[state] = sum
 		return sum
@@ -153,6 +167,7 @@ class Plan:
 				if state & int(opt[2]): continue
 				var next := state + int(opt[0])
 				if (next & OVERFLOW) & (next << 2): continue
+				if state & RED and (next & OVERFLOW or opt[1]==TRIPLE or (opt[1]==PAIR and state&PAIR)):continue
 				next |= int(opt[1])
 				var w := count(i+1,next)
 				if w <= 0.: continue
@@ -183,6 +198,7 @@ var refresh := false
 
 func _inputs(pool: Array, forced: Array, size: int, bias) -> Array:
 	var masks := [0,0,0,0,0,0,0,0,0,0,0,0,0]
+	masks.append(0)
 	var keep := masks.duplicate()
 	for card in pool:
 		var id := int(card.id)

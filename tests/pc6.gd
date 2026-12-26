@@ -175,7 +175,7 @@ func recycle():
 			timings.append(Time.get_ticks_usec()-t)
 			var mask=0
 			for c in b.deck+b.hand+b.discard:mask|=1<<c.id
-			check(b.hand.size()==13 and mask==(1<<52)-1 and b.deck.size()+b.discard.size()==39,"deck IDs")
+			check(b.hand.size()==13 and mask==(1<<54)-1 and b.deck.size()+b.discard.size()==41,"deck IDs")
 			for c in old:check(c in b.hand,"tail missing")
 			if r.deal.last_natural>=0.:trials+=1
 	timings.sort()

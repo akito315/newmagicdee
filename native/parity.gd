@@ -41,7 +41,18 @@ func _init():
 	var data=JSON.parse_string(FileAccess.get_file_as_string("res://../tests/0.6h-parity.json"))
 	for k in data.table:
 		var before=faults
-		compare(data.table[k],rules.get("v_"+k),k)
+		var sample=rules.get("v_"+k)
+		if k=="rewards":
+			# PC11 appended 20 entries after the browser's 52 and added one
+			# family key. Compare every legacy field in the original order.
+			if sample.size()!=72 or data.table[k].size()!=52:miss(k,52,sample.size())
+			for j in sample.size():
+				var o=sample[j]
+				if not o.get("category",-1) in range(8):miss(k,"category",j)
+				if j>=52 and o.name!=rules.Bazaar.CATALOG[j-52][0]:miss(k,"append",j)
+			sample=sample.slice(0,52).duplicate(true)
+			for o in sample:o.erase("category")
+		compare(data.table[k],sample,k)
 		print(k," (",data.table[k].size(),") differences ",faults-before)
 	if approved!=FIELD_CHANGES.size():miss("field data coverage",FIELD_CHANGES.size(),approved)
 	print("Compared data leaves ",fields," approved changes ",approved)

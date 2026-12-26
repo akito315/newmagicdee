@@ -223,7 +223,7 @@ func keypad():
 func guide():
 	overlay("守城指南","電腦版支援鍵鼠及手掣")
 	back()
-	var rows=[["移動","WASD 或方向鍵移動。站定每秒回復 3 HP。","左搖桿"],["選牌","點手牌或按 1–9，C 找牌型。再點一下取消該張。","右搖桿上選下取消，按 R3 找牌"],["施法","揀好牌後按空白鍵，移動滑鼠瞄準，左鍵確認。","按住 R2 瞄準，放手出牌"],["快捷","X 或右鍵取消。F 一鍵出牌，須在設定開啟。","B 取消，LT 一鍵出牌"],["固有技","Q 使用。宿敵按住蓄力，女主角自動操偶。","X 固有技，Y 查技能"],["其他技能","E 使用第二招，岩壁需選地點。R 放置已解鎖力場。","A 第二技，LB ＋ 下力場"],["商店與暫停","B 開商店，T 切換兩倍速，Esc 暫停或返回。","View 商店，Start 暫停"]]
+	var rows=[["移動","WASD 或方向鍵移動。站定每秒回復 3 HP。","左搖桿"],["選牌","點手牌或按 1–0、R T Y。數字鍵盤尾三張用 / * -。","右搖桿上選下取消，按 R3 找牌"],["施法","揀好牌後按空白鍵，移動滑鼠瞄準，左鍵確認。","按住 R2 瞄準，放手出牌"],["快捷","X 或右鍵取消。F 一鍵出牌，須在設定開啟。","B 取消，LT 一鍵出牌"],["固有技","Q 使用。宿敵按住蓄力，女主角自動操偶。","X 固有技，Y 查技能"],["其他技能","E 使用第二招，岩壁需選地點。G 放置已解鎖力場。","A 第二技，LB ＋ 下力場"],["商店與暫停","H 開商店，B 切換兩倍速，Esc 暫停或返回。","View 商店，Start 暫停"]]
 	for i in rows.size():
 		var y=201+56*i
 		line(Vector2(135,y+19),Vector2(1145,y+19),Color(bronze,.32))
@@ -297,7 +297,11 @@ func library():
 	if app.chapter>=3:
 		reference_page()
 		return
-	var n=[8,15,app.db.enemySpecies.size()][app.chapter]
+	if app.chapter==0 and app.page==2:
+		joker_guide()
+		pages(11,4)
+		return
+	var n=[11,15,app.db.enemySpecies.size()][app.chapter]
 	for j in mini(4,n-4*app.page):
 		var i=j+4*app.page
 		var y=226+88*j
@@ -325,7 +329,7 @@ func library():
 				var e=app.db.enemySpecies[i]
 				title=e.name
 				sub=SUITS[int(e.element)]+" 屬性   ·   弱 "+SUITS[int(app.db.weaknessOf[int(e.element)])]
-				desc=e.tactics
+				desc=e.tactics+(" 第 5 波起會瞄準城門，可用同花攔截。" if i in [1,7,11] else "")
 				monster(i,pos,76)
 		label(title,226,y+35,292,20,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
 		label(sub,226,y+62,300,16,AQUA,HORIZONTAL_ALIGNMENT_LEFT)
@@ -396,11 +400,18 @@ func inventory():
 	for j in mini(8,g.augments.size()-app.page*8):
 		var a=g.augments[app.page*8+j]
 		var r=Rect2(112+(j%2)*532,172+int(j/2)*102,521,93)
-		box(r,INK,Color(a[3]))
+		var idx=app.page*8+j
+		var over=hit_area(r,"order",idx)
+		var chosen=idx==app.driver.rules.marked
+		box(r,Color("352542" if over or chosen else "121424"),GOLD if chosen else Color(a[3]),7,3 if chosen else 1)
+		if idx<3:label(["I","II","III"][idx],r.position.x+73,r.position.y+24,26,14,GOLD)
 		sigil(int(a[2]),r.position+Vector2(54,46),68)
-		label(a[0],r.position.x+108,r.position.y+28,380,18,Color(a[3]),HORIZONTAL_ALIGNMENT_LEFT)
+		var cat=Market.family(a[0])
+		var note=("   ·   "+Market.CONDITIONS[cat]+" +"+["4","6","10"][idx]+"%") if idx<3 else ("   ·   "+Market.FAMILIES[cat])
+		label(a[0]+note,r.position.x+108,r.position.y+28,398,16,Color(a[3]),HORIZONTAL_ALIGNMENT_LEFT)
 		copy(a[1],Rect2(r.position+Vector2(107,36),Vector2(398,54)),15,IVORY,HORIZONTAL_ALIGNMENT_LEFT)
 	pages(g.augments.size(),8)
+	label("點兩件互換  ·  首三槽同響回 1 MP",103,622,330,15,GOLD)
 	label("涉及元素各加 1 層，其餘減 1 層，上限 5。按牌數加權",118,645,1044,14,DIM)
 	label("第 0–5 層   ·   傷害 100 / 100 / 95 / 90 / 85 / 80%    ·    HIT 100 / 90 / 70 / 50 / 30 / 20%",118,664,1044,14,AQUA)
 
@@ -426,7 +437,160 @@ func offer():
 		copy("\n".join(parts.slice(1)),Rect2(r.position.x+19,433,r.size.x-38,140),17,IVORY)
 	label("點選一項繼續  ·  方向鍵切換  ·  Enter 確認",214,641,852,16,DIM)
 
+const Market=preload("res://bazaar.gd")
+const INKS=["c69bff","97cdff","72f3d9","ffbf74","ffc987","a9ebae","ff887a","ffa0c7"]
+var opened_at=-2.
+var last_pack=null
+func family_title(cat):
+	return ("JOKER · " if cat==7 else "")+Market.FAMILIES[cat]
+
+func counter_art():
+	draw_rect(Rect2(-app.margin,0,1280+2*app.margin,720),Color("060511dd"))
+	box(Rect2(60,34,1160,652),Color("120f1d"),bronze,12,2)
+	var sheet=app.texture("masks")
+	if sheet:draw_texture_rect_region(sheet,Rect2(68,42,308,636),Rect2(1026,0,508,1024))
+	for i in 2:
+		var cy=148.+i*281.
+		glint(Vector2(283.-i*138.,cy),104,Color(1.,.62,.23,.18 if app.reduce else .24+.09*sin(app.total_time*4.+i*2)))
+	box(Rect2(77,57,290,136),Color("120a1bf0"),bronze,8)
+	crest(222,77,152)
+	label("裂隙商會",84,121,275,32,GOLD)
+	label("第 %d 波    /    城門商店"%g.wave,80,162,284,17,IVORY)
+	box(Rect2(77,438,290,228),Color("120d1cf5"),bronze,8)
+	tile("loot-relics",4,4,14,Vector2(119,478),50)
+	label("局內金幣     %d"%g.gold,156,486,194,21,GOLD,HORIZONTAL_ALIGNMENT_LEFT)
+	label("封印",87,535,77,18,AQUA)
+	for i in 3:
+		var p=Vector2(191+47*i,528)
+		var lit=i<app.driver.rules.v_game.get("seals",0)
+		if lit:glint(p,31,Color("3bf6ec80"))
+		var pts=PackedVector2Array([p+Vector2.UP*15,p+Vector2.RIGHT*11,p+Vector2.DOWN*15,p+Vector2.LEFT*11])
+		draw_colored_polygon(pts,AQUA if lit else Color("2d273e"))
+		pts.append(pts[0])
+		draw_polyline(pts,GOLD,1.4,true)
+	label("每 5 波獲 1 枚，最多 3 枚",83,581,283,16,DIM)
+	label("每包消耗 1 枚及標示金額",83,610,283,16,DIM)
+	label("符鐵   %d"%g.shards,83,644,283,16,GOLD)
+
+func seal_sprite(cat,tier,rect,alpha=1.):
+	var sheet=app.texture("seals")
+	var cx=[150,398,647,895,1142,1391][(cat%2)*3+tier]
+	var cy=[130,384,638,892][int(cat/2)]
+	if sheet:draw_texture_rect_region(sheet,rect,Rect2(cx-86,cy-119,172,238),Color(1,1,1,alpha))
+
 func shop():
+	var r=app.driver.rules
+	var run=r.v_game
+	var m=run.market
+	if run.get("draft") or m.get("attune"):
+		pack_table(r,run,m)
+		return
+	last_pack=null
+	if r.counter==1:
+		equipment_shop()
+		if not r.v_pendingTrade:button(Rect2(102,69,206,48),"增幅封包","market",0,1)
+		return
+	counter_art()
+	button(Rect2(406,57,208,52),"裝備鍛造","market",1,24)
+	var fee=12+8*m.rerolls
+	button(Rect2(630,57,286,52),"刷新增幅   %d 金"%fee,"market" if g.gold>=fee else "",2,11)
+	button(Rect2(957,57,228,52),"離開商店","pause",null,12)
+	var tip=m.notice
+	for i in m.items.size():
+		var item=m.items[i]
+		var o=r.v_rewards[item.id]
+		var rare=r.v_rarities[item.grade]
+		var col=Color(rare[1])
+		var rect=Rect2(405+i*264,130,250,258)
+		var x=rect.position.x
+		var can=Market.valid(r,item)
+		var hot=hit_area(rect,"market" if can else "",10+i)
+		box(rect,Color("302538" if hot else "1c1828"),col if can else bronze,9,2 if hot else 1)
+		box(rect.grow(-6),Color.TRANSPARENT,Color(col,.23),6)
+		if hot:tip=Market.details(r,item)
+		label(family_title(o.category),x+7,158,236,14,Color(INKS[o.category]))
+		var mid=Vector2(x+125,209)
+		glint(mid,85,Color(col,.38 if hot else .19))
+		sigil(o.icon,mid,78 if hot else 70)
+		label(o.name,x+6,271,238,20,col)
+		copy(r._invoke(o.describe,[item.grade+1]),Rect2(x+14,280,222,59),14,IVORY)
+		var price="已售出" if item.sold else "已達上限" if not can else "購入  ·  %d 金"%item.price
+		box(Rect2(x+34,343,182,33),Color("543325" if can and g.gold>=item.price else "151323"),bronze,5)
+		label(price,x+36,366,178,16,GOLD if can and g.gold>=item.price else DIM)
+	crest(796,411,742)
+	for j in m.packs.size():
+		var pack=m.packs[j]
+		var rect=Rect2(405+j*397,436,383,164)
+		var x=rect.position.x
+		var hot=hit_area(rect,"market" if not pack.sold else "",20+j)
+		var col=Color(INKS[pack.family])
+		var can=not pack.sold and run.get("seals",0)>0 and g.gold>=pack.price
+		box(rect,Color("302538" if hot else "1e1728"),col if hot else bronze,9,2)
+		glint(rect.position+Vector2(72,83),85,Color(col,.41 if hot else .21))
+		var dy=0. if app.reduce else 3.*sin(app.total_time*2.+j*2.)
+		seal_sprite(pack.family,pack.grade,Rect2(x+15,444+dy,106,146),.42 if pack.sold else 1.)
+		label(family_title(pack.family),x+122,470,248,17,col)
+		label(Market.GRADES[pack.grade],x+122,506,248,24,IVORY)
+		label(["三選一","五選一","五選二"][pack.grade],x+122,536,248,16,DIM)
+		label("已售罄" if pack.sold else "開封   ·   %d 金   +   1 封印"%pack.price,x+121,575,250,17,GOLD if can else DIM)
+		if hot:tip=("封印不足   ·   " if not run.get("seals",0) else "金幣不足   ·   " if g.gold<pack.price else "")+"只開出%s增幅。裝入連鎖槽後，%s可觸發。"%[family_title(pack.family),Market.CONDITIONS[pack.family]]
+	copy(tip if tip else "同一波保留庫存   ·   暫停後可在增幅頁調整連鎖次序",Rect2(399,618,794,57),16,IVORY)
+
+func pack_table(r,run,m):
+	var attune=m.get("attune")
+	var pack=run.get("draft")
+	if attune:
+		overlay("元素導流器","選擇一種偏向元素，之後補牌時生效")
+		for i in 4:
+			var x=167+i*242
+			glint(Vector2(x+111,320),102,Color(pigment(1<<i),.38))
+			tile("volume-"+str(1<<i),6,5,int(app.total_time*24)%30,Vector2(x+111,317),168)
+			button(Rect2(x+8,439,211,62),SUITS[i],"market",40+i,16+i)
+		return
+	if last_pack!=pack:
+		opened_at=app.total_time
+		last_pack=pack
+	var elapsed=app.total_time-opened_at if not app.reduce else 2.
+	overlay(Market.GRADES[pack.grade],"  %s    ·    尚可選擇 %d 項"%[family_title(pack.family),pack.left])
+	var count=pack.cards.size()
+	var width=1040./maxi(1,count)
+	for i in count:
+		var it=pack.cards[i]
+		var o=r.v_rewards[it.id]
+		var col=Color(r.v_rarities[it.grade][1])
+		var face=smoothstep(.14,.52,elapsed-i*.045)
+		var rect=Rect2(126+i*width,195+22*(1.-face),width-12,374)
+		var mid=rect.get_center()
+		var hot=hit_area(rect,"market" if not it.sold else "",30+i)
+		if face<.5:
+			var w=137*(1.-face*2.)
+			seal_sprite(pack.family,pack.grade,Rect2(mid.x-w*.5,mid.y-95,w,190))
+			continue
+		draw_set_transform(mid,0,Vector2(maxf(.01,face*2.-1.),1))
+		var d=rect.size*.5
+		box(Rect2(-d,rect.size),Color("312538" if hot else "171323"),col,9,3 if hot else 1)
+		box(Rect2(-d,rect.size).grow(-6),Color.TRANSPARENT,Color(col,.35),6)
+		glint(Vector2(0,-95),106,Color(col,.33+1.-face))
+		sigil(o.icon,Vector2(0,-96),101)
+		label(r.v_rarities[it.grade][0],-d.x,-16,d.x*2,16,col)
+		label(o.name,-d.x,15,d.x*2,18,GOLD)
+		copy(Market.details(r,it),Rect2(-d.x+12,31,d.x*2-24,141),15,IVORY)
+		if it.sold:
+			box(Rect2(-d,rect.size),Color("090818d9"),bronze,8)
+			label("已取得",-d.x,10,d.x*2,22,GOLD)
+		draw_set_transform(Vector2.ZERO)
+	if elapsed<.55:
+		var a=1.-smoothstep(.1,.55,elapsed)
+		glint(Vector2(640,357),245,Color("ffbc59",a*.69))
+		for side in [-1,1]:
+			var half=app.texture("seals")
+			var cx=[150,398,647,895,1142,1391][(pack.family%2)*3+pack.grade]
+			var cy=[130,384,638,892][int(pack.family/2)]
+			draw_texture_rect_region(half,Rect2(640+side*(1.-a)*240+(0 if side==1 else -95),221,95,264),Rect2(cx+(0 if side==1 else -86),cy-119,86,238),Color(1,1,1,a))
+	button(Rect2(909,598,244,52),"略過餘下選項","market",99,12)
+	label(m.notice,126,632,751,16,AQUA)
+
+func equipment_shop():
 	overlay("城門商店","本局金幣  %d    ·    符鐵  %d"%[g.gold,g.shards])
 	for j in 2:
 		var x=148+510*j
@@ -456,32 +620,58 @@ func result_page():
 
 const EMBLEM=["fire","water","earth","wind"]
 const GUIDE={"single":"ffd88e","pair":"76dcff","triple":"d2a0ff","straight":"72efb8","flush":"ffa6cd","house":"ff926d","four":"93aaff","royal":"f5f895"}
-func card(id:int,at:Vector2,angle,alpha,selected=false,valid=true,hint="",seal=false):
+func card(id:int,at:Vector2,angle,alpha,selected=false,valid=true,hint="",seal=false,slot=-1,focus=false):
 	var rank=int(id/4)
 	var suit=id%4
 	var c=Color(["ad301d","22608f","725024","216751"][suit])
 	var accent=pigment(1<<suit)
-	if selected:glint(at,88,Color(accent,.7))
+	if id>=52:accent=Color("ff5662" if id==52 else "64dfff")
+	var wave=0. if app.reduce else sin(7.*t)
+	if selected:
+		glint(at,118,Color(accent,.78+.12*wave))
+		glint(at-Vector2(10,36),69,Color("ffdc70",.7+.16*wave))
+	elif focus:glint(at,79,Color(AQUA,.55))
 	draw_set_transform(at,angle,Vector2.ONE*hand_scale())
 	var paper=Rect2(-36,-46,72,92)
 	var tint=Color(1,1,1,alpha)
 	box(paper.grow(1),Color("352319",alpha),Color(IVORY if selected else bronze,alpha),5,2)
-	var art=app.paper(id)
-	if art:
-		var rect=Rect2(0,0,art.get_width(),art.get_height()) if id==51 else Rect2(rank*184,suit*236,184,236)
-		draw_texture_rect_region(art,paper,rect,tint)
-	var face=["3","4","5","6","7","8","9","10","J","Q","K","A","2"][rank]
-	var ink=alpha if valid else alpha*.55
-	draw_string(app.font,Vector2(-34,-23),face,HORIZONTAL_ALIGNMENT_CENTER,26,22,Color(c,ink))
-	image(EMBLEM[suit],Rect2(-28,-21,16,16),Color(1,1,1,ink))
-	if seal:tile("device-sigils",4,4,suit,Vector2(-21,1),15)
+	if selected:
+		for j in [9,6,3]:
+			box(paper.grow(j),Color.TRANSPARENT,Color(accent,alpha*(.44+.14*wave)),7,3)
+	elif focus:box(paper.grow(3),Color.TRANSPARENT,AQUA,7,2)
+	if id>=52:
+		var sheet=app.texture("masks")
+		if sheet:draw_texture_rect_region(sheet,paper,Rect2(512*(id-52)+2,6,508,1008),tint)
+		var badge=Color("8c1229" if id==52 else "112236",alpha)
+		box(Rect2(-35,-44,23,39),badge,GOLD,3)
+		label("紅" if id==52 else "黑",-35,-28,23,15,IVORY)
+		label("王",-35,-11,23,15,GOLD)
+	else:
+		var art=app.paper(id)
+		if art:
+			var rect=Rect2(0,0,art.get_width(),art.get_height()) if id==51 else Rect2(rank*184,suit*236,184,236)
+			draw_texture_rect_region(art,paper,rect,tint)
+		var face=["3","4","5","6","7","8","9","10","J","Q","K","A","2"][rank]
+		var ink=alpha if valid else alpha*.55
+		draw_string(app.font,Vector2(-34,-23),face,HORIZONTAL_ALIGNMENT_CENTER,26,22,Color(c,ink))
+		image(EMBLEM[suit],Rect2(-28,-21,16,16),Color(1,1,1,ink))
+		if seal:tile("device-sigils",4,4,suit,Vector2(-21,1),15)
 	if hint!="":
 		var edge=Color(GUIDE[hint],alpha)
 		draw_rect(Rect2(-36,-45,4,90),edge)
 		draw_rect(Rect2(-32,-45,4,90),Color(edge,.32*alpha))
 	if selected:
 		box(paper.grow(2),Color.TRANSPARENT,accent,5,3)
-		box(paper.grow(4),Color.TRANSPARENT,IVORY,6,1)
+		box(paper.grow(4),Color.TRANSPARENT,Color("ffde74"),6,3)
+		box(paper.grow(6),Color.TRANSPARENT,IVORY,6,1)
+		if not app.reduce:
+			var x=sin(5.*t+slot*.18)*31.
+			draw_line(Vector2(x-8,-51),Vector2(x+8,-51),IVORY,3.)
+			draw_line(Vector2(x,-57),Vector2(x,-45),IVORY,2.)
+	if slot>=0 and not app.pad:
+		var key="1234567890RTY"[slot]
+		box(Rect2(-34,22,20,21),Color("30201b",alpha*.83),Color(GOLD,alpha),4)
+		label(key,-34,38,20,15,Color(IVORY,alpha))
 	draw_set_transform(Vector2.ZERO)
 
 func over_object(pos):
@@ -491,16 +681,16 @@ func over_object(pos):
 			if absf(a[0]-pos.x)<55 and a[1]>pos.y-63:return true
 	return false
 
-# Match the web cap of 90 * .78 px at 1080p. Maintain that logical size
-# above 1080p so the corner ranks remain legible on a higher-density display.
+# Leave the original engravings intact. Raise the card size by hand count.
 func hand_scale():
 	var pixel_scale=clampf(get_window().size.y/720.,1.,1.5)
-	return minf(1280*.063,90./pixel_scale)*.78/72.
+	var n=g.hand.size()
+	return minf(1280*.063,90./pixel_scale)*.78/72.*(1.30 if n<=9 else 1.25 if n<=11 else 1.20)
 
 func hand_position(k,frac,n):
 	var scale=hand_scale()
-	var dx=minf(42,332./maxf(1,n-1))
-	return Vector2(1025+app.margin+k*dx,700-scale*(53+13*(1-frac*frac)))
+	var dx=minf(49,361./maxf(1,n-1))
+	return Vector2(1024+app.margin+k*dx,706-scale*(53+13*(1-frac*frac)))
 
 func hand():
 	var age=t-g.release.time if g.release else 1.
@@ -509,7 +699,7 @@ func hand():
 		var k=i-(g.hand.size()-1)*.5
 		var frac=k/maxf(1.,(g.hand.size()-1)*.5)
 		var pos=hand_position(k,frac,g.hand.size())
-		if v[1]:pos.y-=19
+		if v[1]:pos.y-=29
 		var hot=hit_area(Rect2(pos-Vector2(36,50)*hand_scale(),Vector2(72,105)*hand_scale()),"select",i)
 		var focus=(app.pad and app.cursor==i) or (not app.pad and hot and (app.pointing.x<pos.x+2 or i+1==g.hand.size()))
 		if focus:pos.y-=8
@@ -519,7 +709,9 @@ func hand():
 			opacity*=.32+.68*f
 			pos.y+=8*(1.-f)
 			if f>0 and f<1:glint(pos+Vector2(-19,-24),23,Color(IVORY,sin(f*PI)*.65))
-		card(int(v[0]),pos,frac*.145,opacity,v[1] or focus,v[2] or v[1],v[3],v[4])
+		card(int(v[0]),pos,frac*.145,opacity,v[1],v[2] or v[1],v[3],v[4],i,focus)
+		if v[1] and g.type:
+			glint(pos+Vector2(-14,-46),14,Color(1.,.94,.61,.79 if app.reduce else .69+.26*sin(t*8.)))
 	if not g.release or app.reduce:return
 	var total=g.release.hand.size()
 	for i in total:
@@ -535,7 +727,7 @@ func hand():
 			continue
 		var u=clampf((age-index*(.035 if g.release.get("type")=="straight" else .014))/.39,0,1)
 		var lift=22 if absf(g.player[0]-pos.x)<91 else 48
-		pos.y-=19+lift*smoothstep(0,.78,u)
+		pos.y-=29+lift*smoothstep(0,.78,u)
 		if u>=1. or over_object(pos):continue
 		var alpha=1.-smoothstep(.14,1.,u)
 		card(id,pos,frac*.145,alpha)
@@ -729,7 +921,11 @@ func battle():
 				if v[3]!="":
 					s="跟光揀"+app.db.spells[v[3]].name+"   ·   %d MP"%app.db.spells[v[3]].cost
 					break
-		label(app.db.spellMaterials[int(g.mask)].name+"   ·   "+s,409,105,462,17,pigment(g.mask))
+		if g.get("joker")==2:
+			s="雙王夜宴   ·   2 MP   ·   清彈並轟擊全場" if g.hintCards.size()==2 else "黑王反噬   ·   1 MP   ·   吞彈反擊"
+		elif g.get("joker")==1 and not g.type:s="紅王   ·   加入普通牌補成牌型"
+		else:s=app.db.spellMaterials[int(g.mask)].name+"   ·   "+s
+		label(s,409,105,462,17,IVORY)
 		label("   ".join(g.hintCards)+("   +%d%%"%roundi(100*g.ratioBonus) if g.ratioBonus else ""),377,136,526,15,IVORY)
 	if g.slow:
 		label("慢速   × 0.5",869,80,150,16,AQUA)
@@ -775,10 +971,18 @@ func battle():
 		label("自動" if g.role==1 else "%d/%d"%[g.charge,g.cap],1216+app.margin,84,47,14,AQUA)
 	shortcut(105,"extra","E",g.extra if g.extra else "未裝備第二技能",6 if g.extra else 11,g.extraWait)
 	if g.role>=2 and g.chargeWait>0:label("%.1f"%g.chargeWait,1163+app.margin,45,41,15,GOLD)
-	if g.projector:shortcut(191,"field","R","元素力場",5,g.zoneWait)
+	if g.projector:shortcut(191,"field","G","元素力場",5,g.zoneWait)
 	if app.assist:shortcut(279,"assist","F","一鍵出牌",2,g.cool)
 	shortcut(368,"find","C","找牌型",4)
 	shortcut(457,"cancel","X","取消選牌",12)
+	var run=app.driver.rules.v_game
+	var pulse=run.get("runePulse")
+	if pulse and t-pulse.time<1.1:
+		for idx in pulse.slots:
+			var spot=Vector2(65+42*idx-app.margin,596)
+			glint(spot,29,Color(GOLD,.48))
+			sigil(run.augments[idx].iconIndex,spot,32)
+			label(["+4%","+6%","+10%"][idx],spot.x-20,spot.y-22,40,13,GOLD)
 	if g.type:label("左鍵施法   ·   右鍵取消" if g.aim else "SPACE   瞄準",770+app.margin,552,390,16,AQUA)
 	var current=app.driver.rules.v_game.siege
 	var remaining=(current.get("protectUntil") if g.role==1 else current.get("phaseEnd") if g.role==2 else null)
@@ -923,7 +1127,8 @@ func gear_icon(a,pos,w):
 	draw_equipment(a[2],a[4],a[5],pos,w)
 
 func sigil(index,pos,w):
-	if index in [44,45]:tile("siege-legends",2,1,index-44,pos,w)
+	if index>=46:tile("sigils",5,4,index-46,pos,w)
+	elif index in [44,45]:tile("siege-legends",2,1,index-44,pos,w)
 	elif index>=32:tile("treasury",6,4,index-32,pos,w)
 	elif index>=20:tile("device-sigils",4,4,index-20,pos,w)
 	else:tile("augment-sigils",4,5,index,pos,w)
@@ -1104,3 +1309,15 @@ func card_shards(p,id,u):
 			3:
 				var pt=base+Vector2(26.*u,-12.*u)
 				draw_arc(pt,6.+12.*k,u*4.,u*4.+2.2,9,Color(c,alpha),1.5,true)
+
+func joker_guide():
+	for i in 3:
+		var x=126+347*i
+		var c=[Color("ff8c78"),AQUA,GOLD][i]
+		box(Rect2(x,234,333,330),Color("161424"),c,9)
+		glint(Vector2(x+166,325),84,Color(c,.27))
+		for j in ([0,1] if i==2 else [i]):
+			var dx=(j-.5)*91. if i==2 else 0.
+			draw_texture_rect_region(app.texture("masks"),Rect2(x+122+dx,251,88,138),Rect2(512*j+1,1,510,1022))
+		label(["紅王 · 百搭","黑王 · 1 MP","雙王夜宴 · 2 MP"][i],x+5,425,323,22,c)
+		copy(["搭配一至四張普通牌，自動補成合法牌型，按完成牌型扣費。紅王不能單打。","吞掉全場敵彈，反擊最前 1＋吞彈數名敵人，傷害 18＋每發 10，最多計 6 發。","兩王同出，清彈後對全場造成 86＋每發 10 傷害，最多計 6 發。可用幻面詭術強化。"][i],Rect2(x+21,443,291,112),16,IVORY)

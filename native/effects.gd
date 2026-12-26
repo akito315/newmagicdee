@@ -31,6 +31,7 @@ func update_state(state):
 func _draw():
 	if not g.has("player"):return
 	if sky:
+		if app.driver.rules.v_game:eclipse(app.driver.rules.v_game)
 		# Additive storms share one exposure budget. Weight their actual
 		# fades so a storm entering or leaving never pops the others.
 		var light=0.
@@ -39,6 +40,7 @@ func _draw():
 		for f in g.fields:weather(f,exposure)
 	for f in g.spells:
 		if (f[0] in ["royal","flush"])==sky:spell(f)
+	var particle_budget=2 if app.frugal else 7
 	for hit in g.sparks:
 		if bool(hit[7])!=sky:continue
 		var age=hit[3]
@@ -50,6 +52,9 @@ func _draw():
 		if age<.18:glint(p,20,Color(c,.65*(1.0-age/.18)))
 		if age>=hit[6] and u<1.:
 			var q=p+Vector2.RIGHT.rotated(hit[5])*sin(PI*u)*6.0
+			if not hit[4] and particle_budget>0:
+				particle_budget-=1
+				ejecta(q,m,u,hit[5]+q.x*.1,54.)
 			var k=smoothstep(0,.27,u)
 			bloom(m,q,scale*(.22+.8*k),age-hit[6],.84*(1-smoothstep(.52,1,u)))
 			if not hit[4] and not app.frugal:crown(m,q,scale*1.16,age-hit[6],.66)
@@ -157,6 +162,7 @@ func spell(f):
 	var seed=f[8]
 	var c=pigment(m)
 	if a.is_empty():
+		if not f[10]:ejecta(q,m,u,seed,clampf(f[9]*1.2,32.,105.))
 		bloom(m,q,maxf(50,f[9]*2.1),age,strength)
 		if p.distance_to(q)>70:flow(m,p,q,23,age,.6*strength)
 		return
@@ -414,3 +420,64 @@ func prepare_gale(seed_value):
 				if next.y<109. or next.y>384.:u.y=signf(248.-p.y)*maxf(.45,absf(u.y))
 			speeds[j]=u.normalized()
 			positions[j]=(p+speeds[j]*(14.7+j*.85)).clamp(Vector2(185,109),Vector2(1095,384))
+
+# Depth, height, launch velocity and drag are evaluated at the same age
+# as the 30-frame atlas. No additional scheduling, hit tests or gameplay RNG.
+func ejecta(at:Vector2,mask:int,u:float,phase:float,radius:float):
+	if u<=0. or u>=1. or app.reduce:return
+	var tint=pigment(mask)
+	var mix=mask&(mask-1)
+	var count=5 if app.frugal else (15 if mix else 10)
+	var drift=Vector3(0.,0.,0.)
+	if mask&8:drift.x=17.
+	if mask&1:drift.z=22.
+	for j in count:
+		var progress=clampf(u*1.18-fposmod(j*.271,.18),0.,1.)
+		if progress<=0. or progress>=1.:continue
+		var spin=phase+2.4*j+(.94*progress if mask&8 else 0.)
+		var dir=Vector3(cos(spin),sin(spin),0.)
+		var fan=dir*radius*(.57+.41*sin(2.8*j+.32*phase))
+		var height=(20.+14.*sin(phase+7.*j))*(1.23 if mix else 1.)
+		var pos=fan*(1.-pow(1.-progress,2.))+drift*progress
+		pos.z+=height*4.*progress*(1.-progress)
+		var vel=fan*2.*(1.-progress)+drift
+		vel.z+=height*4.*(1.-2.*progress)
+		var spot=at+Vector2(pos.x,pos.y*.52-pos.z)
+		var a=smoothstep(.0,.1,progress)*(1.-smoothstep(.42,1.,progress))
+		var ray=Vector2(vel.x,.52*vel.y-vel.z).normalized()
+		var weight=clampf(1.+pos.y*.007,.58,1.6)
+		var extent=(3.+float(j%4))*weight
+		if mask&4:
+			var width=ray.orthogonal()*2.*weight
+			draw_colored_polygon(PackedVector2Array([spot+ray*extent,spot+width,spot-ray*extent,spot-width]),Color(tint,a*.8))
+		else:draw_line(spot-ray*extent,spot,Color(tint,a*.81),1.3*weight,true)
+		if j%3==0:glint(spot,9.*weight,Color(tint,a*.65))
+		draw_circle(spot,weight,Color(tint.lightened(.63),a),true,-1,true)
+
+func eclipse(data):
+	var pulse=data.get("maskFlash")
+	if not pulse:return
+	var u=(t-pulse.time)/.93
+	if u<0 or u>=1:return
+	var n=2 if pulse.dual else 1
+	var core=Vector2(640.,248.)
+	var amount=smoothstep(0.,.19,u)*(1.-smoothstep(.47,1.,u))
+	for i in n:
+		var col=Color("ff585a" if i else "61cfff")
+		var dir=1. if i else -1.
+		var d=0. if app.reduce else 305.*(1.-smoothstep(0.,.37,u))
+		var point=core+Vector2(dir*d,-52.*sin(PI*u))
+		glint(point,165.,Color(col,amount*.68))
+		if not app.reduce:
+			for k in 3:
+				var v=u-k*.06
+				if v<=0 or v>.8:continue
+				draw_set_transform(point,dir*.31,Vector2(1.,.35+.05*k))
+				draw_arc(Vector2.ZERO,26.+147.*v,dir*u*8.,dir*u*8.+4.1,44,Color(col,amount*.43),2.2,true)
+				draw_set_transform(Vector2.ZERO)
+	if u>.24:
+		var v=(u-.24)/.76
+		for j in (8 if pulse.dual else 4):
+			var end=Vector2(210.+fposmod(351.*j,855.),93.+fposmod(j*219.,310.))
+			flow(1 if pulse.dual and j%2 else 10,core,core.lerp(end,smoothstep(0.,.38,v)),46,u*.93,.78*amount)
+		ejecta(core,15 if pulse.dual else 10,v,1.8,263.)

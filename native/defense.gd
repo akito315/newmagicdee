@@ -6,6 +6,12 @@ extends "res://battle_types.gd"
 # p_ arguments are explicit and from_ values are captured by Callable.bind.
 
 
+const Bazaar=preload("res://bazaar.gd")
+var counter=0
+var marked=-1
+func can_inscribe(i):return Bazaar.allowed(self,i)
+func inscribe(_grade,i):Bazaar.acquire(self,i)
+
 var deal = preload("res://deal.gd").new()
 var v_CAST_LIMIT
 var v_H
@@ -403,6 +409,7 @@ func _init():
 
 	v_rewards = (_items(v_strategyRewards) + [{"name": "倍化術式", "icon": 18, "legendaryOnly": true, "describe": part_campaign_205855, "available": part_campaign_206058, "apply": part_campaign_206101}, {"name": "法術連擊", "icon": 0, "legendaryOnly": true, "describe": part_campaign_206351, "available": part_campaign_206401, "apply": part_campaign_206433}, {"name": "時輪刻印", "icon": 0, "legendaryOnly": true, "describe": part_campaign_206533, "available": part_campaign_206578, "apply": part_campaign_206632}, {"name": "魔力泉源", "icon": 1, "describe": part_campaign_206993, "apply": part_campaign_207062}, {"name": "連詠刻印", "icon": 2, "describe": part_campaign_207213, "apply": part_campaign_207266}, {"name": "護身藥囊", "icon": 6, "describe": part_campaign_207361, "apply": part_campaign_207441}, {"name": "城門補給站", "icon": 5, "describe": part_campaign_207536, "apply": part_campaign_207607}, {"name": "遊擊步法", "icon": 7, "describe": part_campaign_207769, "apply": part_campaign_207817}, {"name": "擴域符", "icon": 16, "describe": part_campaign_207929, "apply": part_campaign_208003}, {"name": "城防工事", "icon": 9, "describe": part_campaign_208131, "apply": part_campaign_208184}, {"name": "冰之書", "icon": 8, "describe": part_campaign_208373, "available": part_campaign_208436, "apply": part_campaign_208462}, {"name": "戰塔", "icon": 10, "describe": part_campaign_208518, "apply": part_campaign_208539}, {"name": "炮塔", "icon": 11, "describe": part_campaign_208593, "apply": part_campaign_208614}, {"name": "聚能", "icon": 17, "describe": part_campaign_208669, "apply": part_campaign_208695}] + _items(v_deviceRewards) + _items(v_treasuryRewards) + _items(v_duoRewards))
 
+	Bazaar.install(self)
 	v_shopSlots = _keys(v_slotLabels)
 	v_shopPrices = {"普通": 12, "精良": 24, "稀有": 42, "史詩": 70, "傳說": 140}
 	v_shopSlot = "weapon"
@@ -1130,6 +1137,7 @@ func v_dispelBarrage():
 			continue
 		if (_ok(v_e.get("shooter")) and (((not _same(v_e.get("aimAngle"), null)) or _ok(v_e.get("lockedFan"))) or (_value(v_e.get("shot")) <= _value((0.72 if _ok(v_e.get("boss")) else 0.55))))):
 			v_e["aimAngle"] = null
+			v_e["gateShot"]=false
 			v_e["lockedFan"] = null
 			v_e["shot"] = (1.2 if _ok(v_e.get("boss")) else (2.5 if _ok((_value(v_game.get("wave")) < _value(3))) else 1.6))
 		if ((_ok(v_e.get("telegraph")) and _ok(_has(v_rangedArts, v_e.get("skin")))) and (not _ok(v_e.get("telegraph").get("bite")))):
@@ -2430,6 +2438,7 @@ func part_sealFor_82076(p_c, from_index):
 	return (_same(p_c.get("element"), from_index))
 
 func v_sealFor(p_card: Variant = null):
+	if p_card.id>=52:return false
 	var v_index = p_card.get("element")
 	if (not _ok(_read(v_game.get("devices").get("levels"), _read(_read(v_deviceDesigns, v_index), 0)))):
 		return false
@@ -2949,7 +2958,23 @@ func v_siegeBehavior(p_e: Variant = null, p_blind: Variant = null, p_barrier: Va
 func v_bossPattern(p_e: Variant = null):
 	return (v_splitFan if _ok((_value(p_e.get("hp")) < _value((_value(p_e.get("maxHp")) * 0.5)))) else v_bossFan)
 
+# One scheduled lob replaces the normal volley. The same mortar queue drives
+# the warning, flight, interception and map-wide dispel, including saved runs.
+func lock_target(e):
+	e.gateShot=false
+	if e.skin in [1,7,11] and v_game.wave>=4 and not e.get("boss") and not e.get("pack") and e.y<v_WALL_TOP-115 and v_game.time>=v_game.get("nextSiegeLob",0.) and not v_nearestFort(e,250):
+		e.gateShot=true
+		v_game.nextSiegeLob=v_game.time+maxf(4.8,9.-v_game.wave*.07)
+		return atan2(v_WALL_TOP-8.-e.y,v_W*.5-e.x)
+	return v_enemyAim(e)
+
 func v_planVolley(p_e: Variant = null, p_angle: Variant = null):
+	if p_e.get("gateShot"):
+		p_e.gateShot=false
+		p_e.releaseBearing=atan2(v_WALL_TOP-p_e.y,v_W*.5-p_e.x)
+		v_game.mortars.append({"gate":true,"source":p_e,"origin":{"x":p_e.x,"y":p_e.y},"start":v_game.time,"delay":.62,"x":v_W*.5,"y":v_WALL_TOP-8.,"damage":3+int(v_game.wave/20),"r":42.,"element":p_e.element})
+		v_sounds.append(["siege_lob",clampf((p_e.x-640.)/512.,-1.,1.)])
+		return []
 	if ((_same(p_e.get("skin"), 7)) or (_same(p_e.get("skin"), 13))):
 		var v_n = (2 if _ok((_same(p_e.get("skin"), 7))) else (4 if _ok((_value(p_e.get("hp")) < _value((_value(p_e.get("maxHp")) * 0.5)))) else 3))
 		var v_i = 0
@@ -2968,7 +2993,7 @@ func v_planVolley(p_e: Variant = null, p_angle: Variant = null):
 
 # Preview and firing read exactly the same locked pattern. No scheduling on read.
 func volley_offsets(p_e):
-	if p_e.skin==7:return []
+	if p_e.skin==7 or p_e.get("gateShot"):return []
 	if _ok(p_e.get("boss")):
 		return (_last if _test(p_e.get("lockedFan")) else v_bossPattern(p_e))
 	if ((_ok(p_e.get("captain")) or _ok(p_e.get("rare"))) or (((_value(v_game.get("wave")) >= _value(4)) and (not _ok(p_e.get("pack")))) and (_same(p_e.get("skin"), 1)))):
@@ -2985,6 +3010,9 @@ func part_updateVolleys_101912(p_b):
 	_invoke(v_soundscape.get("play"), [("splash" if _ok((_same(p_b.get("element"), 1))) else "collapse")])
 	_write(v_queueBattleSpell(p_b, p_b, "pair", p_b.get("element"), (_bits(1) << _bits(p_b.get("element"))), false, p_b.get("r")), "hostileShot", true)
 	var v_fort = v_nearestFort(p_b, p_b.get("r"))
+	if p_b.get("gate") and not v_fort:
+		v_gateHit(p_b.damage,p_b)
+		return false
 	if _ok(v_fort):
 		v_shotEnd(v_fort, p_b.get("element"), (_value(p_b.get("x")) - _value(p_b.get("origin").get("x"))), (_value(p_b.get("y")) - _value(p_b.get("origin").get("y"))), 84)
 		v_registerContact(v_fort, (_bits(1) << _bits(p_b.get("element"))), false, null, true)
@@ -3151,7 +3179,7 @@ func v_scoreTier(p_type: Variant = null):
 		v_t["penalty"] = false
 
 func part_drawWeighted_106547(p_c):
-	return (_same(p_c.get("element"), v_game.get("bias")))
+	return p_c.id<52 and (_same(p_c.get("element"), v_game.get("bias")))
 
 func v_drawWeighted(p_deck: Variant = null):
 	if (_same(v_game.get("bias"), null)):
@@ -3163,14 +3191,14 @@ func v_drawWeighted(p_deck: Variant = null):
 	var v_target = (v_runRandom() * _plus(_length(p_deck), (v_count * (v_w - 1))))
 	var v_i = (_length(p_deck) - 1)
 	while (_value(v_i) >= _value(0)):
-		v_target -= (v_w if _ok((_same(_read(p_deck, v_i).get("element"), v_game.get("bias")))) else 1)
+		v_target -= (v_w if part_drawWeighted_106547(p_deck[v_i]) else 1)
 		if (_value(v_target) <= _value(0)):
 			return _read(_splice(p_deck, v_i, 1), 0)
 		v_i -= 1
 	return _pop(p_deck)
 
 func part_biasText_106947(p_c):
-	return (_same(p_c.get("element"), v_game.get("bias")))
+	return p_c.id<52 and (_same(p_c.get("element"), v_game.get("bias")))
 
 func v_biasText():
 	if (_same(v_game.get("bias"), null)):
@@ -3987,7 +4015,7 @@ func separate_ground(enemies:Array,dt:float):
 					if e.y<172. and v_mapChapter()==0 and (origin-v_terrainX(767))*(x-v_terrainX(767))<0:continue
 					if absf(v_avoidRidge(e,x,bounds.lo,bounds.hi)-x)>.001:continue
 					if target==origin or absf(x-origin)<absf(target-origin):target=x
-				var movement=84. if now-e.get("arrivedAt",-10.)<.05 else 130.*dt
+				var movement=84. if now-e.get("arrivedAt",-10.)<.05 else 140.*dt
 				e.x=move_toward(origin,target,movement)
 		if not buckets.has(band):buckets[band]=[]
 		buckets[band].append(e)
@@ -4009,6 +4037,7 @@ func v_gateHit(p_amount: Variant = null, p_point: Variant = null):
 	return true
 
 # Render events live for one outer frame, outside the serialised game.
+const Mouth=preload("res://ingress.gd")
 var ground_entries:Array[Vector3]=[]
 
 func v_prepareArrival(p_first: Variant = null):
@@ -4019,18 +4048,7 @@ func v_prepareArrival(p_first: Variant = null):
 		var v_e = _read(v_game.get("enemies"), v_j)
 		v_e["entrant"] = true
 		v_e["arrivedAt"]=v_game.time
-		if (not _ok(v_airborne(v_e))):
-			var v_flank = (_value(abs((_value(v_e.get("x")) - (v_W / float(2))))) / float(((v_RIGHT - v_LEFT) * 0.5)))
-			var v_base = v_groundStart(v_e)
-			v_e["y"] = _plus(_plus(v_base, max(0, (_value(v_e.get("y")) - 26))), (((62 * v_flank) * v_flank) if _ok((_value(v_mapChapter()) >= _value(3))) else 0))
-		var u_132186 = v_entryBounds(v_e)
-		var v_lo = _read(u_132186, "lo")
-		var v_hi = _read(u_132186, "hi")
-		var v_mid = (v_W / float(2))
-		v_e["x"] = clamp(_plus(v_mid, (_value((_value(v_e.get("x")) - v_mid)) * _value((((v_mid - v_lo) / float((v_mid - v_LEFT))) if _ok((_value(v_e.get("x")) < _value(v_mid))) else ((v_hi - v_mid) / float((v_RIGHT - v_mid))))))), v_lo, v_hi)
-		v_constrainEntry(v_e)
-		if not v_airborne(v_e):
-			ground_entries.append(Vector3(v_e.x,v_e.y,v_game.time))
+		Mouth.place(self,v_e)
 		if _ok(v_log.get("delta")):
 			v_e["maxHp"] = _write(v_e, "hp", max(1, roundi((_value((_value(v_e.get("maxHp")) * _value(_plus(100, v_log.get("delta"))))) / float(100)))))
 		v_j += 1
@@ -4234,6 +4252,7 @@ func part_campaign_138055(arg0, p_i):
 	return _combine([{"passive": v_passive, "name": v_name, "effect": v_effect}, v_stats, {"treasury": _plus(p_i, 12), "rarity": _read(["普通", "精良", "稀有", "史詩"], _mod(p_i, 4)), "slot": _read(["weapon", "armor", "charm"], floori((p_i / float(4))))}])
 
 func v_rewardFamily(p_o: Variant = null):
+	if p_o.has("category"):return Bazaar.FAMILIES[p_o.category]
 	if _ok(p_o.get("family")):
 		return p_o.get("family")
 	if _ok(_includes(["戰塔", "炮塔", "城防工事", "城門補給站", "戰地工箱"], p_o.get("name"))):
@@ -4961,6 +4980,7 @@ func v_freshDeck():
 			_push(v_cards, [{"id": _plus(((v_rank - 3) * 4), v_element), "rank": v_rank, "element": v_element}])
 			v_element += 1
 		v_rank += 1
+	for id in [52,53]:v_cards.append(Masks.physical(id))
 	v_shuffle(v_cards)
 	return v_cards
 
@@ -4990,6 +5010,11 @@ func part_handType_162363(p_rank, p_i, from_ranks):
 
 func v_handType(p_cards: Variant = null):
 	var v_count = _length(p_cards)
+	if v_count and p_cards.any(func(c):return c.id>=52):
+		if p_cards.any(func(c):return c.id==53):
+			if v_count==1:return "single"
+			return "pair" if v_count==2 and p_cards.any(func(c):return c.id==52) else null
+		return Masks.resolve(p_cards).back().get("wild")
 	if (_same(v_count, 1)):
 		return "single"
 	if ((_value(v_count) < _value(2)) or (_value(v_count) > _value(5))):
@@ -5018,6 +5043,8 @@ func part_rankBonus_162903(p_c):
 	return p_c.get("rank")
 
 func v_rankBonus(p_cards: Variant = null, p_type: Variant = null):
+	if Masks.black(p_cards):return 0.
+	p_cards=Masks.resolve(p_cards)
 	if p_type == null: p_type = v_handType(p_cards)
 	if (not _ok(p_type)):
 		return 0
@@ -5081,8 +5108,10 @@ func v_startGame(p_role: Variant = null):
 		return null
 	_invoke(v_strideArt, [p_role])
 	_invoke(v_resizeBattlefield, [true])
-	v_game = {"player": {"x": (v_W / float(2)), "y": _plus(v_WALL_TOP, (((v_WALL_BOTTOM - v_WALL_TOP) * 60) / float(v_baseWalkway))), "hp": 100, "maxHp": 100, "mana": 6, "maxMana": 6, "speed": 218, "invulnerable": 0, "facing": 0, "walkPhase": 0, "moving": false}, "siege": v_freshSiege(p_role), "gate": 100, "gateFront": [], "hand": [], "handLimit": 9, "deck": v_freshDeck(), "discard": [], "hit": 0, "fatigue": [0, 0, 0, 0], "missTimer": 0, "hurtPenalty": 0, "manaTimer": 0, "speedFactor": 1, "playElapsedMs": 0, "playStartedMs": null, "castReadyMs": 0, "handReadyMs": 0, "castFeedbackUntilMs": 0, "manaRegen": 0, "castSpeed": 0, "ward": 0, "waveHeal": 0, "gateRepair": 0, "pickupHeal": 0, "time": 0, "campaignLimit": _length(v_waves), "wave": 0, "spawned": 0, "nextSpawn": 1.4, "intermission": null, "defeated": 0, "handsPlayed": 0, "damageTotals": Ledger.new(true, []), "runId": _join(_enumerate(_randoms(_zeros(4))), "-"), "devices": {"levels": {}, "evolved": Ledger.new(false, []), "travel": 0, "bountyKills": 0}, "enemies": [], "bullets": [], "particles": [], "casts": [], "spellCombo": false, "followUps": [], "drops": [], "xp": 0, "level": 1, "xpNeeded": 120, "levelsSinceHandGrowth": 0, "gold": 0, "regularKillsForCoin": 0, "packKillsForCoin": 0, "shards": 0, "shopStock": null, "augments": [], "rewards": [], "rangeBonus": 0, "areaBonus": 0, "power": 1, "hitDelay": 10, "message": "", "messageUntil": 0, "impact": 0, "firstCast": false}
+	v_game = {"player": {"x": (v_W / float(2)), "y": _plus(v_WALL_TOP, (((v_WALL_BOTTOM - v_WALL_TOP) * 60) / float(v_baseWalkway))), "hp": 100, "maxHp": 100, "mana": 6, "maxMana": 6, "speed": 218, "invulnerable": 0, "facing": 0, "walkPhase": 0, "moving": false}, "siege": v_freshSiege(p_role), "gate": 100, "gateFront": [], "hand": [], "handLimit": 8, "deck": v_freshDeck(), "discard": [], "hit": 0, "fatigue": [0, 0, 0, 0], "missTimer": 0, "hurtPenalty": 0, "manaTimer": 0, "speedFactor": 1, "playElapsedMs": 0, "playStartedMs": null, "castReadyMs": 0, "handReadyMs": 0, "castFeedbackUntilMs": 0, "manaRegen": 0, "castSpeed": 0, "ward": 0, "waveHeal": 0, "gateRepair": 0, "pickupHeal": 0, "time": 0, "campaignLimit": _length(v_waves), "wave": 0, "spawned": 0, "nextSpawn": 1.4, "intermission": null, "defeated": 0, "handsPlayed": 0, "damageTotals": Ledger.new(true, []), "runId": _join(_enumerate(_randoms(_zeros(4))), "-"), "devices": {"levels": {}, "evolved": Ledger.new(false, []), "travel": 0, "bountyKills": 0}, "enemies": [], "bullets": [], "particles": [], "casts": [], "spellCombo": false, "followUps": [], "drops": [], "xp": 0, "level": 1, "xpNeeded": 120, "levelsSinceHandGrowth": 0, "gold": 0, "regularKillsForCoin": 0, "packKillsForCoin": 0, "shards": 0, "shopStock": null, "augments": [], "rewards": [], "rangeBonus": 0, "areaBonus": 0, "power": 1, "hitDelay": 10, "message": "", "messageUntil": 0, "impact": 0, "firstCast": false}
 	v_game["camera"]=0.
+	v_game.seals=0
+	marked=-1
 	v_game["randomState"] = (_last if _test(_read(_randoms(_zeros(1)), 0)) else 1)
 	_invoke(v_checkpoint.get("begin"), [])
 	v_prepareStrategy()
@@ -5117,8 +5146,9 @@ func part_campaign_166422(p_card):
 	return _has(v_selected, p_card.get("id"))
 
 func part_campaign_166399():
-	return _filter(v_game.get("hand"), part_campaign_166422)
+	return Masks.resolve(_filter(v_game.get("hand"), part_campaign_166422))
 
+const Masks=preload("res://masks.gd")
 const HandIndex=preload("res://hand_index.gd")
 
 func v_listLegalGroups(hand: Array):
@@ -5192,7 +5222,10 @@ func v_refreshSelection():
 	var v_canPick = ((_value(v_selectionMana) >= _value(v_spells.get("single").get("cost"))) if _test((_value(_length(v_game.get("hand"))) > _value(0))) else _last)
 	v_findHandButton["disabled"] = (not _ok(v_canPick))
 	var v_mask = _reduce(v_game.get("hand"), part_refreshSelection_170913, 0)
-	var v_allowed = ((_value((_bits(1) << _bits(_length(v_game.get("hand"))))) - 1) if _ok(v_canPick) else 0)
+	var v_allowed = 0
+	if not v_mask and v_canPick:
+		for group in v_groupsForHand():
+			if v_spells[group.type].cost<=v_selectionMana:v_allowed|=group.mask
 	var v_hint = null
 	if _ok(v_mask):
 		v_allowed = 0
@@ -5270,7 +5303,7 @@ func intercept_without_target(chosen: Array):
 	if not pending_barrage():return v_reject("戰場暫時冇敵人")
 	var point={"x":v_game.player.x,"y":v_WALL_TOP-48.}
 	if chosen:
-		if v_fieldType(v_handType(chosen),chosen):return v_castAt(point,chosen)
+		if Masks.black(chosen) or v_fieldType(v_handType(chosen),chosen):return v_castAt(point,chosen)
 		return v_reject("只有敵彈 · 請選全場法術")
 	var group=Advice.intercept(self,v_groupsForFinder())
 	if group==null:return v_reject("沒有可用的全場法術")
@@ -5344,10 +5377,15 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 	if p_cards == null: p_cards = v_chosenCards.call()
 	if _ok(v_game.get("transition")):
 		return null
+	p_cards=Masks.resolve(p_cards)
 	var v_type = v_handType(p_cards)
 	var v_spell = _read(v_spells, v_type)
 	if (not _ok(v_spell)):
 		return v_reject("牌型未成立")
+	if Masks.black(p_cards):
+		if v_game.player.mana<v_spell.cost:return v_reject("Mana 不足")
+		if v_castStillCooling(true):return null
+		return Masks.unleash(self,p_cards)
 	var v_aim = v_aiming(v_spell, p_point)
 	if (not _ok(v_aim.get("legal"))):
 		return v_reject("超出施法範圍")
@@ -5381,6 +5419,7 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 	_bump(v_game, "handsPlayed", 1, false)
 	_invoke(v_soundscape.get("hero"), [("draw" if _ok((_same(_mod(v_game.get("handsPlayed"), 3), 2))) else "cast")])
 	v_scoreTier(v_type)
+	Bazaar.trigger(self,v_cast,v_type,p_cards)
 	v_cast["mapOnly"] = (_last if _test((_same(v_type, "royal"))) else (not _ok((not _ok(v_fieldType(v_type, p_cards))))))
 	_write(v_game.get("player"), "castMapOnly", v_cast.get("mapOnly"))
 	# A protected one-shot stays a one-shot even if its delayed copy
@@ -5397,6 +5436,7 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 	v_triggerHandDevices(v_cast, v_type, p_cards)
 	v_launchMagic(v_cast, v_type, p_cards, v_echoes)
 	_change(v_game.get("player"), "mana", "-=", v_spell.get("cost"))
+	Bazaar.after(v_game,v_cast,v_type)
 	v_treasureCast(v_cast, v_type, p_cards)
 	if _ok(v_game.get("hasResonance")):
 		if (((not _same(v_game.get("lastHandElement"), null)) and (not _same(v_game.get("lastHandElement"), v_element))) and (_value(v_game.get("time")) >= _value(v_game.get("resonanceReady")))):
@@ -5665,12 +5705,6 @@ func v_collect(p_drop: Variant = null):
 		if (_same(v_game.get("siege").get("role"), 1)):
 			v_puppetLevelUp()
 		_change(v_game, "xpNeeded", "+=", (24 if _ok((_value(v_game.get("level")) < _value(5))) else 32))
-		if (_value(v_game.get("handLimit")) < _value(13)):
-			_bump(v_game, "levelsSinceHandGrowth", 1, false)
-			if (_value(v_runRandom()) < _value((_value(v_game.get("levelsSinceHandGrowth")) / float(4)))):
-				_bump(v_game, "handLimit", 1, false)
-				v_game["levelsSinceHandGrowth"] = 0
-				deal.warm(v_game)
 		if ((_same(_mod(v_game.get("level"), 6), 0)) and (_value(v_game.get("level")) <= _value(18))):
 			var v_s = v_game.get("siege")
 			_bump(v_s, "tier", 1, false)
@@ -5938,7 +5972,7 @@ func v_update(p_dt: Variant = null):
 				if _ok(v_enemy.get("boss")):
 					v_enemy["lockedFan"] = v_bossPattern(v_enemy)
 				_invoke(v_soundscape.get("creature"), [v_enemy, "charge"])
-				v_enemy["aimAngle"] = v_enemyAim(v_enemy)
+				v_enemy["aimAngle"] = lock_target(v_enemy)
 				_invoke(v_soundscape.get("play"), ["charge", v_enemy.get("element")])
 			if (_value(v_enemy.get("shot")) <= _value(0)):
 				v_attack(v_enemy)
@@ -6070,6 +6104,8 @@ func v_update(p_dt: Variant = null):
 
 func v_launchNextWave(p_nextDelta: Variant = null):
 	v_beginNextWave(p_nextDelta)
+	Bazaar.grant(v_game)
+	v_game.mailCount=0
 	v_game["frontier"] = null
 	if (_same(_mod(v_game.get("wave"), 10), 0)):
 		v_enterChapter()
@@ -6253,6 +6289,7 @@ func part_displayReward_209371(p_option):
 	return _some(v_deviceEvolutions, part_displayReward_209401.bind(p_option))
 
 func part_displayReward_209734(p_option, from_rarity):
+	if p_option.has("grade"):return p_option.grade==from_rarity
 	return ((_last if _test((not _ok(p_option.get("purpleOnly")))) else (_same(from_rarity, 3))) if _test((_last if _test((not _ok(p_option.get("legendaryOnly")))) else (_same(from_rarity, 4)))) else _last)
 
 func part_displayReward_209896(p_option, from_canFinish, from_eligible):
@@ -6264,6 +6301,7 @@ func part_displayReward_211520(p_r):
 func part_displayReward_210878(from_source, from_option, from_label, from_color, from_potency, from_button, from_effect, from_iconIndex):
 	if ((not _same(v_mode, "reward")) or (not _ok(from_button.get("isConnected")))):
 		return null
+	if not part_displayReward_209268(from_option):return
 	v_game.erase("offer")
 	_push(v_game.get("augments"), [{"name": from_option.get("name"), "rarity": from_label, "color": from_color, "iconIndex": from_iconIndex, "skillRole": from_option.get("skillRole"), "effect": from_effect}])
 	_invoke(from_option.get("apply"), [from_potency])
@@ -6293,7 +6331,7 @@ func part_displayReward_209623(p__, p_slot, from_pending, from_source, from_opti
 	v_button["type"] = "button"
 	_write(v_button, "tint", v_color)
 	var v_effect = _invoke(v_option.get("describe"), [v_potency])
-	v_button.textContent = "%s\n%s\n%s"%[v_option.name,v_label,v_effect]
+	v_button.textContent = "%s\n%s · %s\n%s"%[v_option.name,v_label,Bazaar.FAMILIES[v_option.category],v_effect]
 	var v_iconIndex = (_last if _defined(v_option.get("icon")) else 19)
 	_prepend(v_button, [_invoke(v_augmentIcon, [v_iconIndex, v_option.get("skillRole")])])
 	var v_hint = _plus((_last if _test(v_recipeHint(v_option.get("name"))) else ""), v_resonanceHint(v_option.get("name"), true))
@@ -6315,6 +6353,7 @@ func v_displayReward(p_pending: Variant = null):
 	var v_source = (_last if _defined(_read(p_pending, "source")) else _shift(v_game.get("rewards")))
 	v_showPanel(("開局三選一" if _ok((_same(v_source, "opening"))) else "三選一增幅"), _plus(_read(v_rewardSources, v_source), " · 選擇一項增幅"), _plus(_plus("手牌上限 ", v_game.get("handLimit")), " 張"))
 	var v_options = _filter(v_rewards, part_displayReward_209268)
+	if p_pending and p_pending.picks.any(func(pick):return not part_displayReward_209268(v_rewards[pick.id])):p_pending=null
 	if (not _ok(p_pending)):
 		v_shuffle(v_options)
 	var v_picks = []
@@ -6371,6 +6410,9 @@ func v_openShop():
 	if (not _ok(_includes(["playing", "paused"], v_mode))):
 		return null
 	v_shopReturn = v_mode
+	counter=0
+	Bazaar.stock(self)
+	Bazaar.refine(self)
 	v_pendingTrade = ""
 	v_shopSlot = "weapon"
 	if (not _same(_read(v_game.get("shopStock"), "wave"), v_game.get("wave"))):
@@ -6384,6 +6426,9 @@ func v_openShop():
 	v_renderShop()
 
 func v_shopBack():
+	if v_game.get("draft") or v_game.market.get("attune"):
+		v_game.market.notice="請完成選擇，或略過餘下選項"
+		return
 	if _ok(v_pendingTrade):
 		v_pendingTrade = ""
 		return v_renderShop()
@@ -6545,14 +6590,23 @@ func v_resumeSlot():
 	if (not _ok(v_slot)):
 		return null
 	v_game = v_unpack(v_slot.get("nodes"))
+	# Add each missing physical mask to the spent pile once. Never disturb
+	# the current hand or silently reroll a reward from an older checkpoint.
+	var all_ids={}
+	for card in v_game.hand+v_game.deck+v_game.discard:all_ids[int(card.id)]=true
+	for id in [52,53]:
+		if not all_ids.has(id):v_game.discard.append(Masks.physical(id))
 	for f in v_game.siege.fields:
 		if not f.has("royal"): f.legacy = true
 	deal.warm(v_game)
 	v_resizeBattlefield()
+	marked=-1
 	v_selected = Ledger.new(false, v_slot.get("selected"))
 	v_renderHand()
 	v_measureIngress()
 	v_setMode("playing")
+	if v_game.get("draft") or v_game.get("market",{}).get("attune"):
+		return v_openShop()
 	if _ok(v_game.get("choosingElement")):
 		v_setMode("reward")
 		v_chooseConduit()
@@ -6652,6 +6706,9 @@ func v_input(p_cmd: Variant = null, p_r: Variant = null):
 	if (_same(v_a, "save")):
 		v_pendingSave = true
 		return null
+	if v_a=="market" and v_mode=="shop":return Bazaar.act(self,v_b)
+	if v_a=="order" and v_mode=="paused":return Bazaar.order(self,v_b)
+	if v_mode=="shop" and v_a=="choice" and (v_game.get("draft") or v_game.market.get("attune")):return
 	if ((_same(v_a, "choice")) and _ok(_includes(["reward", "equipment", "shop"], v_mode))):
 		var v_c = _read(v_byId("actions").get("children"), v_b)
 		if (_ok(v_c) and (not _ok(v_c.get("disabled")))):
@@ -6832,7 +6889,7 @@ func part_snapshot_230337(p_b):
 	return [p_b.get("x"), p_b.get("y"), p_b.get("r"), p_b.get("element"), atan2(p_b.get("vy"), p_b.get("vx")), p_b.get("birth",-1.), p_b.get("skin",-1)]
 
 func part_snapshot_230414(p_b, from_t):
-	return [p_b.get("x"), p_b.get("y"), p_b.get("r"), (_value(_plus(_plus(p_b.get("start"), p_b.get("delay")), 1.08)) - from_t), p_b.get("origin").get("x"), p_b.get("origin").get("y"),p_b.get("element",1)]
+	return [p_b.get("x"), p_b.get("y"), p_b.get("r"), (_value(_plus(_plus(p_b.get("start"), p_b.get("delay")), 1.08)) - from_t), p_b.get("origin").get("x"), p_b.get("origin").get("y"),p_b.get("element",1),p_b.get("gate",false)]
 
 func part_snapshot_230521(p_c, from_t):
 	return [p_c.get("target").get("x"), p_c.get("target").get("y"), p_c.get("mask"), (from_t - _value(p_c.get("start"))), (not _ok((not _ok(p_c.get("weak"))))), (_last if _test(p_c.get("dir")) else 0), (_last if _test(p_c.get("travel")) else 0), (not _ok((not _ok((_last if _test(p_c.get("weather")) else p_c.get("mapOnly"))))))]
@@ -6860,6 +6917,11 @@ func v_snapshot(p_r: Variant = null):
 		v_refreshSelection()
 	var v_mask = v_cardElementMask(v_chosen)
 	var v_ability = (_read(v_spells, v_type) if _ok(v_type) else null)
+	if Masks.black(v_chosen):
+		v_ability=v_spells.royal.duplicate()
+		v_ability.name="雙王夜宴" if v_chosen.size()==2 else "黑王反噬"
+		v_ability.cost=v_chosen.size()
+		v_mask=15 if v_chosen.size()==2 else 10
 	var v_field = (v_fieldType(v_type, v_chosen) if _ok(v_type) else null)
 	var instant = v_type=="flush" and protected_field(v_field)
 	var v_target = {"x": p_r.get("x"), "y": p_r.get("y")}
@@ -6883,10 +6945,11 @@ func v_snapshot(p_r: Variant = null):
 	v_message["shatter"]=v_g.get("dispel",[])
 	v_message["ghosts"]=v_s.get("fadingClones",[])
 	v_message["chargeWait"]=maxf(0,v_s.cloneReady-v_t)
+	v_message["joker"]=2 if Masks.black(v_chosen) else 1 if v_chosen.any(func(c):return c.id==52) else 0
 	v_message["ratioBonus"]=v_rankBonus(v_chosen,v_type) if v_type else 0
 	v_message["hintCards"]=[]
 	for card in v_chosen:
-		v_message.hintCards.append(v_elements[card.element].name+v_rankName.call(card.rank))
+		v_message.hintCards.append("黑王" if card.id==53 else "紅王" if card.id==52 and not card.get("wild") else ("紅王 → " if card.id==52 else "")+v_elements[card.element].name+v_rankName.call(card.rank))
 	var v_tele = []
 	var v_enemies = _map(v_g.get("enemies"), part_snapshot_227380.bind(v_t, v_tele))
 	# Sort draw copies only. Never change simulation order or retarget a spell.

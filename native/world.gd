@@ -13,15 +13,8 @@ var previous_wing=-1.
 
 # Doorway outline, rise of the flanks, luminous core and its chapter material.
 # Floor depths and origins come from the same immutable profiles as the spawns.
-const RIFTS=[
-	[26.,3.,"d3acff","7f3cee"],
-	[29.,8.,"acfffd","248fa9"],
-	[28.,6.,"ffe4ac","f24316"],
-	[52.,61.,"fce8ff","9a43ff"],
-	[48.,62.,"daffff","32cde7"],
-	[52.,64.,"fff4bf","ff921e"]
-]
-
+const Mouth=preload("res://ingress.gd")
+const RIFTS=Mouth.RIFTS
 func _ready():
 	for node in [backdrop,details,breach]:
 		node.show_behind_parent=true
@@ -67,17 +60,9 @@ func draw_details():
 # The approach slopes towards the viewer. Sample the full outer row at the
 # feet of the rearmost pack, including the body inset and row staggering.
 static func gate_rect(rules,chapter:int)->Rect2:
-	var style=RIFTS[chapter]
-	var rear=rules.v_floorProfiles[chapter][0][0]
-	var y=rear+(10 if chapter>=3 else 0)
-	var lane=rules.v_terrainLane(chapter,y+style[1]+(28 if chapter>=3 else 0),8)
-	var left=maxf(222.,lane.lo)
-	var right=minf(1145.,lane.hi)
-	return Rect2(left-22,y-style[0]-12,right-left+44,style[0]*2+style[1]+30)
-
+	return Mouth.gate_rect(rules,chapter)
 static func gate_y(rect:Rect2,chapter:int,x:float)->float:
-	var fraction=(x-rect.get_center().x)/(rect.size.x*.5-22.)
-	return rect.position.y+12.+RIFTS[chapter][0]+RIFTS[chapter][1]*fraction*fraction
+	return Mouth.gate_y(rect,chapter,x)
 
 func update_state(state):
 	super.update_state(state)
@@ -155,6 +140,7 @@ func draw_arrivals():
 
 func _draw():
 	if not g.has("player"):return
+	atmosphere()
 	draw_arrivals()
 	for x in [108,362,895,1174]:
 		var flame=Vector2(x,484)
@@ -356,6 +342,7 @@ func fence(s):
 	for i in 11:
 		var x=128.+(i+.5)*1024./11.
 		if age<.3 and not app.reduce and absf(x-s.get("fenceHitX",0))<93.:x+=sin(age*75.)*3.*(1.-age/.3)
+		if fall>0:fragments(Vector2(x,462),fall,5)
 		var state=2 if fall>.4 else 1 if fall>0 or app.driver.rules._has(s.chippedFence,i) else 0
 		tile("palisade",1,3,state,Vector2(x,462+fall*15.),96,68,Color(1,1,1,1.-fall),fall*(.28 if i%2 else -.28))
 	if g.fence>0:bar(Vector2(640,463),235,4,minf(g.fence/128.,1),GOLD)
@@ -365,6 +352,7 @@ func fallen(s):
 		var k=clampf((t-f.start)/.6,0.,1.)
 		var u=f.unit
 		var p=Vector2(u.x,u.y)
+		if f.kind in ["tower","cannon","turret"]:fragments(p,k,13)
 		var c=Color(1.,1.-.35*k,1.-.48*k,1.-k*k)
 		match f.kind:
 			"enemy":
@@ -446,3 +434,44 @@ func relics(data):
 	var watch=d.get("guard") and data.siege.get("charm") and data.siege.charm.get("passive")=="watch"
 	if watch or (d.get("crystal") and data.siege.get("armor") and data.siege.armor.get("passive")=="plate"):
 		glint(Vector2(g.player[0]+20,foot_y(g.player[1])-33),14,AQUA if watch else GOLD)
+
+# Keep the play surface fixed. Only non-interactive mist/embers have
+# independent depth and drift. The main layer stays below the telegraphs.
+const HAZE=["9189b1","67d3e0","ff9438","cb88ff","c8efff","ffb456"]
+func atmosphere():
+	var c=Color(HAZE[map_id])
+	var time=0. if app.reduce else t
+	for i in (3 if app.frugal else 7):
+		var phase=i*1.47+time*(.22+.04*(i%3))
+		var point=Vector2(85+((i*287)%1120)+58.*sin(phase),80+(67*i)%304+24.*cos(.7*phase))
+		draw_set_transform(point,sin(phase*.46)*.17,Vector2(2.65,.55))
+		glint(Vector2.ZERO,123.,Color(c,.054+.015*cos(phase)))
+	draw_set_transform(Vector2.ZERO)
+	for x in [108,362,895,1174]:
+		var p=Vector2(x,512)
+		draw_set_transform(p,0.,Vector2(1.34,.64))
+		glint(Vector2.ZERO,68.,Color(1.,.52,.22,.27+.031*sin(9.*time+x)))
+		draw_set_transform(Vector2.ZERO)
+	if app.reduce:return
+	for i in (13 if app.frugal else 42):
+		var z=.55+fposmod(i*.618,1.)
+		var age=fposmod(i*.233+time*(.146 if map_id==4 else .107)*z,1.)
+		var x=fposmod(i*197.-time*18.*z+11.*cos(i+age*TAU),1240.)+20.
+		var rising=map_id in [2,3,5]
+		var y=(451.-age*400. if rising else 45.+age*395.)
+		var k=sin(PI*age)
+		var at=Vector2(x,y)
+		if i%4==0:glint(at,8.*z,Color(c,.34*k))
+		draw_circle(at,1.17*z,Color(c.lightened(.24),.57*k),true,-1,true)
+
+func fragments(at:Vector2,u:float,count:int):
+	if app.reduce or u>=1. or u<0.:return
+	var a=1.-smoothstep(.55,1.,u)
+	for j in count:
+		var dir=Vector2.from_angle(2.4*j+at.x)
+		var footprint=at+dir*Vector2(53,21)*u*(.62+.4*sin(j*7.1))
+		var point=footprint+Vector2.UP*(27.+14.*cos(j*3.4))*4.*u*(1.-u)
+		draw_circle(footprint,2.,Color(0,0,0,.32*a))
+		var step=Vector2.from_angle(u*8.+j*3.)*(2.1+j%3)
+		draw_line(point-step,point+step,Color("5b3225",a),3.,true)
+		draw_line(point-step+Vector2.UP,point+step+Vector2.UP,Color("ffbf67",a),1.2,true)

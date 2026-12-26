@@ -15,7 +15,7 @@ DECK={
 }
 
 def assets():
-    stems="""ruined-pass chapter-2 chapter-3 chapter-4 chapter-5 chapter-6
+    stems="""masks seals sigils ruined-pass chapter-2 chapter-3 chapter-4 chapter-5 chapter-6
     raider archer void-bat void-wolf siege-ogre overlord invaders crown-clan crystal-clan
     flight-front flight-se flight-side flight-ne flight-back grounded
     title-lettering four-heroes-menu void-court menu-relics grimoire-deck wind-white-tiger fire water earth wind siege-legends

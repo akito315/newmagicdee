@@ -28,7 +28,7 @@ func run():
 			r.deal.advance(b,"flush" if high else "single")
 			var mask=0
 			for c in b.deck+b.hand+b.discard:mask|=1<<c.id
-			check(mask==(1<<52)-1 and b.hand.size()==k and b.deck.size()+b.discard.size()==52-k,"missing")
+			check(mask==(1<<54)-1 and b.hand.size()==k and b.deck.size()+b.discard.size()==54-k,"missing")
 			r.v_replaceHand()
 		print("actual ",k," / 12000 ", total," reached ",reached," high ",won," early ",r.deal.get(key)-before," streaks ",series)
 	r.release_run()
