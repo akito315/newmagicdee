@@ -5718,18 +5718,21 @@ func v_attack(p_enemy: Variant = null, p_lockedAngle: Variant = null, p_burst: V
 
 func v_enemyGold(p_enemy: Variant = null):
 	if _ok(p_enemy.get("boss")):
-		return 18
+		return 30
 	if _ok(p_enemy.get("captain")):
-		return 10
+		return 15
 	if _ok(p_enemy.get("rare")):
-		return 4
-	if _ok(p_enemy.get("pack")):
-		v_game["packKillsForCoin"] = _mod(_plus(v_game.get("packKillsForCoin"), 1), 20)
-		return (1 if _ok((_same(v_game.get("packKillsForCoin"), 0))) else 0)
-	if (_same(v_game.get("wave"), 0)):
+		return 6
+	var group = _ok(p_enemy.get("pack"))
+	if not group and v_game.wave == 0:
 		return 1
-	v_game["regularKillsForCoin"] = _mod(_plus(v_game.get("regularKillsForCoin"), 1), 4)
-	return (1 if _ok((_same(v_game.get("regularKillsForCoin"), 0))) else 0)
+	# Keep the two streaks across waves. A PC15 checkpoint can already have
+	# 15–19 small kills banked, so pay the quotient and carry the remainder.
+	var progress_key = "packKillsForCoin" if group else "regularKillsForCoin"
+	var quota = 15 if group else 3
+	var kills = int(v_game.get(progress_key, 0)) + 1
+	v_game[progress_key] = kills % quota
+	return floori(kills / float(quota))
 
 func v_defeat(p_enemy: Variant = null):
 	Atelier.note_defeat(v_game,p_enemy)
@@ -6174,10 +6177,15 @@ func v_update(p_dt: Variant = null):
 		return Atelier.offer_gift(self)
 	if (((((_value(v_game.get("spawned")) >= _value(_read(v_waves, v_game.get("wave")).get("count"))) and (not _ok(_length(v_game.get("enemies"))))) and (not _ok(_length(v_game.get("drops"))))) and (not _ok(_length(v_game.get("bullets"))))) and (not _ok(_length(v_game.get("mortars"))))):
 		if (_same(v_game.get("intermission"), null)):
+			# One award on a natural clear, before the next wave's shop opens.
+			# A saved intermission resumes past this edge. Test skips bypass it.
+			var opening_gold = 10 if v_game.wave < 3 else 0
+			v_game.gold += opening_gold
 			var v_quick = ((not _same(_read(v_waves, _plus(v_game.get("wave"), 1)).get("kind"), "boss")) if _test(((not _same(_mod(_plus(v_game.get("wave"), 1), 10), 0)) if _test(((_value(_plus(v_game.get("wave"), 1)) < _value(v_campaignLimit())) if _test((_value(v_game.get("wave")) >= _value(20))) else _last)) else _last)) else _last)
 			v_game["intermission"] = _plus(v_game.get("time"), (0.7 if _ok(v_quick) else 1.15))
 			var v_nextWave = _plus(v_game.get("wave"), 2)
 			var v_scout = (v_frontierScout(v_nextWave) if _ok(((_value(v_nextWave) <= _value(60)) if _test((_value(v_nextWave) > _value(40))) else _last)) else ("繁殖潮將至 · 留 MP，用圓陣守密集敵群" if _ok(_includes([5, 15], v_nextWave)) else ("下一波全員遠攻 · 留出橫移避彈的空間" if _ok(_includes([7, 12, 17], v_nextWave)) else ("領主將至 · 留意兩翼的破城兵" if _ok((_same(_mod(v_nextWave, 10), 0))) else "敵軍重整 · 準備下一手牌"))))
+			if opening_gold:v_scout="守城 +%d 金  ·  "%opening_gold+v_scout
 			v_showNotice(("裂縫正在閉合" if _ok((_value(v_nextWave) > _value(v_campaignLimit()))) else v_scout), 2.4)
 		if (_value(v_game.get("time")) >= _value(v_game.get("intermission"))):
 			if (_same(v_game.get("wave"), (v_campaignLimit() - 1))):

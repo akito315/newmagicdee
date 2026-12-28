@@ -50,6 +50,8 @@ func emblem(action,r):
 	draw_texture_rect(glyphs[action],r,false)
 
 func hit_area(r,action,arg=null):
+	# A draft keeps the real HUD visible. Only its cards own input and focus.
+	if g.get("mode")=="reward" and action not in ["choice","retry"]:return false
 	var hot=(app.nav==buttons.size()) if app.pad else r.has_point(app.pointing)
 	if action!="":buttons.append([r,action,arg])
 	return hot and action!=""
@@ -126,7 +128,12 @@ func _draw():
 	elif app.screen=="" and g.has("player"):
 		match g.mode:
 			"paused":paused()
-			"reward","equipment":watch_field()
+			"reward":
+				if app.central_draft():
+					battle(true)
+					draft_triptych()
+				else:watch_field()
+			"equipment":watch_field()
 			"shop":
 				if app.spoils:watch_field()
 				else:shop()
@@ -502,7 +509,95 @@ func fitted_copy(text,r,sz=16,col=IVORY,align=HORIZONTAL_ALIGNMENT_CENTER):
 	while sz>12 and app.font.get_multiline_string_size(text,align,r.size.x,sz,-1,flags).y>r.size.y:sz-=1
 	draw_multiline_string(app.font,r.position+Vector2(0,sz),text,align,r.size.x,sz,-1,col,flags)
 
-# Shared frontispiece for reward drafts and sealed shop packs.
+# Three self-contained, full-aspect illuminations. Shape the text once for
+# each offer, leaving separate space for recipes and the lower jewel.
+const DRAFT_CARD=Vector2(232,408)
+const DRAFT_INNER=176.
+var draft_snapshot=[]
+var draft_rows=[]
+
+func draft_paragraph(words:String,pt:int):
+	var paragraph=TextParagraph.new()
+	paragraph.width=DRAFT_INNER
+	paragraph.alignment=HORIZONTAL_ALIGNMENT_CENTER
+	paragraph.break_flags=TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE
+	if not words.is_empty():paragraph.add_string(words,app.font,pt)
+	return paragraph
+
+func prepare_draft_row(item,run):
+	var bits=item[0].split("\n")
+	var title=bits[0]
+	var rank=bits[1] if bits.size()>2 else ""
+	var body=bits[2] if bits.size()>2 else "\n".join(bits.slice(1))
+	var hint=" ".join(bits.slice(3)).strip_edges().trim_prefix("·").strip_edges()
+	if title in Weave.FIXED:rank+="   基傷×%.2f"%Weave.scale(run)
+	var family=Market.family(title)
+	var link=""
+	var pair=""
+	if item[1]:link="不可選擇"
+	elif family>=0:
+		link=Weave.MOTIFS[Weave.FINISH[family]]+"  ·  "+Market.CONDITIONS[family]
+		pair=Weave.synergy(run,title,family)
+	var available=110. if not pair else 93.
+	var gap=5. if hint else 0.
+	var detail
+	var recipe
+	var height=0.
+	for size in range(16,10,-1):
+		detail=draft_paragraph(body,size)
+		recipe=draft_paragraph(hint,clampi(size-1,11,14))
+		height=detail.get_size().y+gap+(recipe.get_size().y if hint else 0.)
+		if height<=available:break
+	var factor=minf(1.,available/maxf(1.,height))
+	return {"title":title,"rank":rank,"link":link,"pair":pair,"detail":detail,
+		"recipe":recipe if hint else null,"zoom":factor,"offset":(available-height*factor)*.5}
+
+func draft_triptych():
+	if not is_same(draft_snapshot,g.choices):
+		draft_snapshot=g.choices
+		draft_rows.clear()
+		selected_relic=-1
+		for item in draft_snapshot:
+			draft_rows.append(prepare_draft_row(item,app.driver.rules.v_game))
+	for i in 3:
+		var item=draft_snapshot[i]
+		var row=draft_rows[i]
+		var center=Vector2(640+(i-1)*(DRAFT_CARD.x+22.),360)
+		var rect=Rect2(center-DRAFT_CARD*.5,DRAFT_CARD)
+		var hot=hit_area(rect,"choice" if not item[1] else "",i)
+		if hot and selected_relic!=i:
+			selected_relic=i
+			select_changed=app.total_time
+		var ease=1. if app.reduce else smoothstep(0.,.13,app.total_time-select_changed)
+		var tint=DIM if item[1] else Color(item[2])
+		var x=center.x-DRAFT_INNER*.5
+		var y=rect.position.y
+		var focus_ink=Color("fff0bd") if hot else IVORY
+		# Local rim light only. No blackout, extra panel, header or instructions.
+		if hot:glint(rect.get_center(),DRAFT_CARD.x*.88,Color(GOLD,.40))
+		section("gothic-relics",RELIEF,rect,Color("837c78") if item[1] else Color(1.23,1.14,1.03) if hot else Color.WHITE)
+		var spot=Vector2(center.x,y+124.)
+		glint(spot,73,Color(tint,.46 if hot else .22))
+		if hot:
+			rose_window(spot,43.,Color(tint,.61),rhythm()*.14)
+			glint(Vector2(center.x,y+54.),23,Color(AMBER,.8))
+			glint(Vector2(center.x,y+375.),20,Color(tint,.82))
+		sigil(int(item[3]),spot,66.+(7.*ease if hot else 0.))
+		inscription(row.title,x,y+179.,DRAFT_INNER,20,focus_ink)
+		inscription(row.rank,x,y+199.,DRAFT_INNER,14,tint)
+		hairline(x,y+205.,DRAFT_INNER,Color(tint,.68))
+		draw_set_transform(Vector2(center.x-DRAFT_INNER*.5*row.zoom,y+209.+row.offset),0.,Vector2.ONE*row.zoom)
+		row.detail.draw(get_canvas_item(),Vector2.ZERO,SNOW)
+		if row.recipe:
+			row.recipe.draw(get_canvas_item(),Vector2(0,row.detail.get_size().y+5.),VELLUM)
+		draw_set_transform(Vector2.ZERO)
+		var foot=y+(323. if row.pair else 340.)
+		if row.link:
+			hairline(x+4.,foot-17.,DRAFT_INNER-8.,Color(BRASS,.63))
+			inscription(row.link,x,foot,DRAFT_INNER,14,RED if item[1] else AQUA)
+		if row.pair:inscription(row.pair,x,foot+17.,DRAFT_INNER,13,AMBER)
+
+# Sealed shop packs have their own actions and sold state.
 # Text begins below the reliquary and ends before the lower jewel.
 func reward_leaf(rect,hot,col,icon,title,rank,body,link,gear=null,sold=false):
 	var x=rect.position.x
@@ -841,7 +936,7 @@ func family_title(cat):
 
 func counter_art():
 	screen_print(true)
-	var next=int((g.wave-1)/3)*3+4
+	var next=Market.next_restock(g.wave)
 	var run=app.driver.rules.v_game
 	var left=HORIZONTAL_ALIGNMENT_LEFT
 	metal(KEEP,Vector2(112,81),101)
@@ -1066,7 +1161,7 @@ func equipment_shop():
 	var slot=r.v_shopSlot
 	var idx=r.v_shopSlots.find(slot)
 	var left=HORIZONTAL_ALIGNMENT_LEFT
-	var next=int((g.wave-1)/3)*3+4
+	var next=Market.next_restock(g.wave)
 	var restock="第 %d 波換貨"%next if next<=60 else "最後一批"
 	var now="第 %d 波     /     "%g.wave+restock
 	screen_print(true)
@@ -1295,6 +1390,7 @@ func _ready():
 		add_child(globe)
 
 func update_state(state):
+	update_restock(state)
 	accounting(state)
 	var watch=app.classic and app.screen=="home" and not app.reduce and not state.has("player") and DisplayServer.get_name()!="headless"
 	if watch and not classic_film:
@@ -1314,7 +1410,7 @@ func update_state(state):
 	var dt=state.get("time",0)-t
 	super.update_state(state)
 	for i in glass.size():
-		glass[i].visible=g.has("player") and g.mode=="playing" and app.screen==""
+		glass[i].visible=g.has("player") and app.screen=="" and (g.mode=="playing" or app.central_draft())
 		if not g.has("player"):continue
 		var fraction=clampf(g.player[8]/float(g.player[9]) if i==0 else g.mana/float(g.maxMana),0,1)
 		var snap=fresh or app.reduce or fraction==0 or dt<0
@@ -1435,7 +1531,43 @@ func field_rack(top):
 		bar(Vector2(x+112,top+25),142,2,fraction,ink)
 		top+=36
 
-func battle():
+# Watch the same rotation as both shop counters. Never roll merchandise or
+# spend the run's RNG on a notice. Suspend its real-time clock in menus and
+# cinematics. A restored snapshot cannot announce an already-open batch.
+const STOCK_DURATION=2.5
+var stock_age=STOCK_DURATION
+
+func update_restock(state):
+	if not state.has("player") or not g.has("player") or state.time<t or state.mode in ["win","lose"]:
+		stock_age=STOCK_DURATION
+		return
+	if g.mode=="playing" and state.wave==g.wave+1 and state.wave==Market.next_restock(g.wave):
+		# Make room for the wave cue, particularly the boss warning.
+		stock_age=-.86 if int(state.wave)%10==0 else -.35
+	if stock_age>=STOCK_DURATION or state.mode!="playing" or state.transition or app.screen!="":return
+	var was_waiting=stock_age<0.
+	stock_age+=get_process_delta_time()
+	if was_waiting and stock_age>=0.:
+		app.score.play_events([["restock"]])
+
+func restock_ribbon():
+	if stock_age<0. or stock_age>=STOCK_DURATION:return
+	var arrival=smoothstep(0.,.20,stock_age)
+	var alpha=arrival*(1.-smoothstep(2.06,STOCK_DURATION,stock_age))
+	# Use the space between the speed control and the clock. This never
+	# replaces the centre warning, even during an aimed cast or a boss wave.
+	var x=362.
+	var y=37.-(0. if app.reduce else (1.-arrival)*5.)
+	fade_ink(Rect2(x-132,y-18,264,36),Color(ABYSS,.86*alpha))
+	hairline(x-112,y+16,224,Color(BRASS,.75*alpha))
+	inscription("城門商店已補貨",x-77,y+6,154,18,Color(AMBER,alpha))
+	var flash=0. if app.reduce else 1.-smoothstep(.20,.73,stock_age)
+	for d in [-1.,1.]:
+		var p=Vector2(x+85.*d,y)
+		glint(p,14.+12.*flash,Color(GOLD,alpha*(.33+.52*flash)))
+		draw_colored_polygon(PackedVector2Array([p+Vector2.UP*6,p+Vector2.RIGHT*3,p+Vector2.DOWN*6,p+Vector2.LEFT*3]),Color(IVORY,alpha))
+
+func battle(drafting=false):
 	if g.transition:
 		for item in glass:item.visible=false
 		transition_panel()
@@ -1472,8 +1604,8 @@ func battle():
 	combo_type(str(int(g.hit)),132-app.margin,129,30+kick*15,112,false)
 	bar(Vector2(132-app.margin,145),110,2,(int(g.hit)%20)/20.,GOLD)
 	combo_type("×%.2f"%g.ratio,132-app.margin,158,21+(0. if app.reduce else bump*6.),103,true)
-	if clock-mark_at<.58:milestone(clock-mark_at)
-	if rate_pop>0 and clock-rate_pop<.7:
+	if not drafting and clock-mark_at<.58:milestone(clock-mark_at)
+	if not drafting and rate_pop>0 and clock-rate_pop<.7:
 		var a=(clock-rate_pop)/.7
 		var swell=1. if app.reduce else 1.-.37*exp(-a*9.)*cos(19*a)
 		combo_type("×%.1f"%ratio_show,640,326,139*swell,586,true,.30*minf(1.,(1.-a)*2.3))
@@ -1490,11 +1622,12 @@ func battle():
 		var tip=Vector2(640+side*90,lip-3)
 		draw_colored_polygon(PackedVector2Array([tip+Vector2(-4,0),tip+Vector2(0,6),tip+Vector2(4,0),tip-Vector2(0,6)]),GOLD)
 	label("第 %d 波    %02d:%02d"%[g.wave,int(t/60),int(t)%60],550,lip+4,180,17,Color(IVORY,.69 if crossing else 1.))
-	if g.trial and not g.transition and g.wave<60:button(Rect2(768,17,118,37),"跳波  N","skip",null,1)
+	if not drafting:restock_ribbon()
+	if g.trial and not drafting and not g.transition and g.wave<60:button(Rect2(768,17,118,37),"跳波  N","skip",null,1)
 	var odds=app.driver.rules.v_biasText()
 	if odds:label(odds,9-app.margin,202,206,16,AQUA)
 	if g.fields:field_rack(213 if odds else 185)
-	if g.mask:
+	if g.mask and not drafting:
 		fade_ink(Rect2(335,80,610,38),Color(ABYSS,.30))
 		hairline(360,118,560,Color(pigment(g.mask),.73))
 		var s=g.castName+"    "+g.hint if g.type else "繼續揀牌"
@@ -1509,12 +1642,12 @@ func battle():
 		else:s=app.db.spellMaterials[int(g.mask)].name+"   ·   "+s
 		inscription(s,373,105,534,17,IVORY)
 		label("   ".join(g.hintCards)+("   +%d%%"%roundi(100*g.ratioBonus) if g.ratioBonus else ""),377,136,526,15,IVORY)
-	if g.slow:
+	if g.slow and not drafting:
 		label("慢速   × %.1f"%(app.focus_pct/100.),869,80,150,16,AQUA)
 	var clear=not g.transition and app.driver.rules.v_game.get("intermission")!=null
 	var message=g.notice if g.notice else ""
 	if clear:message="本波已清場"+("  ·  "+message if message else "")
-	if message:
+	if message and not drafting:
 		var baseline=(158 if g.mask else 136) if g.map<3 else (231 if g.mask else 69)
 		var sz=17
 		while sz>13 and app.font.get_string_size(message,HORIZONTAL_ALIGNMENT_CENTER,-1,sz).x>776.:sz-=1
@@ -1525,7 +1658,8 @@ func battle():
 	vitals()
 	if app.peek_range and g.role==3 and g.units.is_empty():
 		ring(Vector2(g.player[0],514),g.towerReach,Color(AQUA,.76),2)
-	hand()
+	if drafting and app.central:stack_icon()
+	else:hand()
 	shortcut(18,"skill","Q",g.roleTitle+"  Lv.%d"%g.tier,int(g.role),g.wait if g.role==0 else 0)
 	if g.role>=1:
 		recess(Rect2(1215+app.margin,65,48,22))
@@ -1538,6 +1672,9 @@ func battle():
 	shortcut(assist_y,"find","C","找牌型",4)
 	shortcut(assist_y+68,"cancel","X","取消選牌",12)
 	var run=app.driver.rules.v_game
+	if drafting:
+		chord_line(run)
+		return
 	if t-run.get("relicBeat",-10.)<1.2:
 		var id=run.augments.find_custom(func(a):return a.name==run.relicName)
 		if id>=0:
@@ -1948,7 +2085,8 @@ func stack_icon():
 	hairline(x,tip.y+2,69,GOLD if hot else BRASS)
 	label("牌庫 %d"%g.drawLeft,x,tip.y-5,69,14,GOLD)
 	label("棄牌 %d"%g.spentCards,x,tip.y+18,69,13,DIM)
-	label("TAB   檢視" if hot or not app.central else "SPACE   展開" if not g.spread else "TAB   檢視",tip.x-90,tip.y+68 if app.central else tip.y+49,174,15,IVORY)
+	if g.mode=="playing":
+		label("TAB   檢視" if hot or not app.central else "SPACE   展開" if not g.spread else "TAB   檢視",tip.x-90,tip.y+68 if app.central else tip.y+49,174,15,IVORY)
 	return tip
 
 func hand():

@@ -10,11 +10,16 @@ var folio_aim=Vector2.ZERO
 var folio_pad=false
 var spoils=false
 
+# Only the ordinary three-card draft floats on the live-sized HUD. The
+# four-way conduit choice, gear comparisons and prize packs keep their folio.
+func central_draft() -> bool:
+	return screen=="" and g.get("mode")=="reward" and g.choices.size()==3
+
 # Reframe only the canvas. No screenshot, second battlefield, input remap or
 # change to spawn limits. The whole 1280x720 field fits inside the open side.
 func frame_field():
 	var book=screen=="ledger"
-	var picking=screen=="" and g.get("mode") in ["reward","equipment"]
+	var picking=screen=="" and g.get("mode") in ["reward","equipment"] and not central_draft()
 	spoils=screen=="" and g.get("mode")=="shop" and driver.rules.v_game and driver.rules.v_game.get("freePack")
 	folio_width=0.
 	var view=Transform2D.IDENTITY
@@ -545,7 +550,7 @@ func _input(e):
 			else:cancel()
 			return
 		if e.button_index!=MOUSE_BUTTON_LEFT:return
-		if e.double_click and (folio_width>0. or total_time-hud.seal_time<.35 or total_time-hud.loot_at<.35):return
+		if e.double_click and (central_draft() or folio_width>0. or total_time-hud.seal_time<.35 or total_time-hud.loot_at<.35):return
 		for i in range(hud.buttons.size()-1,-1,-1):
 			var b=hud.buttons[i]
 			if b[0].has_point(pointing):

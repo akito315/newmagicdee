@@ -4,6 +4,7 @@ extends RefCounted
 const FAMILIES=["奧術秘牌","星辰法典","元素結晶","魔導機關","英靈刻印","城防聖物","禁忌契約","幻面詭術"]
 const GRADES=["秘法封包","五芒秘藏","雙冠聖藏"]
 const PRICES=[80,130,200]
+const ROTATION=3
 const CONDITIONS=["出三張或以上","換牌型","純元素","一對或三條","移動出牌","敵人近城","半血以下","打出王牌"]
 const CATALOG=[
 	["擴充牌匣",0,"hand1","手牌上限 +1。立即補足。",1],
@@ -109,9 +110,16 @@ static func item(r,i):
 	var grade=price_tier(r,o)
 	return {"id":i,"grade":grade,"price":[38,55,72,105,150][grade],"sold":false}
 
+# Save data uses zero-based wave indices. Only the displayed wave is one-based.
+static func period(wave):
+	return floori(wave/float(ROTATION))
+
+static func next_restock(display_wave):
+	return (period(display_wave-1)+1)*ROTATION+1
+
 static func stock(r):
 	var g=r.v_game
-	if floori(g.get("market",{}).get("wave",-3)/3.)==floori(g.wave/3.):return
+	if period(g.get("market",{}).get("wave",-1))==period(g.wave):return
 	g.market={"wave":g.wave,"rerolls":0,"packs":[],"items":[],"notice":""}
 	var pools=pool(r)
 	var eligible=[]

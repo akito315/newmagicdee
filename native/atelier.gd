@@ -17,7 +17,7 @@ static func title(id):
 	return SIGNS[id%4]+" "+RANKS[int(id/4)] if id<52 else ("紅王" if id==52 else "黑王")
 
 static func period(wave):
-	return floori(wave/3.)
+	return Market.period(wave)
 
 static func make_cards(r,n):
 	var faces=range(52)

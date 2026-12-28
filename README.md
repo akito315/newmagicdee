@@ -1,4 +1,12 @@
-# 鋤DEE魔法守城 · Windows 0.7.0-pc15 ／ 網頁 0.6h
+# 鋤DEE魔法守城 · Windows 0.7.0-pc16 ／ 網頁 0.6h
+
+## 0.7.0-pc16 · 守城賞金與增幅 · Windows x64 原生試玩版
+
+[完整遊戲（7z）](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc16-win64/CastleMagic-0.7.0-pc16-Windows.7z) · [PC15 更新包](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc16-win64/update.zip) · [發布說明](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc16) · [賞金與商店](design/0.7.0-pc16.md) · [操作指南](native/PLAY.txt)
+
+前三波各加 10 金清場獎勵，提高掉金。第 4 波起每次商店換貨時，畫面上方會亮起提示。按 H 或點金幣開店。揀增幅時保持原戰場大小，直接點選中央三張卡之一，或按 1、2、3。
+
+新安裝請解壓完整包，再開啟 CastleMagic/CastleMagic.exe。已有 PC15 可關閉遊戲，把更新包解壓到原本 CastleMagic 資料夾的上一層，合併並覆蓋同名檔案。保留金庫及存檔位置。本輪未實機測試。
 
 ## 0.7.0-pc15 · 守城手札與合奏 · Windows x64 原生試玩版
 
