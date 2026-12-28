@@ -6531,7 +6531,7 @@ func v_openShop():
 
 func v_shopBack():
 	if v_game.get("newCards") or v_game.get("draft") or v_game.market.get("attune"):
-		v_game.market.notice="請先選擇導流元素" if v_game.market.get("attune") else "請選擇獎勵，或按右下角略過"
+		v_game.market.notice="請先選擇導流元素" if v_game.market.get("attune") else "請選擇獎勵，或按「略過此包」"
 		return
 	if _ok(v_pendingTrade):
 		v_pendingTrade = ""

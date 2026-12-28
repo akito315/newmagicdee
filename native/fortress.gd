@@ -8,25 +8,27 @@ var folio_width=0.
 var folio_face=0
 var folio_aim=Vector2.ZERO
 var folio_pad=false
-var spoils=false
+var last_draft_press=-1.
 
-# Only the ordinary three-card draft floats on the live-sized HUD. The
-# four-way conduit choice, gear comparisons and prize packs keep their folio.
+# Rewards can enter via the battle queue or a pack in the shop state. Their
+# layout must not depend on the number of cards or the way the run was loaded.
 func central_draft() -> bool:
-	return screen=="" and g.get("mode")=="reward" and g.choices.size()==3
+	if screen!="":return false
+	if g.get("mode")=="reward":return true
+	if g.get("mode")!="shop":return false
+	var run=driver.rules.v_game
+	return run.get("draft") or run.get("market",{}).get("attune") or run.get("freePack")
 
 # Reframe only the canvas. No screenshot, second battlefield, input remap or
 # change to spawn limits. The whole 1280x720 field fits inside the open side.
 func frame_field():
 	var book=screen=="ledger"
-	var picking=screen=="" and g.get("mode") in ["reward","equipment"] and not central_draft()
-	spoils=screen=="" and g.get("mode")=="shop" and driver.rules.v_game and driver.rules.v_game.get("freePack")
+	var comparing=screen=="" and g.get("mode")=="equipment"
 	folio_width=0.
 	var view=Transform2D.IDENTITY
 	view.origin=Vector2(margin,0)
-	if g.has("player") and (book or picking or spoils):
+	if g.has("player") and (book or comparing):
 		folio_width=(554.+minf(125.,margin*.45)) if book else (421.+minf(82.,margin*.32))
-		if spoils:folio_width=maxf(folio_width,502.)
 		var space=1280.+2*margin-folio_width
 		var zoom=minf(.85,space/1280.)
 		view=Transform2D(0.,Vector2(zoom,zoom),0.,Vector2((space-1280.*zoom)*.5,(720.-720.*zoom)*.5-10.))
@@ -315,6 +317,8 @@ func end_forge():
 func act(a,b=null):
 	if a=="":return
 	if a=="choice" and g.mode in ["reward","equipment"] and (commands or b==null or int(b) not in range(g.choices.size()) or g.choices[int(b)][1]):return
+	if a in ["choice","market","atelier"] and central_draft():
+		last_draft_press=total_time
 	if a=="choice" and g.mode=="reward":
 		hud.stamp_choice(b)
 		score.play_events([["relic",2]])
@@ -550,7 +554,7 @@ func _input(e):
 			else:cancel()
 			return
 		if e.button_index!=MOUSE_BUTTON_LEFT:return
-		if e.double_click and (central_draft() or folio_width>0. or total_time-hud.seal_time<.35 or total_time-hud.loot_at<.35):return
+		if e.double_click and (central_draft() or folio_width>0. or total_time-last_draft_press<.35 or total_time-hud.loot_at<.35):return
 		for i in range(hud.buttons.size()-1,-1,-1):
 			var b=hud.buttons[i]
 			if b[0].has_point(pointing):

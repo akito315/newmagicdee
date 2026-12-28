@@ -1,4 +1,12 @@
-# 鋤DEE魔法守城 · Windows 0.7.0-pc16 ／ 網頁 0.6h
+# 鋤DEE魔法守城 · Windows 0.7.0-pc16a ／ 網頁 0.6h
+
+## 0.7.0-pc16a · 增幅置中修正 · Windows x64 原生試玩版
+
+[完整遊戲（7z）](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc16a-win64/CastleMagic-0.7.0-pc16a-Windows.7z) · [PC16 更新包](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc16a-win64/update.zip) · [發布說明](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc16a) · [增幅置中修正](design/0.7.0-pc16a.md) · [操作指南](native/PLAY.txt)
+
+普通三選一只有三張卡在畫面正中央橫排。商店增幅包、首領贈包和元素導流也在螢幕中央選擇。戰場維持大小與位置。
+
+新安裝請解壓完整包，開啟 CastleMagic/CastleMagic.exe。已有 PC16 請先關閉遊戲，把 update.zip 的內容直接解壓到有 CastleMagic.exe 的資料夾，合併 dist 並覆蓋同名檔案。主選單左下角版本為 v0.7.0-pc16a。沿用金庫及存檔位置。未實機測試。
 
 ## 0.7.0-pc16 · 守城賞金與增幅 · Windows x64 原生試玩版
 

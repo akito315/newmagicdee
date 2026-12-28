@@ -51,7 +51,7 @@ func emblem(action,r):
 
 func hit_area(r,action,arg=null):
 	# A draft keeps the real HUD visible. Only its cards own input and focus.
-	if g.get("mode")=="reward" and action not in ["choice","retry"]:return false
+	if app.central_draft() and action not in ["choice","market","atelier","retry"]:return false
 	var hot=(app.nav==buttons.size()) if app.pad else r.has_point(app.pointing)
 	if action!="":buttons.append([r,action,arg])
 	return hot and action!=""
@@ -115,7 +115,6 @@ func pages(count,per):
 
 func _draw():
 	buttons.clear()
-	long_detail=""
 	if not g.has("mode"):return
 	if app.screen=="home" and not g.has("player"):
 		var painting=app.texture("four-heroes-menu" if app.classic else "void-court")
@@ -125,18 +124,14 @@ func _draw():
 		var art=scenery(painting)
 		if not app.reduce and not app.classic:menu_motion(art)
 		title()
+	elif g.has("player") and app.central_draft():
+		battle(true)
+		centered_choices()
 	elif app.screen=="" and g.has("player"):
 		match g.mode:
 			"paused":paused()
-			"reward":
-				if app.central_draft():
-					battle(true)
-					draft_triptych()
-				else:watch_field()
 			"equipment":watch_field()
-			"shop":
-				if app.spoils:watch_field()
-				else:shop()
+			"shop":shop()
 			"win","lose":result_page()
 			_:battle()
 	match app.screen:
@@ -552,82 +547,111 @@ func prepare_draft_row(item,run):
 	return {"title":title,"rank":rank,"link":link,"pair":pair,"detail":detail,
 		"recipe":recipe if hint else null,"zoom":factor,"offset":(available-height*factor)*.5}
 
-func draft_triptych():
+# The battle queue and sealed offers share one set of card faces. Keep the
+# original indices even after a pick in a two-relic pack.
+func draft_items(rules,pack,tune):
+	var items=[]
+	if tune:
+		for i in 4:
+			items.append(["%s系\n元素導流器\n之後補牌偏向%s系，機率按待抽牌餘量調整。現有手牌不變。"%[SUITS[i],SUITS[i]],false,pigment(1<<i),20+i])
+	elif pack:
+		for it in pack.cards:
+			var relic_data=rules.v_rewards[it.id]
+			var rare=rules.v_rarities[it.grade]
+			var name_text=relic_data.name
+			var rank=rare[0]+" · "+Market.FAMILIES[relic_data.category]
+			var effect=rules._invoke(relic_data.describe,[it.grade+1])
+			var note=rules.v_recipeHint(name_text)+rules.v_resonanceHint(name_text,true)
+			items.append(["%s\n%s\n%s\n%s"%[name_text,rank,effect,note],not Market.valid(rules,it),rare[1],relic_data.icon])
+	else:return g.choices
+	return items
+
+func centered_choices():
+	var rules=app.driver.rules
+	var run=rules.v_game
+	var market=g.mode=="shop"
+	if market and run.get("newCards"):
+		card_offer(run)
+		return
+	var tune=run.market.get("attune",false) if market else run.get("choosingElement",false)
+	var pack=run.get("draft") if market and not tune else null
 	if not is_same(draft_snapshot,g.choices):
 		draft_snapshot=g.choices
 		draft_rows.clear()
 		selected_relic=-1
-		for item in draft_snapshot:
-			draft_rows.append(prepare_draft_row(item,app.driver.rules.v_game))
-	for i in 3:
-		var item=draft_snapshot[i]
+		var items=draft_items(rules,pack,tune)
+		for i in items.size():
+			var item=items[i]
+			var row=prepare_draft_row(item,run)
+			row.icon=int(item[3])
+			row.tint=Color(item[2])
+			row.disabled=item[1]
+			if pack and pack.cards[i].sold:row.link="已取得"
+			draft_rows.append(row)
+
+	# The HUD origin already includes the ultrawide inset. Measure from the
+	# whole screen's centre, never from the edge of the equipment folio.
+	var count=draft_rows.size()
+	var gap=14. if count>=5 else 22.
+	var width=DRAFT_CARD.x*count+gap*(count-1)
+	var zoom=minf(1.,(1140.+2.*app.margin)/maxf(1.,width))
+	if pack and not is_same(last_pack,pack):
+		last_pack=pack
+		opened_at=app.total_time
+	var elapsed=app.total_time-opened_at if pack and not app.reduce else 2.
+	for i in count:
 		var row=draft_rows[i]
-		var center=Vector2(640+(i-1)*(DRAFT_CARD.x+22.),360)
-		var rect=Rect2(center-DRAFT_CARD*.5,DRAFT_CARD)
-		var hot=hit_area(rect,"choice" if not item[1] else "",i)
+		var center=Vector2(640.+(i-(count-1)*.5)*(DRAFT_CARD.x+gap)*zoom,360.)
+		var rect=Rect2(center-DRAFT_CARD*zoom*.5,DRAFT_CARD*zoom)
+		var face=smoothstep(.14,.52,elapsed-i*.045)
+		if face<.5:
+			var w=137.*(1.-face*2.)
+			seal_sprite(pack.family,pack.grade,Rect2(center.x-w*.5,center.y-95,w,190))
+			continue
+		var action="market" if market else "choice"
+		var arg=(40 if tune else 30)+i if market else i
+		var hot=hit_area(rect,action if not row.disabled and face>=.8 else "",arg)
 		if hot and selected_relic!=i:
 			selected_relic=i
 			select_changed=app.total_time
-		var ease=1. if app.reduce else smoothstep(0.,.13,app.total_time-select_changed)
-		var tint=DIM if item[1] else Color(item[2])
-		var x=center.x-DRAFT_INNER*.5
-		var y=rect.position.y
-		var focus_ink=Color("fff0bd") if hot else IVORY
-		# Local rim light only. No blackout, extra panel, header or instructions.
-		if hot:glint(rect.get_center(),DRAFT_CARD.x*.88,Color(GOLD,.40))
-		section("gothic-relics",RELIEF,rect,Color("837c78") if item[1] else Color(1.23,1.14,1.03) if hot else Color.WHITE)
-		var spot=Vector2(center.x,y+124.)
-		glint(spot,73,Color(tint,.46 if hot else .22))
-		if hot:
-			rose_window(spot,43.,Color(tint,.61),rhythm()*.14)
-			glint(Vector2(center.x,y+54.),23,Color(AMBER,.8))
-			glint(Vector2(center.x,y+375.),20,Color(tint,.82))
-		sigil(int(item[3]),spot,66.+(7.*ease if hot else 0.))
-		inscription(row.title,x,y+179.,DRAFT_INNER,20,focus_ink)
-		inscription(row.rank,x,y+199.,DRAFT_INNER,14,tint)
-		hairline(x,y+205.,DRAFT_INNER,Color(tint,.68))
-		draw_set_transform(Vector2(center.x-DRAFT_INNER*.5*row.zoom,y+209.+row.offset),0.,Vector2.ONE*row.zoom)
-		row.detail.draw(get_canvas_item(),Vector2.ZERO,SNOW)
-		if row.recipe:
-			row.recipe.draw(get_canvas_item(),Vector2(0,row.detail.get_size().y+5.),VELLUM)
-		draw_set_transform(Vector2.ZERO)
-		var foot=y+(323. if row.pair else 340.)
-		if row.link:
-			hairline(x+4.,foot-17.,DRAFT_INNER-8.,Color(BRASS,.63))
-			inscription(row.link,x,foot,DRAFT_INNER,14,RED if item[1] else AQUA)
-		if row.pair:inscription(row.pair,x,foot+17.,DRAFT_INNER,13,AMBER)
+		var scale_card=Vector2(maxf(.01,face*2.-1.),1.)*zoom
+		draft_face(row,center-DRAFT_CARD*scale_card*.5,scale_card,hot,i if tune else -1)
+	if pack:
+		unwrap_seal(pack,elapsed)
+		var skip="略過此包" if run.get("freePack") else "略過餘下 %d 項"%pack.left
+		button(Rect2(563,580,154,34),skip,"market" if elapsed>=.52+(count-1)*.045 else "",99,12)
 
-# Sealed shop packs have their own actions and sold state.
-# Text begins below the reliquary and ends before the lower jewel.
-func reward_leaf(rect,hot,col,icon,title,rank,body,link,gear=null,sold=false):
-	var x=rect.position.x
-	var y=rect.position.y
-	var w=rect.size.x
-	var h=rect.size.y
-	var cx=x+w*.5
-	var focus=hot and not sold
-	if focus:glint(rect.get_center(),w*.99,Color(BRASS,.41))
-	section("gothic-relics",RELIEF,rect,Color("978d88") if sold else Color(1.19,1.1,1.) if focus else Color.WHITE)
-	var pos=Vector2(cx,y+h*.331)
-	var sz=minf(w*.46,h*.226)
-	glint(pos,sz*.91,Color(col,.45 if focus else .23))
-	if focus:rose_window(pos,sz*.57,Color(col,.48),rhythm()*.18)
-	if gear:gear_icon(gear,pos,sz)
-	else:sigil(icon,pos,sz)
-	inscription(title,x+w*.11,y+h*.503,w*.78,23 if w>220 else 18,IVORY)
-	inscription(rank,x+w*.12,y+h*.563,w*.76,15,col)
-	hairline(x+w*.11,y+h*.584,w*.78,Color(BRASS,.9))
-	var space=Rect2(x+w*.115,y+h*.601,w*.77,h*(.196 if link else .235))
-	var small=app.font.get_multiline_string_size(body,HORIZONTAL_ALIGNMENT_CENTER,space.size.x,12).y>space.size.y
-	if small:
-		copy(body,space,12,SNOW)
-		if focus:long_detail=body
-	else:fitted_copy(body,space,15 if w>=220 else 14,SNOW)
-	if link:inscription(link,x+w*.11,y+h*.837,w*.78,14,AQUA)
-	if focus:glint(Vector2(cx,y+.913*h),20,Color(AMBER,.54))
-	if sold:
-		fade_ink(Rect2(x,y+h*.37,w,h*.23),ABYSS)
-		inscription("已取得",x,y+h*.506,w,21,GOLD)
+func draft_face(row,origin,scale_card,hot,element):
+	var ease=1. if app.reduce else smoothstep(0.,.13,app.total_time-select_changed)
+	var tint=DIM if row.disabled else row.tint
+	var cx=DRAFT_CARD.x*.5
+	var x=cx-DRAFT_INNER*.5
+	var focus_ink=Color("fff0bd") if hot else IVORY
+	draw_set_transform(origin,0.,scale_card)
+	if hot:glint(DRAFT_CARD*.5,DRAFT_CARD.x*.88,Color(GOLD,.40))
+	section("gothic-relics",RELIEF,Rect2(Vector2.ZERO,DRAFT_CARD),Color("837c78") if row.disabled else Color(1.23,1.14,1.03) if hot else Color.WHITE)
+	var spot=Vector2(cx,124.)
+	glint(spot,73,Color(tint,.46 if hot else .22))
+	if hot:
+		rose_window(spot,43.,Color(tint,.61),rhythm()*.14)
+		glint(Vector2(cx,54.),23,Color(AMBER,.8))
+		glint(Vector2(cx,375.),20,Color(tint,.82))
+	if element>=0:
+		tile("volume-"+str(1<<element),6,5,16 if app.reduce else int(rhythm()*24)%30,spot,82)
+	else:sigil(row.icon,spot,66.+(7.*ease if hot else 0.))
+	inscription(row.title,x,179.,DRAFT_INNER,20,focus_ink)
+	inscription(row.rank,x,199.,DRAFT_INNER,14,tint)
+	hairline(x,205.,DRAFT_INNER,Color(tint,.68))
+	draw_set_transform(origin+Vector2(cx-DRAFT_INNER*.5*row.zoom,209.+row.offset)*scale_card,0.,scale_card*row.zoom)
+	row.detail.draw(get_canvas_item(),Vector2.ZERO,SNOW)
+	if row.recipe:row.recipe.draw(get_canvas_item(),Vector2(0,row.detail.get_size().y+5.),VELLUM)
+	draw_set_transform(origin,0.,scale_card)
+	var foot=323. if row.pair else 340.
+	if row.link:
+		hairline(x+4.,foot-17.,DRAFT_INNER-8.,Color(BRASS,.63))
+		inscription(row.link,x,foot,DRAFT_INNER,14,RED if row.disabled else AQUA)
+	if row.pair:inscription(row.pair,x,foot+17.,DRAFT_INNER,13,AMBER)
+	draw_set_transform(Vector2.ZERO)
 
 # Battle book. Keep pausing rules separate from the view, including read-only
 # stock. This panel owns every interactive region until it is dismissed.
@@ -700,72 +724,8 @@ func watch_field():
 	for sy in [28,692]:
 		glint(Vector2(side+5,sy),18,Color(BRASS,.54))
 		draw_circle(Vector2(side+5,sy),2,AMBER)
-	if app.spoils:gift_leaf(run,side+23,w-42)
-	elif ledger:book_stock(run,side+23,w-42)
-	else:watch_choices(run,side+23,w-42)
-
-func gift_leaf(run,x,w):
-	var rules=app.driver.rules
-	var pack=run.get("draft")
-	var faces=run.get("newCards")
-	var tune=run.market.get("attune")
-	var heading="元素導流器" if tune else award_title(run)
-	var family="之後補牌偏向所選元素" if tune else "選一張加入牌庫" if faces else family_title(pack.family)
-	var count=4 if tune else faces.size() if faces else pack.cards.size()
-	inscription(heading,x,41,w,23,AMBER)
-	flourish(Vector2(x+w*.5,55),w*.64)
-	inscription(family,x,82,w,15,VELLUM)
-	var step=540./count
-	var faint=AQUA
-	var tip="只放棄這一包，其他掉落會保留。"
-	var left=HORIZONTAL_ALIGNMENT_LEFT
-	var candidate=faces if faces else pack
-	if not is_same(last_pack,candidate):
-		last_pack=candidate
-		opened_at=app.total_time
-	for i in count:
-		var y=96+step*i
-		var rect=Rect2(x,y,w,step-7)
-		var item=null if faces or tune else pack.cards[i]
-		var opt=rules.v_rewards[item.id] if item else null
-		var allowed=not item or Market.valid(rules,item)
-		var action="atelier" if faces else "market"
-		var arg=["take",i] if faces else 40+i if tune else 30+i
-		var hot=hit_area(rect,action if allowed else "",arg)
-		var pos=Vector2(x+46,rect.get_center().y)
-		var ink=pigment(1<<i) if tune else pigment(1<<(faces[i]%4)) if faces else Color(rules.v_rarities[item.grade][1])
-		var progress=1. if app.reduce else smoothstep(0.,.23,app.total_time-opened_at-.026*i)
-		recess(rect,hot,ink)
-		wash_rect(rect.grow(-6),Color(ink,.19 if hot else .08),Color(ink,0))
-		glint(pos,56.,Color(ink,.2+progress*.17))
-		if not tune and progress<1.:
-			hairline(x,y+rect.size.y*progress,w,Color(AMBER,.82*(1.-progress)))
-		if tune:
-			tile("volume-"+str(1<<i),6,5,int(rhythm()*24)%30,pos,72)
-			inscription(SUITS[i]+"系",x+107,pos.y+6,w-164,20,ink,left)
-		elif faces:
-			var id=faces[i]
-			card(id,pos,0.,1.,false,true,"",false,-1,false,.91 if count==5 else 1.16)
-			var counts=[0,0,0]
-			var piles=[run.deck,run.hand,run.discard]
-			for pile in 3:
-				for c in piles[pile]:
-					if Atelier.face(c)==id:counts[pile]+=1
-			inscription(Atelier.title(id),x+105,pos.y-5,w-165,21,ink,left)
-			label("同款    待抽 %d   手牌 %d   已棄 %d"%counts,x+105,pos.y+22,w-153,15,IVORY,left)
-		else:
-			sigil(opt.icon,pos,67 if hot else 62)
-			var rank=rules.v_rarities[item.grade][0]
-			inscription(opt.name+"   ·   "+rank,x+91,y+26,w-150,18,ink,left)
-			var body=Market.details(rules,item)
-			fitted_copy(body,Rect2(x+91,y+35,w-117,step-52),15,SNOW,left)
-			if hot:tip=Market.CONDITIONS[opt.category]+"   ·   "+Weave.GIFTS[Weave.FINISH[opt.category]]
-		inscription(str(i+1),x+w-46,y+26,29,15,AMBER)
-	if tune:
-		inscription("依牌庫餘量變動，現有手牌維持原樣。",x,679,w,15,VELLUM)
-	else:
-		fitted_copy(tip,Rect2(x,653,w-151,56),14,faint,left)
-		button(Rect2(x+w-142,652,142,44),"略過此包","market",99,12)
+	if ledger:book_stock(run,side+23,w-42)
+	else:watch_equipment(run,side+23,w-42)
 
 func salvage_line(run,x,w):
 	var rules=app.driver.rules
@@ -792,12 +752,11 @@ func compare_gear(old,next,idx):
 	var text=["主彈","減傷","回魔"][idx]+"  %d%s  →  %d%s    %s%d%s"%[values[0],suffix,values[1],suffix,"+" if net>=0 else "",net,suffix]
 	return [text,net]
 
-func watch_choices(run,x,w):
+func watch_equipment(run,x,w):
 	var n=g.choices.size()
 	var mid=x+w*.5
 	var left=HORIZONTAL_ALIGNMENT_LEFT
-	var equipment=g.mode=="equipment"
-	inscription("元素導流器" if n==4 else g.title,x,50,w,26,IVORY)
+	inscription(g.title,x,50,w,26,IVORY)
 	flourish(Vector2(mid,64),minf(310.,w*.84))
 	inscription(g.subtitle,x,93,w,15,VELLUM)
 	var step=546./maxi(3,n)
@@ -824,33 +783,24 @@ func watch_choices(run,x,w):
 		glint(origin,64,Color(ink,.45 if hot else .21))
 		rose_window(origin,37,Color(ink,.47 if hot else .23),.08*rhythm() if hot else 0.)
 		var size=60.+(6.*ease if hot else 0.)
-		if equipment:gear_icon(["","",icon,"",item[4],item[5]],origin,size)
-		else:sigil(icon,origin,size)
+		gear_icon(["","",icon,"",item[4],item[5]],origin,size)
 		inscription(str(i+1),x+25,origin.y+52,40,15,AMBER if hot else VELLUM)
 		var title=parts[0]
-		var family=Market.family(title) if not equipment else -1
 		var rank=parts[1] if parts.size()>2 else ""
 		var body="\n".join(parts.slice(2 if rank else 1))
-		if title in Weave.FIXED:body="本章基傷 ×%.2f  "%Weave.scale(run)+body
 		var tx=x+91
 		var tw=w-105
 		inscription(title,tx,y+31,tw,21,IVORY if not hot else AMBER,left)
 		if rank:inscription(rank,tx,y+53,tw,14,ink,left)
 		var note=""
 		if item[1]:note="不可選擇"
-		elif family>=0:
-			note=Weave.MOTIFS[Weave.FINISH[family]]+" · "+Market.CONDITIONS[family]
-			var pair=Weave.synergy(run,title,family)
-			if pair:note+="    "+pair
-		if n==4 and not body:
-			body="向"+SUITS[i]+"系導流，依待抽牌剩餘數量加權。"
 		var dy=61 if rank else 41
 		var floor_y=h-(36 if note else 10)
 		fitted_copy(body,Rect2(tx,y+dy,tw,floor_y-dy),16 if n<4 else 14,SNOW,left)
 		if note:
 			hairline(tx-8,y+h-32,tw+8,Color(ink,.47))
 			inscription(note,tx,y+h-12,tw,14,AQUA if not item[1] else RED,left)
-	if equipment:salvage_line(run,x,w)
+	salvage_line(run,x,w)
 	inscription("方向鍵切換    ·    B 確認" if app.pad else "1 – %d  選取    ·    方向鍵切換    ·    Enter 確認"%n,x,691,w,15,VELLUM)
 
 func book_stock(run,x,w):
@@ -930,7 +880,6 @@ const Market=preload("res://bazaar.gd")
 const INKS=["c5acd8","9dbed7","99cebc","d8a86a","ebc887","a6bd95","e48069","d192ae"]
 var opened_at=-2.
 var last_pack=null
-var long_detail=""
 func family_title(cat):
 	return ("JOKER · " if cat==7 else "")+Market.FAMILIES[cat]
 
@@ -968,9 +917,6 @@ func shop():
 	var m=run.market
 	if run.get("newCards"):
 		card_offer(run)
-		return
-	if run.get("draft") or m.get("attune"):
-		pack_table(r,run,m)
 		return
 	last_pack=null
 	if r.counter==2:
@@ -1032,43 +978,7 @@ func shop():
 	flourish(Vector2(640,608),319)
 	fitted_copy(tip if tip else "每三波自動換貨   ·   暫停後可在增幅頁調整連鎖次序",Rect2(146,629,988,52),16,VELLUM)
 
-func pack_table(r,run,m):
-	var attune=m.get("attune")
-	var pack=run.get("draft")
-	if attune:
-		overlay("元素導流器","選擇一種偏向元素，之後補牌時生效")
-		for i in 4:
-			var x=167+i*242
-			glint(Vector2(x+111,320),102,Color(pigment(1<<i),.38))
-			tile("volume-"+str(1<<i),6,5,int(app.total_time*24)%30,Vector2(x+111,317),168)
-			button(Rect2(x+8,439,211,62),SUITS[i],"market",40+i,16+i)
-		return
-	if not is_same(last_pack,pack):
-		opened_at=app.total_time
-		last_pack=pack
-	var elapsed=app.total_time-opened_at if not app.reduce else 2.
-	overlay(award_title(run) if run.get("freePack") else Market.GRADES[pack.grade],"  %s    ·    尚可選擇 %d 項"%[family_title(pack.family),pack.left])
-	var count=pack.cards.size()
-	var width=minf(314.,1120./maxi(1,count))
-	for i in count:
-		var it=pack.cards[i]
-		var o=r.v_rewards[it.id]
-		var col=Color(r.v_rarities[it.grade][1])
-		var face=smoothstep(.14,.52,elapsed-i*.045)
-		var cw=minf(246.,width-13.)
-		var rect=Rect2(640+(i-(count-1)*.5)*width-cw*.5,173+22*(1.-face),cw,418)
-		var mid=rect.get_center()
-		var hot=hit_area(rect,"market" if not it.sold else "",30+i)
-		if face<.5:
-			var w=137*(1.-face*2.)
-			seal_sprite(pack.family,pack.grade,Rect2(mid.x-w*.5,mid.y-95,w,190))
-			continue
-		draw_set_transform(mid,0,Vector2(maxf(.01,face*2.-1.),1))
-		var d=rect.size*.5
-		var link=Weave.synergy(run,o.name,o.category)
-		if not link and o.name in Weave.FIXED:link="本章基傷 ×%.2f"%Weave.scale(run)
-		reward_leaf(Rect2(-d,rect.size),hot,col,o.icon,o.name,r.v_rarities[it.grade][0],Market.details(r,it),link if link else Market.CONDITIONS[o.category],null,it.sold)
-		draw_set_transform(Vector2.ZERO)
+func unwrap_seal(pack,elapsed):
 	if elapsed<.55:
 		var a=1.-smoothstep(.1,.55,elapsed)
 		glint(Vector2(640,357),245,Color("ffbc59",a*.69))
@@ -1077,14 +987,14 @@ func pack_table(r,run,m):
 			var cx=[150,398,647,895,1142,1391][(pack.family%2)*3+pack.grade]
 			var cy=[130,384,638,892][int(pack.family/2)]
 			draw_texture_rect_region(half,Rect2(640+side*(1.-a)*240+(0 if side==1 else -95),221,95,264),Rect2(cx+(0 if side==1 else -86),cy-119,86,238),Color(1,1,1,a))
-	pack_exit(run,true)
 
 func pack_exit(run,ready):
-	# Do not let the skip action take default focus before the first card flips.
-	var free=run.get("freePack")
-	var note="略過只放棄這包，原有掉落照常保留" if free else "已開封，略過不退回金幣" + ("及封印" if run.get("draft") else "")
-	fitted_copy(long_detail if long_detail else run.market.notice if run.market.notice else note,Rect2(106,607,774,54),16,IVORY if long_detail else AQUA if run.market.notice else DIM)
-	button(Rect2(909,598,244,52),"略過此包" if free or run.get("newCards") else "略過餘下選項","market" if ready else "",99,12)
+	if run.get("freePack"):
+		button(Rect2(569,545,142,34),"略過此包","market" if ready else "",99,12)
+		return
+	var note="已開封，略過不退回金幣"
+	fitted_copy(run.market.notice if run.market.notice else note,Rect2(106,607,774,54),16,AQUA if run.market.notice else DIM)
+	button(Rect2(909,598,244,52),"略過此包","market" if ready else "",99,12)
 
 func shop_key(rect,caption,icon,action,arg,selected=false):
 	var hot=hit_area(rect,action,arg)
@@ -2157,20 +2067,17 @@ func hand():
 				break
 	for a in g.mortars:ring(Vector2(a[0],a[1]),a[2],Color("ffa547"),1.7)
 
-func award_title(run):
-	return "小王戰利品   ·   三選一" if run.freePack==3 else "大王戰利品   ·   五選一"
-
 func card_offer(run):
 	var prize=run.get("freePack")
 	var faces=run.newCards
-	overlay(award_title(run) if prize else "星軌牌包   ·   三選一","選一張加入本局牌庫   ·   "+("免費獎勵，無需封印" if prize else "已付金幣，未選前可中斷續玩"))
+	if not prize:overlay("星軌牌包   ·   三選一","選一張加入本局牌庫   ·   已付金幣，未選前可中斷續玩")
 	if not is_same(last_pack,faces):
 		last_pack=faces
 		opened_at=app.total_time
 	var w=1030./faces.size()
 	for i in faces.size():
 		var face=faces[i]
-		var center=Vector2(640+(i-(faces.size()-1)*.5)*w,349)
+		var center=Vector2(640+(i-(faces.size()-1)*.5)*w,360 if prize else 349)
 		var rect=Rect2(center-Vector2(95,149),Vector2(190,298))
 		var u=1. if app.reduce else smoothstep(.03*i,.26+.03*i,app.total_time-opened_at)
 		var active=hit_area(rect,"atelier" if u>.55 else "",["take",i])
@@ -2180,9 +2087,17 @@ func card_offer(run):
 		glint(center,110,Color(col,.45 if active else .18))
 		if u<=.5:relic(0,center,115,u*.2)
 		else:card(face,center+Vector2.UP*(16 if active else 8),0.,1.,false,true,"",false,-1,false,1.89*u)
-		inscription(Atelier.title(face),center.x-90,476,180,21,GOLD if active else IVORY)
-	crest(640,537,330)
-	label("只增加牌庫張數，手牌上限維持 %d 張"%run.handLimit,170,575,940,18,DIM)
+		inscription(Atelier.title(face),center.x-90,470 if prize else 476,180,21,GOLD if active else IVORY)
+		if prize:
+			var counts=[0,0,0]
+			var piles=[run.deck,run.hand,run.discard]
+			for pile in 3:
+				for c in piles[pile]:
+					if Atelier.face(c)==face:counts[pile]+=1
+			inscription("待抽 %d   手牌 %d   已棄 %d"%counts,center.x-90,495,180,14,VELLUM)
+	if not prize:
+		crest(640,537,330)
+		label("只增加牌庫張數，手牌上限維持 %d 張"%run.handLimit,170,575,940,18,DIM)
 	pack_exit(run,app.reduce or app.total_time-opened_at>=.26+(faces.size()-1)*.03)
 
 func atelier_shop(run):
