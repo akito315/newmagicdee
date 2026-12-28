@@ -1,4 +1,12 @@
-# 鋤DEE魔法守城 · Prototype 0.6h
+# 鋤DEE魔法守城 · Windows 0.7.0-pc15 ／ 網頁 0.6h
+
+## 0.7.0-pc15 · 守城手札與合奏 · Windows x64 原生試玩版
+
+[完整遊戲（7z）](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc15-win64/CastleMagic-0.7.0-pc15-Windows.7z) · [PC14 更新包](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc15-win64/update.zip) · [發布說明](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc15) · [戰鬥與介面修訂](design/0.7.0-pc15.md) · [操作指南](native/PLAY.txt)
+
+增幅、首領贈包、換裝和牌庫改為在戰場旁顯示。三槽可觸發裂印、遲奏及守誓。第 31 波開始留意敵人身上的金色護弧，三條、蛇或四條可以破防。
+
+全新安裝請解壓完整遊戲，在 CastleMagic 內開啟 CastleMagic.exe。已有 PC14 可關閉遊戲，將更新包解壓到 CastleMagic 的上一層，合併並覆蓋同名檔案。沿用金庫及存檔位置。已匯出，未做實機測試。
 
 ## 0.7.0-pc14 · 穹頂與龍紋 · Windows x64 原生試玩版
 

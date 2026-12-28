@@ -3,6 +3,42 @@ var driver=preload("res://combat.gd").new()
 var score=preload("res://score.gd").new()
 var hud=preload("res://hud.gd").new()
 var layers=[]
+var arena=CanvasLayer.new()
+var folio_width=0.
+var folio_face=0
+var folio_aim=Vector2.ZERO
+var folio_pad=false
+var spoils=false
+
+# Reframe only the canvas. No screenshot, second battlefield, input remap or
+# change to spawn limits. The whole 1280x720 field fits inside the open side.
+func frame_field():
+	var book=screen=="ledger"
+	var picking=screen=="" and g.get("mode") in ["reward","equipment"]
+	spoils=screen=="" and g.get("mode")=="shop" and driver.rules.v_game and driver.rules.v_game.get("freePack")
+	folio_width=0.
+	var view=Transform2D.IDENTITY
+	view.origin=Vector2(margin,0)
+	if g.has("player") and (book or picking or spoils):
+		folio_width=(554.+minf(125.,margin*.45)) if book else (421.+minf(82.,margin*.32))
+		if spoils:folio_width=maxf(folio_width,502.)
+		var space=1280.+2*margin-folio_width
+		var zoom=minf(.85,space/1280.)
+		view=Transform2D(0.,Vector2(zoom,zoom),0.,Vector2((space-1280.*zoom)*.5,(720.-720.*zoom)*.5-10.))
+		for item in hud.glass:item.hide()
+	if arena.transform!=view:arena.transform=view
+
+func turn_page(step):
+	album_tab=posmod(album_tab+step,4)
+	nav=album_tab+1
+
+func thumb(step):
+	folio_pad=true
+	if abs(step)==1:folio_face=posmod(folio_face+step,54)
+	elif folio_face>=52:folio_face=(39 if step<0 else 0)+(folio_face-52)*12
+	elif folio_face+step not in range(52):folio_face=52+int(folio_face%13>=7)
+	else:folio_face+=step
+
 var g:Dictionary
 var db:Dictionary
 var flight=preload("res://flight.gd").new()
@@ -122,9 +158,12 @@ func _ready():
 		display_preset=clampi(opts.get_value("pc","resolution",best),0,best)
 		choose_size()
 	layers=[preload("res://world.gd").new(),preload("res://spell_layer.gd").new(),preload("res://facets.gd").new(),preload("res://front.gd").new(),hud]
+	arena.layer=-1
+	add_child(arena)
 	for layer in layers:
 		layer.app=self
-		add_child(layer)
+		if layer==hud:add_child(layer)
+		else:arena.add_child(layer)
 	for key in ["gothic-relics","chapter-gilt","armoury","miracles","star-vault","crescent-wall","codex-tools","sigils","seals","masks","four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
 	loader.start(_warmup)
 	if DisplayServer.get_name()!="headless":
@@ -270,6 +309,7 @@ func end_forge():
 
 func act(a,b=null):
 	if a=="":return
+	if a=="choice" and g.mode in ["reward","equipment"] and (commands or b==null or int(b) not in range(g.choices.size()) or g.choices[int(b)][1]):return
 	if a=="choice" and g.mode=="reward":
 		hud.stamp_choice(b)
 		score.play_events([["relic",2]])
@@ -325,16 +365,20 @@ func act(a,b=null):
 			go("replace" if g.slot else "roster")
 		"ledger":
 			if screen=="ledger":
+				pointing=folio_aim
 				go("")
 			elif g.mode=="playing" and not screen and not g.transition and not held and not wall_key and not wall_pad and not drag and not g.placing and not commands:
 				end_forge()
 				rt_armed=false
 				detail=false
+				folio_aim=pointing
+				folio_face=0
+				folio_pad=pad
 				go("ledger")
 		"zone":
 			album_tab=b
 			chosen_id=-1
-			nav=0
+			nav=b+1 if screen=="ledger" else 0
 		"forge":
 			end_forge()
 			forging=b
@@ -457,6 +501,7 @@ func release_fader():
 
 func _input(e):
 	if e is InputEventMouseMotion:
+		if screen=="ledger":folio_pad=false
 		pad=false
 		pointing=get_local_mouse_position()
 		if fader>=0:
@@ -486,6 +531,9 @@ func _input(e):
 			drag=false
 			return
 		if not e.pressed:return
+		if screen=="ledger" and e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+			turn_page(1 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1)
+			return
 		if e.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN] and screen in ["library","inventory","academy","report"]:
 			var target=1 if e.button_index==MOUSE_BUTTON_WHEEL_DOWN else -1
 			for b in hud.buttons:
@@ -497,6 +545,7 @@ func _input(e):
 			else:cancel()
 			return
 		if e.button_index!=MOUSE_BUTTON_LEFT:return
+		if e.double_click and (folio_width>0. or total_time-hud.seal_time<.35 or total_time-hud.loot_at<.35):return
 		for i in range(hud.buttons.size()-1,-1,-1):
 			var b=hud.buttons[i]
 			if b[0].has_point(pointing):
@@ -526,6 +575,13 @@ func _input(e):
 		if e.keycode==KEY_M:act("mute");return
 		if e.keycode==KEY_F11:act("fullscreen");return
 		if e.keycode==KEY_ESCAPE:cancel();return
+		if screen=="ledger":
+			if e.keycode in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:
+				thumb({KEY_LEFT:-1,KEY_RIGHT:1,KEY_UP:-13,KEY_DOWN:13}[e.keycode])
+			elif e.keycode in [KEY_Q,KEY_E,KEY_PAGEUP,KEY_PAGEDOWN]:turn_page(-1 if e.keycode in [KEY_Q,KEY_PAGEUP] else 1)
+			elif e.keycode in [KEY_1,KEY_2,KEY_3,KEY_4]:turn_page(e.keycode-KEY_1-album_tab)
+			elif e.keycode==KEY_ENTER:act("ledger")
+			return
 		if screen in ["pin","gold"]:
 			if e.keycode==KEY_BACKSPACE:act("del")
 			elif e.keycode==KEY_ENTER:act("pin_ok")
@@ -537,13 +593,15 @@ func _input(e):
 				var rules=driver.rules
 				if key!=null:
 					for item in hud.buttons:
-						if (item[1]=="market" and item[2] in [10+key,30+key] or item[1]=="choice" and item[2]==key and key<3 and not rules.v_pendingTrade):
+						if item[1]=="atelier" and item[2] is Array and item[2]==["take",key]:
+							act(item[1],item[2]);return
+						if (item[1]=="market" and item[2] in [10+key,30+key,40+key] or item[1]=="choice" and item[2]==key and key<3 and not rules.v_pendingTrade):
 							act(item[1],item[2]);return
 				if e.keycode in [KEY_U,KEY_I,KEY_O] and not rules.v_pendingTrade:
 					var action={KEY_U:1,KEY_I:0,KEY_O:3}[e.keycode]
 					for item in hud.buttons:
 						if item[1]=="market" and item[2]==action:act("market",action);return
-			if e.keycode>=KEY_1 and e.keycode<=KEY_3 and g.mode in ["equipment","reward"]:act("choice",e.keycode-KEY_1);return
+			if e.keycode>=KEY_1 and e.keycode<=KEY_4 and g.mode in ["equipment","reward"]:act("choice",e.keycode-KEY_1);return
 			if e.keycode in [KEY_LEFT,KEY_UP,KEY_RIGHT,KEY_DOWN,KEY_ENTER,KEY_TAB]:
 				nav_action(0 if e.keycode==KEY_ENTER else (-1 if e.keycode in [KEY_LEFT,KEY_UP] else 1))
 			return
@@ -577,6 +635,12 @@ func _input(e):
 		var k=e.button_index
 		if k==JOY_BUTTON_BACK and (screen=="ledger" or (g.mode=="playing" and Input.is_joy_button_pressed(e.device,JOY_BUTTON_LEFT_SHOULDER))):
 			act("ledger")
+			return
+		if screen=="ledger":
+			if k in [JOY_BUTTON_DPAD_LEFT,JOY_BUTTON_DPAD_RIGHT,JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_DOWN]:
+				thumb({JOY_BUTTON_DPAD_LEFT:-1,JOY_BUTTON_DPAD_RIGHT:1,JOY_BUTTON_DPAD_UP:-13,JOY_BUTTON_DPAD_DOWN:13}[k])
+			elif k in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER]:turn_page(-1 if k==JOY_BUTTON_LEFT_SHOULDER else 1)
+			elif k in [JOY_BUTTON_A,JOY_BUTTON_B,JOY_BUTTON_START]:act("ledger")
 			return
 		if screen=="" and g.mode in ["playing","paused","shop"] and k==JOY_BUTTON_BACK:
 			act("pause" if g.mode=="shop" else "shop")
@@ -738,6 +802,7 @@ func _process(dt):
 	if test:bench_mode=OS.get_cmdline_user_args().has("--bench")
 	if test:exercise()
 	if closing:return
+	frame_field()
 	if screen=="ledger":
 		hud.queue_redraw()
 		return
@@ -749,10 +814,12 @@ func _process(dt):
 		commands=[]
 		if frame.is_empty():return
 		g=frame
+		frame_field()
 		if not g.get("wall"):wall_pad=false;wall_key=false
 		if not g.get("aim"):rt_armed=false
 		if g.mode!="paused":inspected_slot=-1
 		if last!=g.mode:
+			hud.buttons.clear()
 			end_forge()
 			nav=0;held=false;drag=false;detail=false;rt_armed=false
 		for layer in layers:layer.update_state(g)

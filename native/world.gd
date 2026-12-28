@@ -200,6 +200,15 @@ func _draw():
 			continue
 		var slot=app.driver.rules.v_wingIds.find(id)
 		var tint=Color(1.52,1.25,1.18) if e[6] else Color.WHITE
+		if e.size()>21:
+			var unit=e[21]
+			if unit.has("joltAt") and t-unit.joltAt<.23:
+				var strength=(1.-(t-unit.joltAt)/.23)*unit.jolt
+				var hue=pigment(unit.joltMask)
+				glint(pos+Vector2.UP*e[3],size*.83,Color(hue,.43*strength))
+				tint=tint.lerp(hue.lightened(.5),strength*.39)
+			elif e[7]:
+				glint(pos+Vector2.UP*e[3],size*.75,Color(pigment(1<<int(e[9])),.21))
 		if slot>=0:
 			app.flight.draw(self,slot,e,pos,tint)
 		else:motion.draw(self,e,pos,tint)
@@ -218,10 +227,19 @@ func unit_art(u):
 		var dir=int(u[4])%8
 		var advanced=int(u[2]) not in [1,2,4,8]
 		var frame=4*mini(dir,8-dir)+int(u[11])+20*((2 if advanced else 0)+(1 if u[9]<.24 else 0))
-		var start=Vector2(g.player[0],foot_y(g.player[1])-36)
+		var side=-1. if p.x<g.player[0] else 1.
+		var pulse=0. if app.reduce else sin(t*3.+dir)
+		var start=Vector2(g.player[0]+side*9.,foot_y(g.player[1])-35+side*3.*pulse)
 		var end=p+Vector2.UP*19
-		var middle=start.lerp(end,.5)+Vector2(0,6+4*sin(t*3.+dir))
-		draw_polyline(PackedVector2Array([start, middle, end]),Color(c,.87 if u[13] else .34),1.8 if u[13] else 1.,true)
+		var curve=PackedVector2Array()
+		var pull=5.+minf(11.,start.distance_to(end)*.037)+3.*pulse
+		for k in 9:
+			var f=k*.125
+			curve.append(start.lerp(end,f)+Vector2.DOWN*(pull*4.*f*(1.-f)))
+		draw_polyline(curve,Color(c,.87 if u[13] else .34),1.8 if u[13] else 1.,true)
+		if u[13] and not app.reduce:
+			var v=fposmod(t*1.4+dir*.21,1.)
+			glint(start.lerp(end,v)+Vector2.DOWN*(pull*4.*v*(1.-v)),9.,Color(c,.91))
 		shadow(p,11)
 		glint(p-Vector2(0,13),26,Color(c,.32))
 		var kick=sin(u[9]*PI/.30)*4. if u[9]>=0 and u[9]<.3 else 0.
@@ -361,13 +379,7 @@ func fallen(s):
 				var id=int(u.skin)
 				var slot=app.driver.rules.v_wingIds.find(id)
 				var r=u.radius*app.driver.rules.v_enemyZoom.call(u)
-				if slot>=0:app.flight.stamp(self,slot,p+Vector2.UP*(1.-k)*r,4.*r,5,c)
-				elif id<6:tile(MONSTERS[id],4,2,6 if k<.18 else 7,p-Vector2(0,r-4.*k),4.15*r,0,c)
-				else:
-					draw_set_transform(p,k*.86,Vector2(1.,1.-k*.68))
-					if id<14:tile("invaders",4,2,id-6,Vector2.UP*r,4.15*r,0,c,0,9)
-					else:monster(id,Vector2.UP*r,4.15*r*(1.-k*.37),0,0,c)
-					draw_set_transform(Vector2.ZERO)
+				motion.collapse(self,u,p,r,slot,k)
 			"tower":tile("watchtower",4,2,6 if k<.38 else 7,p+Vector2.UP*10,63,0,c)
 			"trap":tile("rune-snare",4,2,6 if k<.32 else 7,p,45.+k*24,0,c)
 			_:
@@ -480,7 +492,7 @@ func fragments(at:Vector2,u:float,count:int):
 
 func squad_signal(e,at):
 	if e.get("breachUntil",0)>t:
-		var u=clampf((e.breachUntil-t)/2.2,0.,1.)
+		var u=clampf((e.breachUntil-t)/(2.2 if e.formation=="leader" else 1.35),0.,1.)
 		draw_arc(at,28,-PI*.5,TAU*u-PI*.5,32,Color("7ffafc"),3.,true)
 		return
 	var sig=e.get("signal")
@@ -496,12 +508,20 @@ func squad_signal(e,at):
 			line(at+n*15,at+n*51,col,2.4)
 			for sign0 in [-1,1]:line(at+n*53,at+n*43+n.orthogonal()*5*sign0,col,2)
 	var boss=e.formation=="leader"
+	if e.get("mantle"):
+		var crown=at-Vector2(0,16)
+		for side in [-1,1]:
+			var arc=side*PI*.5
+			draw_arc(crown,32.+4.*(1.-progress),arc-.92,arc+.92,20,Color("e3bd79bb"),2.,true)
+			glint(crown+Vector2.from_angle(arc)*32,10.,Color("f0ce8ca6"))
 	if sig.move=="siege":
 		var gate=Vector2(640,app.driver.rules.v_WALL_TOP-8.)
 		line(at,gate,Color("ff8a4050"),1.8)
 		draw_arc(gate,42,0.,TAU,36,Color("ff8c42"),2.,true)
-	if boss or sig.move!="fire":
+	if boss or sig.move!="fire" or sig.get("reply"):
 		var title=("攻城" if sig.move=="siege" else "增援" if sig.move=="call" else "護陣" if sig.move=="ward" else "蓄勢")+("  /  三條" if boss else "  /  對子")
+		if sig.get("reply"):title="交叉射擊"
+		elif e.get("mantle"):title="護甲 · 三條"
 		var y=maxf(60,at.y-54)
 		draw_rect(Rect2(at.x-45,y-14,90,19),Color("0d071bf3"))
 		label(title,at.x-45,y,90,12,col)
@@ -512,6 +532,10 @@ func ink_effects(data):
 		if age<0 or age>=1.:continue
 		var c=Vector2(event[1],event[2])
 		var k=event[3]
+		if k=="mend" or k=="delay":
+			var m=8 if k=="mend" else 2
+			tile("crest-"+str(m),5,3,mini(14,int(age*15)),c+Vector2.UP*15,87,66,Color(1,1,1,1.-age))
+			continue
 		var col=pigment(event[4])
 		var u=1.-pow(1.-age,3.) if not app.reduce else .5
 		var a=1.-age

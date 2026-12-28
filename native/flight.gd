@@ -101,7 +101,14 @@ func draw(canvas,slot:int,e,pos:Vector2,tint:Color,timeline=-1.):
 		center.y+=size*(-.44+(0. if still else .014*sin(phase)))
 		if not still:
 			center.y-=charge*r*.37
-			bank+=charge*.088*side
+			bank+=charge*.125*side
+			var strike=sin(PI*clampf(e[11]/.32,0.,1.))
+			var aim=e[21].signal.angle if e.size()>21 and e[21].get("signal") else e[12] if e[12]!=null else e[20] if e.size()>20 else PI/2.
+			center+=Vector2.from_angle(aim)*r*(.48*strike-.24*charge)
+			bank-=side*.14*strike
+			if e.size()>21 and e[21].has("joltAt"):
+				var u=clampf((now-e[21].joltAt)/.25,0.,1.)
+				bank+=.25*side*sin(PI*u)*e[21].jolt
 		var mesh=skin(index,slot)
 		var verts:PackedVector2Array=mesh[0].duplicate()
 		for wing in [-1,1]:

@@ -41,24 +41,13 @@ func _draw():
 	for f in g.spells:
 		if (f[0] in ["royal","flush"])==sky:spell(f)
 	var particle_budget=2 if app.frugal else 7
+	var accents_used=0
 	for hit in g.sparks:
 		if bool(hit[7])!=sky:continue
-		var age=hit[3]
-		var m=int(hit[2])
-		var u=clampf((age-hit[6])/.68,0,1)
-		var p=Vector2(hit[0],hit[1])
-		var scale=40 if hit[4] else 82
-		var c=pigment(m)
-		if age<.18:glint(p,20,Color(c,.65*(1.0-age/.18)))
-		if age>=hit[6] and u<1.:
-			var q=p+Vector2.RIGHT.rotated(hit[5])*sin(PI*u)*6.0
-			if not hit[4] and particle_budget>0:
-				particle_budget-=1
-				ejecta(q,m,u,hit[5]+q.x*.1,54.)
-			var k=smoothstep(0,.27,u)
-			bloom(m,q,scale*(.22+.8*k),age-hit[6],.84*(1-smoothstep(.52,1,u)))
-			if not hit[4] and not app.frugal:crown(m,q,scale*1.16,age-hit[6],.66)
-			if m&1:mist(m,q+Vector2.UP*22*u,scale*.66,age,1.0-u)
+		var age=hit[3]-hit[6]
+		var detail=not hit[4] and age>=.0 and age<.64 and accents_used<particle_budget
+		contact_film(hit,detail)
+		if detail:accents_used+=1
 	for i in mini(g.specks.size(),34 if app.frugal else 96):
 		var particle=g.specks[i]
 		if bool(particle.mapOnly)!=sky:continue
@@ -110,6 +99,84 @@ func _draw():
 		line(p,q,Color(1,.98,.91,1-u),1.8)
 		glint(q,21,Color(c,1-u))
 
+# Share the projectile's contact, phase and tangent with the ground response.
+# Only a compact glint marks a repeat hit. Never restart a full eruption.
+func contact_film(hit,detail):
+	var mask=int(hit[2])
+	if mask<1 or mask>15:return
+	var col=pigment(mask)
+	var age=hit[3]
+	var delay=hit[6]
+	var p=Vector2(hit[0],hit[1])
+	var dir=Vector2.from_angle(hit[5])
+	var size=40. if hit[4] else 82.
+	var phase0=hit[9] if hit.size()>9 and hit[9]!=null else p.x*.14
+	var elapsed=age-delay
+	if elapsed<0.:
+		glint(p-dir*minf(9.,-elapsed*51.),12,Color(col,.18))
+		return
+	var u=clampf(elapsed/.68,0.,1.)
+	var pulse=hit[8] if hit.size()>8 else age
+	if pulse>=0. and pulse<.12 and elapsed>pulse+.02:
+		glint(p,17*(1.+pulse*3.),Color(col,.43*(1.-pulse/.12)))
+	if u>=1.:return
+	var rise=smoothstep(.0,.25,u)
+	var decay=1.-smoothstep(.37,1.,u)
+	var core=(1.-smoothstep(.025,.20,u))
+	var scale=size*(.1+.80*rise+.16*u)
+	var steam=mask in [3,11]
+	var pivot=p+dir*(rise*6.+4.*u)
+	var faint=.64 if app.reduce else 1.
+	glint(pivot,size*(.14+.33*rise),Color(col,(.25*decay+.47*core)*faint))
+	if core>0. and not app.reduce:glint(pivot,6.+11.*rise,Color(IVORY,core*.77))
+	bloom(mask,pivot,scale,elapsed,.82*decay*faint)
+	if hit[4] or app.reduce:return
+	if not app.frugal:crown(mask,pivot,scale*1.16,elapsed,.57*decay)
+	if not detail:return
+	var lift=Vector2.UP*rise*(6.+u*18.)
+	var halo=rise*decay
+	var n=dir.orthogonal()
+	match mask:
+		1,3,7:
+			# Ember, steam and volcanic updraught peel up from the same root.
+			var tail=pivot+lift*(1.4 if steam else 2. if mask==7 else 1.)
+			mist(mask,tail,scale*(.94 if steam else .64),elapsed,.84*halo)
+			if mask==7:flow(mask,pivot,tail+lift,41.*rise,elapsed,.76*decay)
+			elif mask==1:
+				var ash=tail+Vector2(sin(phase0+u*6.)*6.,-11.*u)
+				glint(ash,11.*rise,Color(Color("ffce76"),halo*.56))
+		2,6,14:
+			var spread=rise*(13. if mask==2 else 19.)
+			var crest=pivot+dir*(9.*u if mask!=14 else -8.*u)
+			for side in [-1,1]:
+				var rim=crest+n*spread*side
+				flow(mask,pivot,rim,scale*.54,elapsed,.63*halo)
+				if mask==14:mist(mask,rim+lift*.7,scale*.47,elapsed,.69*halo)
+		4,5,13:
+			for j in (3 if mask!=4 else 2):
+				var f=clampf((u-.045*j)*1.38,0.,1.)
+				var end=pivot+Vector2.from_angle(phase0+j*2.25)*Vector2(31.,14.)*smoothstep(0.,.47,f)
+				flow(mask,pivot,end,19.,elapsed,.77*halo)
+				if mask==13:flow(mask,end+Vector2(12,-23)*decay,end,19.,elapsed,.74*halo)
+				else:mist(mask,end+lift*.22,scale*.39,elapsed,.71*halo)
+		8,9,10,11,12:
+			var turn=phase0+u*(7.9 if mask==8 else -5.6)
+			var drift=dir*(19.*u if mask==12 else 3.*u)
+			var updraft=lift*(1.43 if mask in [9,10] else .48)
+			for side in [-1,1]:
+				var arm=Vector2.from_angle(turn)*Vector2(17.,9.)*side
+				var point=pivot+updraft+drift+arm*rise
+				var prev=pivot+updraft*.69+drift+arm.rotated(-.94)*rise
+				flow(mask,prev,point,31.,elapsed,.73*halo)
+				if mask==11:mist(mask,point,scale*.6,elapsed,.45*halo)
+		15:
+			for j in 4:
+				var ray=Vector2.from_angle(phase0+j*PI*.5-u*1.77)
+				var end=pivot+ray*29.*sin(PI*u)
+				flow(1<<j,pivot,end,20.,elapsed,.77*halo)
+				glint(end,11.,Color(pigment(1<<j),.81*halo))
+	if not steam:ejecta(pivot,mask,u,phase0,52.)
+
 func mist(m,p,d,age,a=1.0):
 	if d<1 or a<=0:return
 	tile("volume-"+str(int(m)),6,5,int(age*30)%30,p-Vector2(0,d*.09),d,d,Color(1,1,1,a))
@@ -136,7 +203,13 @@ func trail(m,start,angle,reach,w,age,u,seed,snake=false):
 		var end=start+ahead*(reach*dist)-normal*(sin(dist*TAU)*65 if snake else 0)
 		flow(m,last,end,w*2.5,age+i*.013,alpha)
 		last=end
-	var diameter=w*2.4
+	var diameter=w*(1.04+1.36*smoothstep(0.,.14,u))
+	if not app.reduce and not app.frugal and not snake:
+		var lit=smoothstep(0.,.12,u)*alpha
+		var tip=last-ahead*minf((last-start).length(),w*1.9)
+		for side in [-1,1]:
+			var edge=normal*side*w*.48
+			flow(m,tip+edge,last,w*.61,age,lit*.74)
 	mist(m,last,diameter+22,age,alpha)
 	glint(last,diameter*.63,Color(pigment(m),.66*alpha))
 	if app.reduce or app.frugal:return
@@ -193,12 +266,19 @@ func spell(f):
 						crown(m,center+Vector2(side*width*.66,0),minf(148,width*.86),j*.45/.31,.78)
 		"house":
 			var edge=1.-smoothstep(.3,1.,u)
+			if not app.reduce:
+				var front=1.-pow(1.-clampf(u*5.5,0.,1.),3.)
+				# Feather the actual outside edge instead of a hard wedge.
+				for seg in 10:
+					var d0=Vector2.from_angle(theta+size*(seg*.2-1.))
+					var d1=Vector2.from_angle(theta+size*((seg+1)*.2-1.))
+					flow(m,p+d0*reach*front,p+d1*reach*front,32+9*front,age,.66*edge)
 			for i in 17:
 				var d=Vector2.RIGHT.rotated(theta+size*(i/8.-1.))
 				var tail=p+d*reach*smoothstep(.04,1.02,u)
 				var rim=p+d*reach
 				if i%2==0:flow(m,tail,rim,reach*.18,age+i*.154,.56*edge)
-				bloom(m,rim,100+sin(i*7.+seed)*26,age,.79*edge)
+				bloom(m,rim,(100+sin(i*7.+seed)*26)*(.43+.57*smoothstep(0.,.14,u)),age,.79*edge)
 		"royal":
 			for j in (14 if app.frugal else 19):
 				var z=age-.022*j
@@ -243,6 +323,14 @@ func weather(f,exposure):
 			if not app.reduce:
 				mist(4,epicentre,215,age,gain*.63)
 				bloom(4,epicentre,252,phase,gain)
+			if not app.frugal and not app.reduce:
+				var rise=smoothstep(.02,.30,phase)
+				for crack in 6:
+					var theta=seed+crack*2.4
+					var terr=epicentre+Vector2.from_angle(theta)*Vector2(259.,126.)*rise
+					var root=terr+Vector2.UP*rise*(21+9*cycle%31)
+					flow(4,terr,root,112.,phase,.80*gain*(1.-phase))
+					crown(4,root,115.+17.*crack,phase-.08,.68*gain)
 			for i in (10 if app.frugal else 14):
 				var start=epicentre
 				for j in 8:
@@ -271,7 +359,10 @@ func weather(f,exposure):
 					mist(m,tip,36 if ice else 67,u,gain)
 				else:
 					bloom(m,pos,d,u-.37,gain)
-					if ice:tile("tempest-frost",5,6,int((u-.37)*30),pos,d*1.4,d*.75,Color(1,1,1,.5*gain))
+					if ice:
+						var expansion=.22+.78*smoothstep(.37,.63,u)
+						var thaw=1.-smoothstep(.68,1.,u)
+						tile("tempest-frost",5,6,int((u-.37)*30),pos,d*1.4*expansion,d*.75*expansion,Color(1,1,1,.60*gain*thaw))
 			if ice:
 				for i in (18 if app.reduce else 44 if app.frugal else 106):
 					var a=Vector2(fposmod(174*i-age*155,1198),fposmod(i*99+age*224,490))

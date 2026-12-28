@@ -33,7 +33,7 @@ func update_state(state):
 		node.material.set_shader_parameter("clock",t if node==focus else floor(t*30.)/30.)
 
 func _process(dt):
-	if not g.has("player") or g.mode!="playing" or g.transition:return
+	if not g.has("player") or g.mode!="playing" or g.transition or app.screen=="ledger":return
 	var target=1. if g.slow else 0.
 	if intensity==target:return
 	intensity=target if app.reduce else move_toward(intensity,target,dt/.18)

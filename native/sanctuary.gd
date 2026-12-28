@@ -110,7 +110,7 @@ func backdrop(key,tint):
 	var w=1280.+app.margin*2.
 	var size=texture.get_size()
 	var bounds=Vector2(w,720)
-	var src=bounds/minf(w/size.x,720./size.y)
+	var src=(bounds/maxf(w/size.x,720./size.y)).min(size)
 	draw_texture_rect_region(texture,Rect2(-app.margin,0,w,720),Rect2((size-src)*.5,src),tint)
 
 func screen_print(wide=false):

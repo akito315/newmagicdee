@@ -886,6 +886,7 @@ func v_fieldType(p_type: Variant = null, p_cards: Variant = null):
 
 func v_applyEnemyDamage(p_enemy: Variant = null, p_amount: Variant = null, p_source: Variant = null):
 	if p_enemy.get("breachUntil",0)>v_game.time:p_amount*=1.32
+	elif p_enemy.get("signal") and p_enemy.get("mantle"):p_amount*=.75
 	if (_value(p_enemy.get("crackUntil")) > _value(v_game.get("time"))):
 		p_amount *= p_enemy.get("fracture")
 	if (_value(p_enemy.get("shield")) > _value(0)):
@@ -895,6 +896,21 @@ func v_applyEnemyDamage(p_enemy: Variant = null, p_amount: Variant = null, p_sou
 		_invoke(v_soundscape.get("play"), ["block"])
 	_invoke(v_soundscape.get("play"), [("impact" if _ok(p_amount) else "armor"), p_enemy.get("element")])
 	var v_dealt = min(p_enemy.get("hp"), p_amount)
+	# A contact may be visual only. Drive the actual body reaction here,
+	# after absorption, and never add a gameplay stun or change coordinates.
+	if v_dealt>0 and not p_enemy.get("part"):
+		var contact=p_enemy.get("contact")
+		var fresh=contact and v_game.time-contact.get("pulse",-2.)<.06
+		var mask=p_enemy.get("lastInk",0)
+		if not mask and fresh:mask=contact.mask
+		var bearing=contact.get("dir") if fresh else null
+		if bearing==null:bearing=atan2(p_enemy.y-v_game.player.y,p_enemy.x-v_game.player.x)
+		var force=clampf(v_dealt/maxf(1.,p_enemy.maxHp)*2.+.13,.18,1.)
+		if v_game.time-p_enemy.get("joltAt",-1.)>.095 or force>p_enemy.get("jolt",0.) or v_dealt>=p_enemy.hp:
+			p_enemy.joltAt=v_game.time
+			p_enemy.jolt=force
+			p_enemy.joltAngle=bearing
+			p_enemy.joltMask=mask
 	_record(v_game.get("damageTotals"), p_source, _plus((_last if _test(_lookup(v_game.get("damageTotals"), p_source)) else 0), v_dealt))
 	var v_phase = (_value(p_enemy.get("hp")) >= _value((_value(p_enemy.get("maxHp")) * 0.5)))
 	_change(p_enemy, "hp", "-=", p_amount)
@@ -4107,6 +4123,7 @@ func v_nextPressure():
 
 func v_beginNextWave(p_delta: Variant = null):
 	if p_delta == null: p_delta = v_nextPressure()
+	Director.close_wave(v_game)
 	_bump(v_game, "wave", 1, false)
 	_write(v_performanceLog(), "delta", p_delta)
 
@@ -6034,7 +6051,7 @@ func v_update(p_dt: Variant = null):
 			if _ok(v_enemy.get("boss")):
 				v_enemy["lockedFan"] = null
 			v_enemy["shot"] = max(v_enemy.get("shot"), 0.55)
-		if ((not _ok(v_blind)) and _ok(v_enemy.get("shooter"))):
+		if not v_enemy.get("signal") and ((not _ok(v_blind)) and _ok(v_enemy.get("shooter"))):
 			_change(v_enemy, "shot", "-=", p_dt)
 			if ((_value(v_enemy.get("shot")) <= _value((0.72 if _ok(v_enemy.get("boss")) else 0.55))) and (_same(v_enemy.get("aimAngle"), null))):
 				if _ok(v_enemy.get("boss")):
@@ -6708,7 +6725,9 @@ func v_finish(p_won: Variant = null):
 	var v_role = v_game.get("siege").get("role")
 	var v_cleared = (v_campaignLimit() if _ok(p_won) else v_game.get("wave"))
 	v_game["income"] = floori((_value((_value(v_game.get("gold")) * v_carryPercent)) / float(100)))
+	v_game.payout=0
 	if (not _ok(_includes(v_paid, v_id))):
+		v_game.payout=v_game.income
 		_change(v_academyProfile, "gold", "+=", v_game.get("income"))
 		_write(v_academyProfile.get("best"), v_role, max(_read(v_academyProfile.get("best"), v_role), v_cleared))
 		_push(v_paid, [v_id])
@@ -6943,6 +6962,8 @@ func part_snapshot_227380(p_e, from_t, from_tele):
 	return [p_e.get("x"), p_e.get("y"), p_e.get("skin"), (_value(p_e.get("radius")) * v_enemyZoom.call(p_e)), (_value(p_e.get("hp")) / float(_value(p_e.get("maxHp")))), (_last if _defined(p_e.get("stride")) else p_e.get("phase")), (_value(p_e.get("flash")) > _value(0)), (_last if _test((_last if _test(p_e.get("boss")) else p_e.get("captain"))) else false), (_last if _test(p_e.get("part")) else ""), p_e.get("element"), v_stunned(p_e), (from_t - _value((_last if _defined(p_e.get("attackedAt")) else (-5)))), (_last if _defined(p_e.get("aimAngle")) else null), ((_value(p_e.get("fuse")) - from_t) if _ok(p_e.get("fuse")) else 0), (_last if _test(p_e.get("shield")) else 0), p_e.get("phase"), (_last if _test(p_e.get("direction")) else 0), p_e.get("fallState"), windup(p_e,from_t), volley_offsets(p_e) if p_e.get("aimAngle")!=null else [], p_e.get("releaseBearing",PI/2.),p_e]
 
 func windup(e,clock):
+	if e.get("signal"):
+		return clampf(1.-(e.signal.end-clock)/e.signal.delay,0.,1.)
 	if e.get("breachStart")!=null:
 		return clampf((clock-e.breachStart)/v_breachWindup,0.,1.)
 	if e.get("siegingGate") and e.get("siegeTime")!=null:
@@ -7001,7 +7022,8 @@ func part_snapshot_230414(p_b, from_t):
 	return [p_b.get("x"), p_b.get("y"), p_b.get("r"), (_value(_plus(_plus(p_b.get("start"), p_b.get("delay")), 1.08)) - from_t), p_b.get("origin").get("x"), p_b.get("origin").get("y"),p_b.get("element",1),p_b.get("gate",false)]
 
 func part_snapshot_230521(p_c, from_t):
-	return [p_c.get("target").get("x"), p_c.get("target").get("y"), p_c.get("mask"), (from_t - _value(p_c.get("start"))), (not _ok((not _ok(p_c.get("weak"))))), (_last if _test(p_c.get("dir")) else 0), (_last if _test(p_c.get("travel")) else 0), (not _ok((not _ok((_last if _test(p_c.get("weather")) else p_c.get("mapOnly"))))))]
+	var repeat_age=from_t-p_c.get("pulse",p_c.start)
+	return [p_c.get("target").get("x"), p_c.get("target").get("y"), p_c.get("mask"), (from_t - _value(p_c.get("start"))), (not _ok((not _ok(p_c.get("weak"))))), (_last if _test(p_c.get("dir")) else 0), (_last if _test(p_c.get("travel")) else 0), (not _ok((not _ok((_last if _test(p_c.get("weather")) else p_c.get("mapOnly")))))),repeat_age,p_c.get("seed",0.),p_c.get("hostileShot",false)]
 
 func part_snapshot_230647(p_a, from_t):
 	return [p_a.x,p_a.y,p_a.mask,from_t-p_a.start,p_a.radius,p_a.node.hero,true if p_a.get("mapOnly") else false,p_a.angle]

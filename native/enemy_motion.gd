@@ -104,11 +104,18 @@ func draw(canvas,e,pos,tint,timeline=-1.):
 	var size=e[3]*4.15
 	var age=maxf(0.,now-((canvas.t if timeline<0 else timeline)-e[11]))
 	var charge=e[18] if e.size()>18 else 0.
-	var pull=smoothstep(0.,.88,charge)
-	var release=age<.32
-	var recoil=sin(minf(1.,age/.32)*PI)*exp(-age*5.)
+	var unit=e[21] if e.size()>21 else {}
+	var sig=unit.get("signal")
+	var pull=smoothstep(.035,.82,charge)
+	var cast=sig and sig.move in ["ward","call"]
+	var heavy=e[7] or id in [4,6,9,13,14,18,21,26,30,33]
+	var hunter=id in [3,10,17,21,24,28,32]
+	var release_time=.43 if heavy else .245 if hunter else .32
+	var release=age<release_time
+	var recoil=sin(PI*pow(minf(1.,age/release_time),.64))*exp(-age*3.4)
 	var angle=e[12] if e[12]!=null else (e[20] if release and e.size()>20 else PI/2)
-	var firing=e[12]!=null or release
+	if sig:angle=sig.angle if sig.move!="siege" else atan2(canvas.app.driver.rules.v_WALL_TOP-pos.y,640.-pos.x)
+	var firing=e[12]!=null or release or sig or charge>0.
 	var side=-1. if (cos(angle)<-.01 if firing else e[16]<0) else 1.
 	var k=GAITS[id]
 	var phase=e[15]*TAU+now*k[3]
@@ -127,21 +134,38 @@ func draw(canvas,e,pos,tint,timeline=-1.):
 	var lift=k[2]*wave
 	var sweep=k[0]*(wave*.42+gait*.54)
 	var kick=0. if still else recoil
-	var lunge=-pull*.052+kick*.19
+	var lunge=0. if still else -pull*(.082 if heavy else .055)+kick*(.205 if hunter else .165)
+	if not still:
+		if cast:
+			lunge*=.25
+			lift-=.057*pull
+			sweep+=.025*sin(phase*1.5)*pull
+		elif heavy:
+			lift+=.044*pull-.039*kick
+			sweep+=.043*pull-.068*kick
+		elif hunter:
+			lift+=.056*pull-.054*kick
+			sweep-=.037*kick
+		if unit.has("joltAt"):
+			var hit=clampf((now-unit.joltAt)/.23,0.,1.)
+			var flinch=sin(PI*sqrt(hit))*(1.-hit)*unit.jolt*(.041 if heavy else .078)
+			lift-=flinch*.38
+			sweep-=flinch*.36
+			lunge-=flinch
 	var lean=Vector2.from_angle(angle)*lunge*Vector2(side,1.)
 	# Reuse the same skeletal sample across high-refresh draws, while world
 	# translation, collision feedback and hit bars continue every render.
 	if tick!=now:
 		sample_cache.clear()
 		tick=now
-	var key=Vector3(id,e[15],cel)
+	var key=Vector4(id,e[15],cel,pull+kick*3.)
 	var verts:PackedVector2Array
 	if sample_cache.has(key):
 		verts=sample_cache[key]
 	else:
 		verts=bend(sheet[2],id,lean,lift,gait,sweep,pull,kick,k[1],phase,still,wave)
 		sample_cache[key]=verts
-	canvas.shadow(pos+Vector2(0,e[3]*.7),e[3])
+	canvas.shadow(pos+Vector2(0,e[3]*.7),e[3]*(1.15 if heavy else 1.))
 	var center=pos+Vector2.UP*size*.26
 	canvas.draw_set_transform(center,0.,Vector2(size*side,size))
 	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),archer_indices if bow else indices,verts,PackedColorArray([tint]),sheet[1],PackedInt32Array(),PackedFloat32Array(),sheet[0])
@@ -173,3 +197,61 @@ func bend(rig:Array,id:int,lean:Vector2,lift:float,gait:float,sweep:float,pull:f
 		verts[j]=v
 		j+=1
 	return verts
+
+# The feet enter the ground plane last. Keep the torso and head rigid while
+# the knees fold, then put the original figure down around its heel.
+func collapse(canvas,unit,pos,r,slot,u):
+	var id=int(unit.skin)
+	var still=canvas.app.reduce
+	var weight=1. if unit.get("boss") or unit.get("captain") else .76
+	var aim=unit.get("joltAngle",-PI/2.)
+	var sign_x=-1. if cos(aim)<-.05 else 1. if cos(aim)>.05 else signf(sin(unit.get("phase",.4)*71.))
+	var mirror=-1. if unit.get("direction",0)<0 else 1.
+	var fall=smoothstep(.11,.73,u) if not still else 0.
+	var landing=smoothstep(.61,.72,u)*(1.-smoothstep(.72,.97,u)) if not still else 0.
+	var end=1.-smoothstep(.53,1.,u)
+	var flash=1.-smoothstep(.0,.19,u)
+	var mask=int(unit.get("joltMask",0))
+	var col=canvas.pigment(mask) if mask else canvas.GOLD
+	var tint=Color.WHITE.lerp(col,.58*u).lerp(Color("ffefd6"),flash*.43)
+	tint.a=end
+	var impact=Vector2.from_angle(aim)*(r*.41*smoothstep(.0,.39,u)) if not still else Vector2.ZERO
+	var ground=pos+Vector2(0,r*.62)+impact
+	var size=r*4.15
+	if not still and u<.85:
+		canvas.shadow(ground+Vector2(sign_x*r*fall*.8,0),r*(1.-smoothstep(.52,.85,u)))
+	var bank=sign_x*(fall*(.96 if slot>=0 else 1.31)*weight+landing*.125)
+	if slot>=0:
+		var drop=1.-fall if not still and not unit.get("fallState") else 0.
+		var cel=absi(int(unit.get("direction",0)))%5 if drop>.45 else 5
+		canvas.draw_set_transform(ground+Vector2(0,-r*drop),bank*.6,Vector2(mirror,1.))
+		canvas.app.flight.stamp(canvas,slot,Vector2(0,-size*(.19+.24*drop)),size,cel,tint)
+	else:
+		var cel=(6 if u<.24 else 7) if id<6 else 0
+		var sheet=cell(canvas,id,cel)
+		var verts=PackedVector2Array()
+		verts.resize(sheet[2].size())
+		var idx=0
+		for part in sheet[2]:
+			var v=part[0]-Vector2(0.,.41)
+			var body=part[4]
+			v.y+=body*(.146*fall-.038*sin(u*TAU)*float(not still))
+			v.x+=part[1]*part[2]*(.045*flash-.099*fall)
+			verts[idx]=v
+			idx+=1
+		canvas.draw_set_transform(ground,bank if id>=6 else bank*.23,Vector2(mirror*size,size))
+		RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),indices,verts,PackedColorArray([tint]),sheet[1],PackedInt32Array(),PackedFloat32Array(),sheet[0])
+	canvas.draw_set_transform(Vector2.ZERO)
+	if still:return
+	if landing>0:
+		var at=ground+Vector2(sign_x*r*.8,-r*.17)
+		canvas.glint(at,r*1.9,Color(col,.32*landing))
+		canvas.tile("volume-4",6,5,clampi(floori((u-.6)*54.),0,29),at,r*4.1,r*1.68,Color(.64,.49,.43,landing*.59))
+	if canvas.app.frugal or u<.18:return
+	for j in (7 if weight==1. else 3):
+		var pulse=clampf((u-.18-.07*(j%3))/.62,0.,1.)
+		var seed0=unit.get("phase",.71)*7.+j*2.4
+		var drift=Vector2(cos(seed0)*(1.-exp(-3.*pulse)),.2*sin(seed0)-pulse*pulse)
+		var p=ground+drift*r*1.7+Vector2.UP*r*.42
+		var k=sin(pulse*PI)
+		if k>.02:canvas.glint(p,(4.+j%3)*k,Color(col,.87*k))

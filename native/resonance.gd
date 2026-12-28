@@ -11,7 +11,9 @@ const FIXED=["發條夜鶯","散場小丑","遠航羅盤","冰之書","雙星引
 static func scale(g):
 	if g.get("legacyDevices",false):return 1.
 	# Base in the first keep. Six steps, capped to avoid runaway multipliers.
-	return [1.,1.45,2.,2.9,4.,5.25][clampi(int(g.wave/10.),0,5)]
+	var base=[1.,1.45,2.,2.9,4.,5.25][clampi(int(g.wave/10.),0,5)]
+	var steps=clampi(int(g.get("breaks",0)/3.),0,5) if g.wave>=30 else 0
+	return base*(1.+.02*steps)
 
 static func record(g,title,metric="",amount=0.,activate=true):
 	if not g.has("relicBook"):g.relicBook={}
@@ -146,14 +148,16 @@ static func readout(g,name):
 	var state=status(g,name)
 	if state:line.append(state)
 	var entry=g.get("relicBook",{}).get(name,{})
-	if name in FIXED:line.append("基傷 ×%.2f"%scale(g))
+	if name in FIXED:
+		line.append("基傷 ×%.2f"%scale(g))
+		if g.wave>=30:line.append("破防 %d/15"%mini(15,g.get("breaks",0)))
 	if name==FATE:line.append("已就緒" if g.get("oneCount",0)==3 else "單張 %d/3"%g.get("oneCount",0))
 	if name==STORM:line.append("%d/%d HIT"%[g.hit,(g.get("stormPeak",0)+1)*30])
 	if name in [KEEP,"發條夜鶯"]:line.append("下一手就緒" if g.handsPlayed%3==2 else "進度 %d/3"%(g.handsPlayed%3))
 	if entry:
 		if entry.n:line.append("觸發 %d"%entry.n)
 		elif not line:line.append("等待觸發")
-		var labels={"damage":"傷害","mp":"回魔","hp":"回血","gate":"修城","money":"金幣","control":"控制","cards":"留牌","link":"連鎖"}
+		var labels={"damage":"傷害","mp":"回魔","hp":"回血","gate":"修城","money":"金幣","control":"控制","cards":"留牌","link":"連鎖","motif":"合奏"}
 		for metric in labels:
 			if entry.get(metric,0)>0:line.append(labels[metric]+" %d"%roundi(entry[metric]))
 	elif not line:line.append("等待觸發")
@@ -202,3 +206,82 @@ static func status(g,name):
 	if name=="元素力場發生裝置" and (not g.get("zoneReady") or g.zoneReady<=g.time):return "已就緒"
 	if name==TWIN and g.siege.get("cloneReady")!=null and g.siege.cloneReady<=g.time:return "已就緒"
 	return ""
+
+# A chord belongs to the rightmost lit socket, not the last augment owned.
+# Resolve exactly once, never from a field tick, a copy or a summoned unit.
+const FINISH=[0,1,0,1,1,2,2,0]
+const MOTIFS=["裂印","遲奏","守誓"]
+const GIFTS=["雷擊近城一敵，優先破盾","延遲一敵蓄力或射擊","修城 1 或回血 4"]
+const FULL=["打碎一敵護盾，追加普通敵人基準生命 18% 雷擊。","延後一敵蓄力或下次射擊 0.9 秒，首領 0.35 秒。","每波最多修城兩次，每次 1 點。其餘改為回復 4 HP。"]
+
+static func cadence(r,hits,cats):
+	var g=r.v_game
+	g.runePulse={"time":g.time,"slots":hits,"icons":[]}
+	for slot in hits:g.runePulse.icons.append(g.augments[slot].iconIndex)
+	if hits.size()==3:g.trios=g.get("trios",0)+1
+	if hits.size()<2 or g.time<g.get("motifNext",0.):return
+	var last=hits.back()
+	if not cats or not cats.any(func(c):return c!=cats.back()):return
+	var name=g.augments[last].name
+	var effect=FINISH[cats.back()]
+	var report=""
+	if effect==2:
+		if g.get("mendWave")!=g.wave:
+			g.mendWave=g.wave
+			g.mendCount=0
+		if g.gate>0 and g.gate<100 and g.mendCount<2:
+			var heal=minf(1.,100.-g.gate)
+			g.gate+=heal
+			g.mendCount+=1
+			record(g,name,"gate",heal,false)
+			report="城門 +1"
+			burst(g,{"x":640.,"y":r.v_WALL_TOP-8},"mend",8)
+		else:
+			var heal=minf(4.,g.player.maxHp-g.player.hp)
+			if heal<=0. or g.player.hp<=0:return
+			g.player.hp+=heal
+			record(g,name,"hp",heal,false)
+			report="HP +%d"%ceili(heal)
+			burst(g,g.player,"mend",8)
+	else:
+		var chosen=null
+		var best=-INF
+		for e in g.enemies:
+			if e.hp<=0 or e.get("part"):continue
+			var score=e.y
+			if effect==0:
+				if r._value(e.get("shield"))>0:score+=1000.
+			else:
+				if e.get("signal"):score+=2000.
+				elif not e.get("shooter"):continue
+				elif e.get("aimAngle")!=null:score+=1000.
+			if score>best:
+				best=score
+				chosen=e
+		if not chosen:return
+		if effect==1:
+			var pause=.35 if chosen.get("boss") else .9
+			if chosen.get("signal"):
+				chosen.signal.end+=pause
+				chosen.signal.delay+=pause
+			else:chosen.shot+=pause
+			burst(g,chosen,"delay",2)
+			record(g,name,"control",1,false)
+			report="延遲 %s 秒"%pause
+		else:
+			var shatter=r._value(chosen.get("shield"))>0.
+			if shatter:
+				chosen.shield=0.
+				chosen.warded=false
+			var before=chosen.hp
+			burst(g,chosen,"lightning",10)
+			r.v_markImpact(chosen,10)
+			chosen.lastInk=10
+			r.v_strike(chosen,roundi(.18*r.v_ordinaryHealth()),"#ccdeff",0,MOTIFS[effect])
+			var actual=clampf(before-chosen.hp,0.,before)
+			record(g,name,"damage",actual,false)
+			report=("破盾 · " if shatter else "")+"雷擊 %d"%roundi(actual)
+	g.motifNext=g.time+(3. if hits.size()==3 else 5.)
+	g.motifCount=g.get("motifCount",0)+1
+	g.runePulse.coda=MOTIFS[effect]+"   "+report
+	record(g,name,"motif",1,false)

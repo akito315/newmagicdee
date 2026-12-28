@@ -113,7 +113,10 @@ func actor(a,role,echo=false):
 	var accent=not moving and not acting and not app.reduce and idle>4. and idle<4.84
 	var row=2 if prep else 3 if release else 1 if accent or acting and age<.318 else 0
 	var pace=TAU*a[5]
-	var shift=sin(pace)*1.2 if moving else sin(time*1.45)*.57
+	var gait_gain=[1.35,.74,1.09,1.17][role]
+	var habit=sin(time*.83+role)*.51+sin(time*1.45)*.56
+	var shift=(sin(pace)*gait_gain if moving else habit)
+	if accent:shift+=sin(PI*(idle-4.)/.84)*[-1.8,1.11,-1.5,1.87][role]
 	var lift=sin(pace)*sin(pace)*1.82 if moving else 1.1*sin(time*2.95+role)
 	if app.reduce:
 		shift=0.
@@ -121,7 +124,11 @@ func actor(a,role,echo=false):
 	var delta=Vector2(shift,-lift)
 	var shoulder=Vector2.UP.rotated(dir*PI/4.)
 	if acting:
-		delta+=shoulder*2.8*sin(age*PI/.36)
+		var ease=smoothstep(0.,cue+.04,age)*(1.-smoothstep(cue+.06,.36,age))
+		var windup=sin(PI*minf(1.,age/cue))
+		if not app.reduce:
+			delta+=shoulder*([3.1,1.7,3.45,2.47][role]*ease-1.28*windup)
+			delta+=Vector2(0.,windup*(1.41 if role==2 else -.52))
 		glint(at+Vector2.UP*17+shoulder*23,28,Color(pigment(a[12]),.65))
 	shadow(at+Vector2(0,15),16)
 	if kind=="fixed" and release and not moving:
@@ -155,6 +162,7 @@ func actor(a,role,echo=false):
 						var q=at+delta+Vector2(-39,-56)+Vector2(ex,eye[1])*78./(96. if role==1 else 160.)
 						draw_circle(q,1.6,Color("e3ab8a"))
 						line(q-Vector2(1.5,0),q+Vector2(1.5,0),Color("431e28"))
+	if acting:gesture(at+delta,shoulder,role,kind,age,int(a[12]),echo)
 	if echo:
 		bar(at-Vector2(0,63),46,3,a[8]/maxf(1,a[9]),AQUA)
 		bar(at-Vector2(0,69),46,2,a[10]/maxf(1,a[11]),GOLD)
@@ -202,3 +210,48 @@ func echo_gate(p,age,outgoing):
 		draw_polyline(path,c,1.5,true)
 		glint(path[-1],17,c)
 	return smoothstep(.0,.86,k)
+
+# Individual release beats, registered to the eight directions of the torso.
+# Nothing in this layer can move an entity or extend a skill's duration.
+func gesture(at,d,role,kind,age,mask,echo):
+	if age<0. or age>.36 or app.reduce:return
+	var u=age/.36
+	var strength=sin(PI*pow(u,.8))*(.41 if echo else .94)
+	var right=Vector2(-d.y,d.x)
+	var wrist=at+Vector2.UP*18.+d*15.
+	var hue=pigment(mask)
+	var length=1.-pow(1.-u,3.)
+	if kind=="auto":
+		glint(wrist+d*(5.+12.*length),11,Color(hue,strength*.63))
+		return
+	match role:
+		0:
+			# The seal leaves the casting hand with a short forward snap.
+			var dir=d.rotated((length-.88)*.94)
+			var lead=wrist+dir*(5.+14.*length)
+			var size=8.+6.*sin(PI*u)
+			if not echo:tile("crest-"+str(clampi(mask,1,15)),5,3,int(u*14),lead,size*2.2,size*2.2,Color(1,1,1,strength*.79),dir.angle())
+			glint(lead,16.,Color(hue,strength))
+			if kind=="fixed":
+				for side in [-1,1]:
+					var spark=at-Vector2(0,21)-d*14.+right*side*(9.+25.*length)
+					glint(spark,20,Color(AQUA,strength*.72))
+		1:
+			for side in [-1,1]:
+				var hand=wrist+right*(side*11.)+Vector2.UP*(4.+side*8.*sin(u*TAU))
+				glint(hand,11.,Color(GOLD,strength))
+				for thread in [-1,1]:
+					var end=hand+d*(9.+length*15.)+right*thread*4.
+					line(hand,end,Color(AQUA,strength*.72),.85)
+		2:
+			var palm=wrist+right*9.*(1.-length)
+			var knot=palm+d*(5.+11.*length)
+			glint(knot,16.,Color("c696ff",strength))
+			if kind!="fixed":
+				tile("rune-snare",4,2,mini(5,int(6.*u)),knot,19.,19.,Color(1,1,1,strength),u*PI)
+		3:
+			for side in [-1,1]:
+				var nozzle=wrist+right*(side*(9.-6.*length))
+				glint(nozzle,10.,Color("83ffee",strength))
+				var tip=nozzle+d*(15.*length)
+				line(nozzle,tip,Color(GOLD,strength),1.)

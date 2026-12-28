@@ -5,7 +5,7 @@ uniform float wing;
 uniform sampler2D chapter_map : source_color, filter_linear, repeat_disable;
 varying vec2 pixel;
 void vertex(){
-	pixel=(MODEL_MATRIX*vec4(VERTEX,0.,1.)).xy-vec2(wing,0.);
+	pixel=(MODEL_MATRIX*vec4(VERTEX,0.,1.)).xy;
 }
 uniform float clock;
 uniform bool still;

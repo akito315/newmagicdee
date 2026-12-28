@@ -264,6 +264,12 @@ static func act(r,code):
 
 # The first three sockets run left to right, once per player cast. These
 # riders never re-enter the hand, fatigue, shuffle, or joker event handlers.
+static func matching(r,kind,count,mask,red):
+	var g=r.v_game
+	var p=g.player
+	var before=g.get("lastKinds",[])
+	return [count>=3,not before.is_empty() and before.back()!=kind,not (mask&(mask-1)),kind in ["pair","triple"],p.get("moving"),g.enemies.any(func(e):return e.hp>0 and e.y>r.v_WALL_TOP-110.),p.hp<p.maxHp*.5,red]
+
 static func trigger(r,cast,kind,cards):
 	var g=r.v_game
 	var p=g.player
@@ -273,17 +279,19 @@ static func trigger(r,cast,kind,cards):
 	cast.form=kind
 	if cast.critical:cast.damageRate*=2.
 	var red=cards.any(func(c):return c.id==52)
-	var flags=[cards.size()>=3,not before.is_empty() and before.back()!=kind,not (cast.elementMask&(cast.elementMask-1)),kind in ["pair","triple"],p.get("moving"),g.enemies.any(func(e):return e.hp>0 and e.y>r.v_WALL_TOP-110.),p.hp<p.maxHp*.5,red]
+	var flags=matching(r,kind,cards.size(),cast.elementMask,red)
 	var hits=[]
+	var cats=[]
 	for i in mini(3,g.augments.size()):
 		var a=g.augments[i]
 		var cat=family(a.name)
 		if cat>=0 and flags[cat]:
 			hits.append(i)
+			cats.append(cat)
 			r.Weave.record(g,a.name,"link",1)
 			cast.damageRate*=1.+[.04,.06,.10][i]
 	if hits:
-		g.runePulse={"time":g.time,"slots":hits}
+		r.Weave.cadence(r,hits,cats)
 		r.Weave.accent(r,3 if hits.size()==3 else 1)
 		if hits.size()==3:cast.refund=1
 	if perks.has("crown") and red:cast.damageRate*=1.4;r.Weave.record(g,"紅王加冕")
