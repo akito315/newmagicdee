@@ -1,0 +1,2 @@
+8d05b7d7fb0ec7950ef65f348c21de83b5da204beb4dfe496b8b0019ce05eb1e  CastleMagic-0.7.0-pc16a-Windows.7z
+1c27cb608218085c31d313ded9b1fe22bcb7364c6efd4383d5582eaef5951971  update.zip
