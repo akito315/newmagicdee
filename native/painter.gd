@@ -1,9 +1,9 @@
 extends Node2D
-const GOLD=Color("ecc486")
+const GOLD=Color("dfbe85")
 const IVORY=Color("fff0d0")
-const AQUA=Color("9ee5dc")
-const DIM=Color("b2b8cc")
-const INK=Color("111421")
+const AQUA=Color("a4cabb")
+const DIM=Color("bdb6b4")
+const INK=Color("15121b")
 const RED=Color("fa7657")
 const COLORS=["e3b883","ff7734","72caff","c8f4ff","d79950","ff5726","a8ca96","ff8d46","72dec0","ff9575","51ebfa","c6befa","efd698","ffd593","7bd7c3","fff4c2"]
 const SUITS=["火","水","土","風"]

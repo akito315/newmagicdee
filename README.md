@@ -1,5 +1,11 @@
 # 鋤DEE魔法守城 · Prototype 0.6h
 
+## 0.7.0-pc14 · 穹頂與龍紋 · Windows x64 原生試玩版
+
+[下載完整遊戲及 PC13 更新包](https://github.com/akito315/newmagicdee/releases/tag/v0.7.0-pc14) · [新版介面](design/0.7.0-pc14.md) · [操作指南](native/PLAY.txt)
+
+黑紫古金的電腦版。從魔法牌選單進入守城，按 H 或點兩個龍紋球之間的金幣開店。裝備欄空置時以銀劍、胸甲和戒指區分。游標停留可看名稱，按裝備可暫停查看詳情。未執行實機測試或錄影。
+
 ## 0.7.0-pc13 · 紫夜牌陣與城門刻印 · Windows x64 原生試玩版
 
 [下載 Windows 遊戲包](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc13-win64/CastleMagic-Windows.zip) · [由 PC12b 更新](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc13-win64/update.zip) · [設計與實測範圍](design/0.7.0-pc13.md) · [操作及金庫匯入](native/PLAY.txt)

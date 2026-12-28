@@ -15,7 +15,7 @@ DECK={
 }
 
 def assets():
-    stems="""codex-tools masks seals sigils ruined-pass chapter-2 chapter-3 chapter-4 chapter-5 chapter-6
+    stems="""gothic-relics star-vault chapter-gilt armoury miracles crescent-wall codex-tools masks seals sigils ruined-pass chapter-2 chapter-3 chapter-4 chapter-5 chapter-6
     raider archer void-bat void-wolf siege-ogre overlord invaders crown-clan crystal-clan
     flight-front flight-se flight-side flight-ne flight-back grounded
     title-lettering four-heroes-menu moon-keep void-court menu-relics grimoire-deck wind-white-tiger fire water earth wind siege-legends
@@ -42,7 +42,7 @@ def main():
     if hashlib.sha256(executable).hexdigest()!="d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562":
         raise ValueError("Unexpected engine template")
     entries={"CastleMagic.exe":executable,"CastleMagic.pck":src/"dist/CastleMagic.pck",
-             "dist/noto.otf":src/"dist/noto.otf","dist/audio.json":src/"soundtrack.json",
+             "dist/noto.otf":src/"dist/noto.otf","dist/vespers.otf":src/"dist/vespers.otf","dist/audio.json":src/"soundtrack.json",
              "README.txt":src/"PLAY.txt"}
     for medium in ("score.pcm","voices-en.pcm","voices-ja.pcm","invasion.ogv"):
         entries["dist/"+medium]=src/"dist"/medium

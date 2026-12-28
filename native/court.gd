@@ -1,4 +1,4 @@
-extends "res://violet.gd"
+extends "res://sanctuary.gd"
 
 # Portraits and local effects use a single source-pixel to canvas transform.
 # The width of the physical display only controls placement and scenery.
@@ -39,18 +39,10 @@ func scenery(painting:Texture2D):
 	draw_texture_rect_region(painting,Rect2(art.position+Vector2(fade,0),Vector2(art.size.x-fade,720.)),Rect2(src.x*.20,0,src.x*.8,src.y))
 	return art
 
-func bevel_path(r:Rect2,d:float):
-	var a=r.position
-	var b=r.end
-	return PackedVector2Array([a+Vector2(d,0),Vector2(b.x-d,a.y),Vector2(b.x,a.y+d),b-Vector2(0,d),b-Vector2(d,0),Vector2(a.x+d,b.y),Vector2(a.x,b.y-d),a+Vector2(0,d),a+Vector2(d,0)])
-
 func inlay(at:Vector2,w:float,col:Color):
 	var p=PackedVector2Array([at-Vector2(w,0),at-Vector2(0,w),at+Vector2(w,0),at+Vector2(0,w)])
 	draw_colored_polygon(p,col)
 	draw_colored_polygon(PackedVector2Array([p[0],p[1],p[2]]),col.lightened(.36))
-
-func plaque(r:Rect2,hot:bool,active:bool,enabled=true):
-	press_rect(r,hot,active,enabled)
 
 var deck_anchor=Vector2(65.,676.)
 var deck_in=-2.
@@ -66,35 +58,20 @@ func recall(route):
 	deck_out=app.total_time
 
 func dispatch(deck):
-	var c=deck[0]
-	var turn=deck[1]
-	var z=deck[2]
 	var heat=deck[3]
 	var entry=deck[4]
-	var n=deck[5]
-	var off=deck[6]
-	draw_set_transform(c,turn,Vector2.ONE*z)
-	var path=bevel_path(Rect2(-53,-78,106,156),7)
-	draw_colored_polygon(path,Color("080414"))
-	draw_polyline(path,Color("53467d"),4,true)
-	var hot=heat>.5
-	var ink=Color("b199de").lerp(SNOW,heat)
-	var face=bevel_path(Rect2(-50,-75,100,150),6)
-	draw_colored_polygon(face,Color("1d1037").lerp(Color("722ce4"),heat))
-	draw_polyline(face,ink,1.6,true)
-	for side in [-1,1]:
-		line(Vector2(side*45,-64),Vector2(side*45,63),Color(ink,.45))
-		var arch=PackedVector2Array([Vector2(0,-51),Vector2(side*23,-40),Vector2(side*39,-24),Vector2(side*39,20)])
-		draw_polyline(arch,Color(ink,.63),1.3,true)
-		lancet(Vector2(side*28,-36),Vector2(side*9,-24),3.,ink)
-		lancet(Vector2(side*40,20),Vector2(side*2,-56),2.8,ink)
-		lancet(Vector2(side*14,-63),Vector2(side*28,0),2.,ink)
-	rose_window(Vector2(0,-12),34,Color(ink,.36),off)
-	tile("menu-relics",4,4,entry[2],Vector2(0,-12),53+heat*11)
-	draw_string(app.font,Vector2(-25,-52),["I","II","III","IV","V","VI"][n],1,50,14,ink)
-	slash(Rect2(-55,25,110,38),SNOW if hot else Color("0c071e"),9)
-	draw_string(app.font,Vector2(-53,50),entry[0],1,106,19 if entry[0].length()<5 else 17,ABYSS if hot else SNOW)
-	nova(Vector2(0,67),5,ICE if hot else ink)
+	draw_set_transform(deck[0],deck[1],Vector2.ONE*deck[2])
+	var tone=Color("c6bfc0").lerp(Color(1.2,1.12,.97),heat)
+	box(Rect2(-51,-89,103,184),Color("050308db"),Color.TRANSPARENT,6,0)
+	metal(RELIEF,Vector2.ZERO,110,tone)
+	var c=Vector2(0,-12)
+	glint(c,53,Color(GOLD,.14+.19*heat))
+	tile("menu-relics",4,4,entry[2],c,56+heat*7)
+	hairline(-38,22,76,Color(BRASS,.85))
+	inscription(entry[0],-45,46,90,19,IVORY.lerp(AMBER,heat))
+	if heat>.01:
+		glint(Vector2(0,-73),23,Color(AMBER,heat*.72))
+		flourish(Vector2(0,62),71,false,heat)
 	draw_set_transform(Vector2.ZERO)
 
 func return_deck():

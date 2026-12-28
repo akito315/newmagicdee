@@ -9,6 +9,8 @@ var flight=preload("res://flight.gd").new()
 var images={}
 var root=""
 var font:Font
+var display_face:Font
+var fader=-1
 var glow:GradientTexture2D
 var screen="home"
 var grab_slot=-1
@@ -90,6 +92,8 @@ func _ready():
 		var f=SystemFont.new()
 		f.font_names=PackedStringArray(["Microsoft JhengHei","Noto Sans CJK TC","PingFang TC"])
 		font=f
+	var headings=FontFile.new()
+	display_face=headings if headings.load_dynamic_font(driver.path+"vespers.otf")==OK else font
 	glow=GradientTexture2D.new()
 	glow.width=96;glow.height=96
 	glow.fill=GradientTexture2D.FILL_RADIAL
@@ -121,7 +125,7 @@ func _ready():
 	for layer in layers:
 		layer.app=self
 		add_child(layer)
-	for key in ["codex-tools","sigils","seals","masks","four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
+	for key in ["gothic-relics","chapter-gilt","armoury","miracles","star-vault","crescent-wall","codex-tools","sigils","seals","masks","four-heroes-menu","title-lettering","menu-relics","grimoire-deck","hero-skills","ruined-pass","volume-1","apprentice-action","raider"]:texture(key)
 	loader.start(_warmup)
 	if DisplayServer.get_name()!="headless":
 		flight.prepare(self)
@@ -184,6 +188,17 @@ func texture(key):
 				var peak=maxi(data[i],maxi(data[i+1],data[i+2]))
 				if peak<35:data[i+3]=clampi((peak-12)*11,0,255)
 			img.set_data(img.get_width(),img.get_height(),false,Image.FORMAT_RGBA8,data)
+		if img and key=="miracles":
+			# The shared engraved sheet has a translucent white underpainting.
+			# Remove the veil while the CPU copy is resident, before minification.
+			img.convert(Image.FORMAT_RGBA8)
+			var coverage=img.get_data()
+			for j in range(3,coverage.size(),4):
+				coverage[j]=clampi((coverage[j]-218)*7,0,255)
+			img.set_data(img.get_width(),img.get_height(),false,Image.FORMAT_RGBA8,coverage)
+			img.fix_alpha_edges()
+		if img and key in ["gothic-relics","chapter-gilt","armoury","miracles","star-vault","crescent-wall"]:
+			img.generate_mipmaps()
 		if img:images[key]=ImageTexture.create_from_image(img)
 		else:images[key]=null
 	return images[key]
@@ -208,6 +223,8 @@ func _exit_tree():
 	driver.shutdown()
 
 func _notification(n):
+	if n in [NOTIFICATION_WM_CLOSE_REQUEST,NOTIFICATION_APPLICATION_FOCUS_OUT] and fader>=0:
+		release_fader()
 	if n==NOTIFICATION_WM_CLOSE_REQUEST:
 		if not test and g.has("player"):driver.exchange({"commands":[["save"]]})
 		finish_app()
@@ -234,6 +251,7 @@ func save_settings():
 	opts.save("user://settings.ini")
 
 func go(to):
+	release_fader()
 	if screen=="home" and to!="home":hud.recall(to)
 	if to=="home":hud.deck_in=total_time
 	if to!="import":
@@ -427,13 +445,31 @@ func cancel():
 	elif g.mode in ["win","lose"]:act("back")
 	else:act("pause")
 
+func adjust_fader():
+	if fader<0:return
+	var position_in_track=inverse_lerp(hud.MIX_LEFT,hud.MIX_RIGHT,pointing.x)
+	score.gains[fader]=clampf(snappedf(position_in_track,.01),0.,1.)
+
+func release_fader():
+	if fader<0:return
+	fader=-1
+	save_settings()
+
 func _input(e):
 	if e is InputEventMouseMotion:
 		pad=false
 		pointing=get_local_mouse_position()
+		if fader>=0:
+			if e.button_mask&MOUSE_BUTTON_MASK_LEFT:adjust_fader()
+			else:release_fader()
+			return
 	if e is InputEventMouseButton:
 		pad=false;pointing=get_local_mouse_position()
 		if not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			if fader>=0:
+				adjust_fader()
+				release_fader()
+				return
 			if grab_slot>=0:
 				var from=grab_slot
 				grab_slot=-1
@@ -464,6 +500,10 @@ func _input(e):
 		for i in range(hud.buttons.size()-1,-1,-1):
 			var b=hud.buttons[i]
 			if b[0].has_point(pointing):
+				if b[1]=="volume" and pointing.x>=hud.MIX_LEFT-7 and pointing.x<=hud.MIX_RIGHT+7:
+					fader=int(b[2])
+					adjust_fader()
+					return
 				if b[1]=="order":grab_slot=b[2];return
 				if b[1]=="select":
 					mouse_start=pointing;drag=true;deselect=-1
