@@ -6,6 +6,8 @@ extends "res://battle_types.gd"
 # p_ arguments are explicit and from_ values are captured by Callable.bind.
 
 
+const Weave=preload("res://resonance.gd")
+const Director=preload("res://director.gd")
 const Bazaar=preload("res://bazaar.gd")
 var counter=0
 var marked=-1
@@ -711,6 +713,7 @@ func v_addClones(p_count: Variant = null):
 		var v_side = (1 if _ok(_mod(v_i, 2)) else (-1))
 		var v_site = v_cloneSite(v_game.get("player"), v_side, floori((v_i / float(2))), v_s.get("clones"))
 		_push(v_s.get("clones"), [_combine([v_summonClone(v_end), v_site, {"bornAt": v_game.get("time"), "idlePhase": _plus(0.75, (_value(_length(v_s.get("clones"))) * 1.618))}])])
+		Weave.clone(self,v_s.clones.back(),v_side,v_i)
 		v_i += 1
 	v_addSparks(v_game.get("player").get("x"), v_game.get("player").get("y"), "#a5f7ff", 18, "star")
 
@@ -730,6 +733,7 @@ func v_beginClone():
 		v_startCastRecovery()
 		_invoke(v_soundscape.get("play"), ["field", 0])
 		_invoke(v_soundscape.get("hero"), ["skill", 3])
+		if v_s.summonFactor>1:Weave.record(v_game,"倍化術式")
 		v_addClones(v_clonesPerCast(v_s))
 		if _ok(v_trained("mirror-mana")):
 			_write(v_game.get("player"), "mana", min(v_game.get("player").get("maxMana"), _plus(v_game.get("player").get("mana"), 1)))
@@ -853,6 +857,8 @@ func v_summon(p_point: Variant = null):
 	_write(v_game.get("player"), "poseKind", "fixed")
 	v_faceDirection(v_game.get("player"), 0, (-1))
 	_invoke(v_soundscape.get("hero"), ["skill", 3])
+	if v_s.role==2 and v_s.get("trident"):Weave.record(v_game,"陷阱升級")
+	if v_s.summonFactor>1:Weave.record(v_game,"倍化術式")
 	for u_18499 in _items(v_sites):
 		var v_site = u_18499
 		_invoke(v_soundscape.get("play"), ["field", v_s.get("role")])
@@ -879,6 +885,7 @@ func v_fieldType(p_type: Variant = null, p_cards: Variant = null):
 	return null
 
 func v_applyEnemyDamage(p_enemy: Variant = null, p_amount: Variant = null, p_source: Variant = null):
+	if p_enemy.get("breachUntil",0)>v_game.time:p_amount*=1.32
 	if (_value(p_enemy.get("crackUntil")) > _value(v_game.get("time"))):
 		p_amount *= p_enemy.get("fracture")
 	if (_value(p_enemy.get("shield")) > _value(0)):
@@ -891,6 +898,7 @@ func v_applyEnemyDamage(p_enemy: Variant = null, p_amount: Variant = null, p_sou
 	_record(v_game.get("damageTotals"), p_source, _plus((_last if _test(_lookup(v_game.get("damageTotals"), p_source)) else 0), v_dealt))
 	var v_phase = (_value(p_enemy.get("hp")) >= _value((_value(p_enemy.get("maxHp")) * 0.5)))
 	_change(p_enemy, "hp", "-=", p_amount)
+	Weave.impact(self,p_enemy,v_dealt,p_source)
 	if ((_value(p_enemy.get("hp")) > _value(0)) and (_value(p_amount) > _value(0))):
 		_invoke(v_soundscape.get("creature"), [p_enemy, "hurt"])
 	if (((_ok(p_enemy.get("boss")) and _ok(v_phase)) and (_value(p_enemy.get("hp")) > _value(0))) and (_value(p_enemy.get("hp")) < _value((_value(p_enemy.get("maxHp")) * 0.5)))):
@@ -948,6 +956,7 @@ func v_bolt(p_origin: Variant = null, p_enemy: Variant = null, p_damage: Variant
 			_write(p_enemy.get("contact"), "dir", atan2((_value(p_enemy.get("y")) - _value(p_origin.get("y"))), (_value(p_enemy.get("x")) - _value(p_origin.get("x")))))
 			_write(p_enemy.get("contact"), "travel", (0.09 if _ok(p_beam) else 0.22))
 	var v_factor = (_plus(1, v_maskAffinity(p_mask, p_enemy, p_weights)) if _ok(p_mask) else (1 if _ok((_same(p_element, null))) else _plus(1, v_affinityFor(p_element, p_enemy))))
+	p_enemy.lastInk=int(v_shot.mask)
 	v_strike(p_enemy, (p_damage * v_factor), (_last if _test(_read(_read(v_elements, p_element), "light")) else "#c9deef"), 0.35, p_source)
 	return v_shot
 
@@ -1115,6 +1124,7 @@ func part_dispelBarrage_28553(p_e):
 	return (_last if _test((_value(p_e.get("hp")) > _value(0))) else (not _ok(p_e.get("part"))))
 
 func v_dispelBarrage():
+	Director.dispel(self)
 	var v_t = v_game.get("time")
 	var v_shards = _map(_slice(v_game.get("bullets"), 0, 48), part_dispelBarrage_27263.bind(v_t))
 	_write(v_game.get("bullets"), "length", _write(v_game.get("mortars"), "length", _write(v_game.get("volley"), "length", 0)))
@@ -1224,6 +1234,7 @@ func v_pulseField(p_field: Variant = null, damage_only: bool = false):
 		v_registerContact(v_enemy, v_contactMask, false, p_field.get("kind"))
 		_write(v_enemy.get("contact"), "seed", _plus((_value(p_field.get("turn")) * v_TAU), (_value(v_enemy.get("x")) * 0.028)))
 		var v_hp = v_enemy.get("hp")
+		Weave.activate(self,v_enemy,v_contactMask,p_field.get("form","flush"),p_field.get("critical",false))
 		v_strike(v_enemy, (_value((v_power * _value(p_field.get("power")))) * _value(v_spellAffinity(p_field.get("weights"), v_enemy))), (_last if _test(_read(_read(v_elements, v_art), "light")) else "#d1dffe"), p_field.get("hit"), field_name(p_field.kind,p_field.get("royal",false)), true)
 		for u_29582 in _items((_last if _test(_read(v_enemy.get("telegraph"), "gills")) else [])):
 			var v_gill = u_29582
@@ -1305,7 +1316,7 @@ func v_launchMagic(p_cast: Variant = null, p_type: Variant = null, p_cards: Vari
 		var v_weather_loc15 = _read(u_32521,0)
 		var v_power_loc16 = _read(u_32521,1)
 		var bonus = wind_echo or (not v_global and (protected_field(v_weather_loc15) or p_cast.get("instantField",false)))
-		var v_field = {"kind":v_weather_loc15, "turn":v_runRandom(), "weights":p_cast.weights,
+		var v_field = {"critical":p_cast.get("critical",false),"form":p_cast.get("form","flush"),"kind":v_weather_loc15, "turn":v_runRandom(), "weights":p_cast.weights,
 			"start":v_game.time,"end":v_game.time+field_duration(v_weather_loc15,v_global),
 			"next":v_game.time+1., "royal":v_global, "pulsesDone":0, "rising":true,
 			"power":v_rankedPower(p_cast,v_power_loc16),"hit":p_cast.hitRate}
@@ -1681,6 +1692,7 @@ func v_triggerTrap(p_unit: Variant = null):
 		if (not _ok(v_e.get("part"))):
 			v_hitEnemy = true
 		var v_power = (_value((_value((_value((_value(_read(v_trapRates, v_index)) * _value(_plus(_plus((29 if _ok(v_trained("mine-core")) else 26), (6 * _value(v_game.get("siege").get("tier")))), (_last if _test(p_unit.get("castPower")) else 0))))) * _value(p_unit.get("boost")))) * _value(v_game.get("power")))) * v_multiplier.call())
+		v_e.lastInk=p_unit.get("spellMask",0) if p_unit.get("spellMask") else 0
 		v_strike(v_e, (_value((_value((_value(_plus(1, v_maskAffinity(p_unit.get("spellMask"), v_e, p_unit.get("elementCounts")))) * v_power)) * ((1.65 if _ok(v_trained("full-charge")) else 1.5) if _ok(v_charged) else 1))) * _value((1.12 if _ok((v_trained("siege-mine") if _test((_last if _test(v_e.get("boss")) else v_e.get("captain"))) else _last)) else 1))), _read(v_elements, p_unit.get("element")).get("light"), 1, "陷阱")
 		if (_value(v_e.get("hp")) <= _value(0)):
 			continue
@@ -2488,7 +2500,7 @@ func v_nearbyEnemies(p_point: Variant = null, p_range: Variant = null, p_count: 
 	return _slice(_sort(_filter(v_game.get("enemies"), part_nearbyEnemies_82814.bind(p_point, p_range)), part_nearbyEnemies_82863.bind(p_point)), 0, p_count)
 
 func v_fireDeviceShot(p_origin: Variant = null, p_target: Variant = null, p_power: Variant = null, p_element: Variant = null, p_name: Variant = null):
-	v_bolt(p_origin, p_target, p_power, p_element, p_element, p_name)
+	v_bolt(p_origin, p_target, p_power*Weave.scale(v_game), p_element, p_element, p_name)
 	v_queueBattleSpell(p_origin, p_target, "single", p_element, (_bits(1) << _bits(p_element)), true, 28)
 
 func part_mendBattlements_83330(p_a, p_b):
@@ -2498,6 +2510,7 @@ func part_mendBattlements_83298(p_t):
 	return ((_value(p_t.get("hp")) < _value(p_t.get("maxHp"))) if _test((_value(p_t.get("hp")) > _value(0))) else _last)
 
 func v_mendBattlements(p_level: Variant = null):
+	Weave.record(v_game,"戰地工箱","gate",minf(2,100-v_game.gate))
 	v_game["gate"] = min(100, _plus(v_game.get("gate"), 2))
 	var v_s = v_game.get("siege")
 	var v_forts = (_concat(v_s.get("towers"), [v_s.get("units")]) if _ok((_same(v_s.get("role"), 3))) else v_s.get("towers"))
@@ -2514,6 +2527,7 @@ func v_triggerSeals(p_cast: Variant = null, p_cards: Variant = null):
 			continue
 		var v_level = _read(v_levels, _read(_read(v_deviceDesigns, v_card.get("element")), 0))
 		if (_same(v_card.get("element"), 1)):
+			Weave.record(v_game,"潮汐水印","hp",minf(v_game.player.maxHp-v_game.player.hp,2+v_level))
 			_write(v_game.get("player"), "hp", min(v_game.get("player").get("maxHp"), _plus(_plus(v_game.get("player").get("hp"), 2), v_level)))
 			v_addSparks(v_game.get("player").get("x"), (_value(v_game.get("player").get("y")) - 16), "#8ee9ff", 8, "star")
 			continue
@@ -2526,8 +2540,10 @@ func v_triggerSeals(p_cast: Variant = null, p_cards: Variant = null):
 			v_e["fusionBurn"] = {"next": (_last if _defined(_read(v_burn, "next")) else _plus(v_now, 1)), "end": max((_last if _test(_read(v_burn, "end")) else 0), _plus(_plus(v_now, 2), v_level)), "source": "焰芯火漆", "affinity": _plus(1, v_affinityFor(0, v_e))}
 		else:
 			if (_same(v_card.get("element"), 2)):
+				Weave.record(v_game,"鎮石印","control",1)
 				v_e["rootUntil"] = max((_last if _test(v_e.get("rootUntil")) else 0), _plus(v_game.get("time"), ((v_controlScale(v_e) * _plus(5, v_level)) / float(5))))
 			else:
+				Weave.record(v_game,"逆風羽印","control",1)
 				v_e["y"] = max(24, (_value(v_e.get("y")) - (v_controlScale(v_e) * _plus(22, (5 * v_level)))))
 		v_queueBattleSpell(p_cast.get("origin"), v_e, "single", v_card.get("element"), (_bits(1) << _bits(v_card.get("element"))), true, 32)
 
@@ -2543,7 +2559,7 @@ func part_castIceBook_84897(p_c, from_card):
 	return (_same(p_c.get("id"), from_card.get("id")))
 
 func v_castIceBook(p_cards: Variant = null):
-	if (not _ok(v_game.get("siege").get("ice"))):
+	if v_game.get("kept") or (not _ok(v_game.get("siege").get("ice"))):
 		return null
 	var v_order = [0]
 	for u_84829 in _items(v_game.get("hand")):
@@ -2567,7 +2583,7 @@ func part_tickIceBook_85199(p_s):
 	v_markImpact(v_e, 2)
 	_write(v_e.get("contact"), "ice", true)
 	_write(v_e.get("contact"), "dir", atan2(99, ((-32) * _value(p_s.get("side")))))
-	v_strike(v_e, (v_iceBookDamage * _plus(1, v_affinityFor(1, v_e))), _read(v_elements, 1).get("light"), 0, "冰之書")
+	v_strike(v_e, (v_iceBookDamage * Weave.scale(v_game) * _plus(1, v_affinityFor(1, v_e))), _read(v_elements, 1).get("light"), 0, "冰之書")
 	_invoke(v_soundscape.get("play"), ["shard", 1])
 	return false
 
@@ -2601,11 +2617,13 @@ func v_triggerHandDevices(p_cast: Variant = null, p_type: Variant = null, p_card
 	if ((_ok(v_lv.get("spring")) and (_same(v_p.get("mana"), v_p.get("maxMana")))) and (_value(_length(p_cards)) >= _value(3))):
 		var v_bullet = _read(_sort(_filter(v_game.get("bullets"), part_triggerHandDevices_85772.bind(v_p)), part_triggerHandDevices_85799.bind(v_p)), 0)
 		if _ok(v_bullet):
+			Weave.record(v_game,"魔力泉源","control",1)
 			_splice(v_game.get("bullets"), _indexOf(v_game.get("bullets"), v_bullet), 1)
 			v_addSparks(v_bullet.get("x"), v_bullet.get("y"), "#90e1ff", 7, "star")
 	if (_ok(v_lv.get("lens")) and (_value(_dist(v_p, p_cast.get("point"))) >= _value(300))):
 		var v_e = v_nearest(p_cast.get("point"), v_game.get("enemies"), 90)
 		if _ok(v_e):
+			if v_e.shot<v_controlScale(v_e) or v_e.get("aimAngle")!=null:Weave.record(v_game,"擴域符","control",1)
 			v_e["shot"] = max(v_e.get("shot"), v_controlScale(v_e))
 			v_e["aimAngle"] = null
 			v_addSparks(v_e.get("x"), v_e.get("y"), "#c4a1ef", 6, "star")
@@ -2617,7 +2635,9 @@ func v_triggerHandDevices(p_cast: Variant = null, p_type: Variant = null, p_card
 			v_fireDeviceShot(p_cast.get("point"), v_e_loc5, _plus(6, (2 * _value(v_lv.get("twin")))), 1, "雙星引線")
 	if (_ok(v_lv.get("rings")) and ((_same(p_type, "triple")) or (_same(p_type, "house")))):
 		var v_radius = _plus(74, (10 * _value(v_lv.get("rings"))))
+		var removed=v_game.bullets.size()
 		v_game["bullets"] = _filter(v_game.get("bullets"), part_triggerHandDevices_86477.bind(v_p, v_radius))
+		if removed>v_game.bullets.size():Weave.record(v_game,"三環消矢","control",removed-v_game.bullets.size())
 		v_queueBattleSpell(v_p, v_p, "pair", 2, 4, true, v_radius)
 	if (_ok(v_lv.get("ruler")) and ((_same(p_type, "straight")) or (_same(p_type, "royal")))):
 		var v_line = _combine([p_cast, {"spell": v_spells.get("straight"), "size": 38}])
@@ -2625,11 +2645,12 @@ func v_triggerHandDevices(p_cast: Variant = null, p_type: Variant = null, p_card
 			var v_e_loc8 = u_86766
 			if ((_value(v_e_loc8.get("hp")) > _value(0)) and _ok(v_spellOverlaps(v_line, v_e_loc8))):
 				if (not _ok(v_airborne(v_e_loc8))):
+					Weave.record(v_game,"蛇紋鐵尺","control",1)
 					v_e_loc8["mineSlowUntil"] = max((_last if _test(v_e_loc8.get("mineSlowUntil")) else 0), _plus(v_game.get("time"), (_value(_plus(6, v_lv.get("ruler"))) / float(5))))
 				if _ok(_has(v_d.get("evolved"), "glacier")):
 					v_e_loc8["rootUntil"] = max((_last if _test(v_e_loc8.get("rootUntil")) else 0), _plus(v_game.get("time"), (0.8 * v_controlScale(v_e_loc8))))
 				v_addSparks(v_e_loc8.get("x"), v_e_loc8.get("y"), ("#b1f2ff" if _ok(_has(v_d.get("evolved"), "glacier")) else "#d6b27d"), 4, "shard")
-	if (_ok(v_lv.get("bellows")) and (_value(_length(_filter(v_game.get("hand"), part_triggerHandDevices_87158.bind(p_cards)))) >= _value(2))):
+	if not v_game.get("kept") and (_ok(v_lv.get("bellows")) and (_value(_length(_filter(v_game.get("hand"), part_triggerHandDevices_87158.bind(p_cards)))) >= _value(2))):
 		var v_e_loc9 = v_nearest(p_cast.get("point"), v_game.get("enemies"), 125)
 		if _ok(v_e_loc9):
 			var v_power = _plus(9, (3 * _value(v_lv.get("bellows"))))
@@ -3234,6 +3255,18 @@ func v_chooseConduit():
 	_replaceChildren(v_row, _items(_map(v_elements, part_chooseConduit_107307)))
 	_skip()
 
+func finish_deal():
+	if v_game.get("kept"):
+		v_game.spread=false
+		_clear(v_selected)
+		v_padCursor=-1
+		v_refreshSelection()
+		v_showNotice("時隙回卷   ·   保留整手",1.2)
+	else:
+		v_replaceHand()
+		v_drawHand(85)
+	deal.warm(v_game)
+
 func v_replaceHand():
 	v_game.spread=false
 	_push(v_game.get("discard"), _items(v_game.get("hand")))
@@ -3269,6 +3302,7 @@ func v_improvedPuppet(p_u: Variant = null, p_e: Variant = null, p_power: Variant
 	if (_same(v_element, 0)):
 		_forEach(_filter(v_others, part_improvedPuppet_108123.bind(p_e)), part_improvedPuppet_108153.bind(v_hit))
 	if ((_same(v_element, 1)) and (not _ok(v_airborne(p_e)))):
+		Weave.record(v_game,"水偶・寒鎖","control",1)
 		p_e["chillUntil"] = _plus(v_game.get("time"), (0.49 if _ok(p_e.get("boss")) else 1.4))
 		p_e["chill"] = (0.79 if _ok(p_e.get("boss")) else 0.4)
 	if (_same(v_element, 2)):
@@ -3290,6 +3324,7 @@ func v_deployField():
 	if (_same(_length(v_game.get("zones")), 2)):
 		_shift(v_game.get("zones"))
 	_push(v_game.get("zones"), [{"x": v_game.get("player").get("x"), "y": (v_WALL_TOP - 138), "radius": 104, "mask": 0}])
+	Weave.record(v_game,"元素力場發生裝置")
 	v_game["zoneReady"] = _plus(v_game.get("time"), 6)
 	_invoke(v_soundscape.get("play"), ["field"])
 
@@ -4051,6 +4086,7 @@ func v_prepareArrival(p_first: Variant = null):
 		v_e["entrant"] = true
 		v_e["arrivedAt"]=v_game.time
 		Mouth.place(self,v_e)
+		Director.arrive(self,v_e)
 		if _ok(v_log.get("delta")):
 			v_e["maxHp"] = _write(v_e, "hp", max(1, roundi((_value((_value(v_e.get("maxHp")) * _value(_plus(100, v_log.get("delta"))))) / float(100)))))
 		v_j += 1
@@ -4179,6 +4215,7 @@ func v_moveHostileShot(p_b: Variant = null, p_dt: Variant = null):
 			v_interceptAt(p_b, v_hit[0])
 		else:
 			if ((_same(v_kind[0], "thread")) or (_same(v_kind[0], "bridge"))):
+				Weave.record(v_game,"風眼織機" if v_kind[0]=="thread" else "雙塔金橋","control",1)
 				_bump(v_hit[0], "charges", -1, false)
 				_invoke(v_soundscape.get("play"), ["block"])
 			else:
@@ -4426,10 +4463,12 @@ func v_relicHurt(p_taken: Variant = null):
 		var v_zone = {"x": v_p.get("x"), "y": (v_WALL_TOP - 45)}
 		for u_142628 in _items(v_nearbyEnemies(v_zone, 144)):
 			var v_e = u_142628
+			Weave.record(v_game,"荊棘王冠","control",1)
 			v_holdRoot(v_e, (_value(_plus(6, (_value(v_lv.get("thorn")) * 2))) / float(10)))
 		v_relicBurst(v_zone, 12, 240)
 	var v_chapter = floori((_value(v_game.get("wave")) / float(10)))
 	if ((_ok(v_lv.get("ash")) and (not _ok(v_p.get("hp")))) and (not _same(v_d.get("reborn"), v_chapter))):
+		Weave.record(v_game,"不死鳥卵","hp",minf(v_p.maxHp,10+5*v_lv.ash))
 		v_d["reborn"] = v_chapter
 		v_p["hp"] = min(v_p.get("maxHp"), _plus(10, (5 * _value(v_lv.get("ash")))))
 		for u_142875 in _items(v_game.get("bullets")):
@@ -4543,6 +4582,7 @@ func v_treasureCast(p_cast: Variant = null, p_type: Variant = null, p_cards: Var
 		if (_same(p_type, "pair")):
 			var v_lead = _read(_sort(_invoke(v_contact, []), part_treasureCast_144766.bind(v_origin)), 0)
 			if _ok(v_lead):
+				Weave.record(v_game,"借位法陣")
 				v_d["portal"] = {"x": v_lead.get("x"), "y": v_lead.get("y")}
 	if (((_ok(v_lv.get("loom")) and _ok(v_d.get("previous"))) and (not _same(v_d.get("previous").get("element"), v_element))) and (_value(_dist(v_d.get("previous"), v_aim)) > _value(24))):
 		v_d["thread"] = {"a": v_d.get("previous"), "b": v_aim, "end": _plus(v_t, 3), "charges": _plus(1, v_lv.get("loom"))}
@@ -4558,6 +4598,7 @@ func v_treasureCast(p_cast: Variant = null, p_type: Variant = null, p_cards: Var
 	if ((_ok(v_lv.get("ouro")) and (_same(p_type, "straight"))) and (not _ok(v_fieldType(p_type, p_cards)))):
 		v_d["ring"] = {"x": _plus(v_origin.get("x"), (v_reach * cos(v_angle))), "y": _plus(v_origin.get("y"), (v_reach * sin(v_angle))), "at": _plus(v_t, 0.34)}
 	if ((_ok(v_lv.get("glass")) and (_same(p_type, "flush"))) and (not (_value(v_d.get("freezeReady")) > _value(v_t)))):
+		Weave.record(v_game,"凝時沙漏")
 		v_d["freezeReady"] = _plus(v_t, 6)
 		# The flush already dispelled the previous salvo. This window is shared
 		# by subsequent ordinary projectiles, not renewed by each projectile.
@@ -4567,6 +4608,7 @@ func v_treasureCast(p_cast: Variant = null, p_type: Variant = null, p_cards: Var
 		for u_145691 in _items(v_game.get("enemies")):
 			var v_e_loc18 = u_145691
 			if _ok(_some(v_d.get("trail"), part_treasureCast_145735.bind(v_e_loc18))):
+				Weave.record(v_game,"踏風輪","control",1)
 				v_repel(v_e_loc18, _plus(35, (_value(v_lv.get("wing")) * 8)))
 		for u_145783 in _items(_filter(v_d.get("trail"), part_treasureCast_145813)):
 			var v_q = u_145783
@@ -4593,6 +4635,8 @@ func v_treasureCast(p_cast: Variant = null, p_type: Variant = null, p_cards: Var
 		_push(v_d.get("song"), [v_element])
 		if (_same(_length(v_d.get("song")), 4)):
 			v_d["song"] = []
+			Weave.record(v_game,"月弦回音","hp",minf(v_p.maxHp-v_p.hp,3+v_lv.harp*2))
+			Weave.record(v_game,"月弦回音","mp",minf(v_p.maxMana-v_p.mana,1),false)
 			v_p["hp"] = min(v_p.get("maxHp"), _plus(_plus(v_p.get("hp"), 3), (_value(v_lv.get("harp")) * 2)))
 			v_p["mana"] = min(v_p.get("maxMana"), _plus(v_p.get("mana"), 1))
 			v_relicBurst(v_p, 8, 116)
@@ -4771,6 +4815,7 @@ func v_startDuet(p_team: Variant = null, p_center: Variant = null, p_target: Var
 	var v_event = v_queueBattleSpell(p_center, v_origin, "triple", _read(p_team, 0).get("element"), p_mask, false, 54)
 	v_event["contributors"] = _map(p_team, part_startDuet_151590)
 	v_markImpact(p_target, p_mask)
+	p_target.lastInk=p_mask
 	v_strike(p_target, ((v_base * 1.5) * _plus(1, v_maskAffinity(p_mask, p_target))), _read(v_spellMaterials, p_mask).get("ink"), 0.35, v_label)
 	var v_waves = _ensure(v_s, "duetWaves", [])
 	_push(v_waves, [_combine([v_origin, {"mask": p_mask, "base": v_base, "label": v_label, "at": _plus(v_game.get("time"), v_fusionDelay)}])])
@@ -4785,6 +4830,7 @@ func part_burstDuets_152165(p_w):
 		var v_e = u_152344
 		var v_damage = (_value(p_w.get("base")) * _value(_plus(1, v_maskAffinity(p_w.get("mask"), v_e))))
 		v_markImpact(v_e, p_w.get("mask"))
+		v_e.lastInk=p_w.mask
 		v_strike(v_e, v_damage, _read(v_spellMaterials, p_w.get("mask")).get("ink"), 0, p_w.get("label"))
 		if (_value(v_e.get("hp")) > _value(0)):
 			v_applyFusion(p_w.get("mask"), v_e, p_w)
@@ -4908,6 +4954,7 @@ func v_finishMine(p_trap: Variant = null):
 	v_s["units"] = _filter(v_s.get("units"), part_finishMine_155949.bind(p_trap))
 	if (((not _ok(v_s.get("rebirth"))) or _ok(p_trap.get("rebuilt"))) or (_value(v_runRandom()) >= _value(0.35))):
 		return null
+	Weave.record(v_game,"無限魔雷陣")
 	var u_156027 = p_trap
 	var v_x = _read(u_156027, "x")
 	var v_y = _read(u_156027, "y")
@@ -5416,6 +5463,7 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 	var v_elementMask = v_cardElementMask(p_cards)
 	var v_cast = _combine([v_aim, {"cards": p_cards, "rankFactor": _plus(1, v_rankBonus(p_cards, v_type)), "baseTargets": Ledger.new(false, []), "element": v_element, "elementMask": v_elementMask, "weights": v_weights}, v_cardRates(v_weights, v_game.get("fatigue"), v_siege.get("weapon")), {"pulse": 0, "next": v_game.get("time"), "totalHits": 0, "start": v_game.get("time")}])
 	if ((not _ok((_bits(v_elementMask) & _bits((v_elementMask - 1))))) and _ok(_has(v_game.get("inscribed"), v_element))):
+		Weave.record(v_game,v_elementalSets[v_element][2])
 		_change(v_cast, "damageRate", "*=", 1.08)
 	var v_echoes = v_prepareEchoes(v_type, p_cards, v_weights)
 	if (not _ok(v_game.get("firstCast"))):
@@ -5433,12 +5481,14 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 	v_scoreTier(v_type)
 	Bazaar.trigger(self,v_cast,v_type,p_cards)
 	v_cast["mapOnly"] = (_last if _test((_same(v_type, "royal"))) else (not _ok((not _ok(v_fieldType(v_type, p_cards))))))
+	if v_type=="straight" and v_cast.mapOnly:Weave.record(v_game,"沙塵暴")
 	_write(v_game.get("player"), "castMapOnly", v_cast.get("mapOnly"))
 	# A protected one-shot stays a one-shot even if its delayed copy
 	# arrives just after the previous straight flush expires.
 	if v_type=="flush" and protected_field(v_fieldType(v_type,p_cards)):
 		v_cast.instantField=true
 	if (_ok(v_game.get("spellCombo")) and (_value(v_runRandom()) < _value(0.5))):
+		Weave.record(v_game,"法術連擊")
 		_push(v_game.get("followUps"), [{"cast": _combine([v_cast, {"point": p_point}]), "type": v_type, "cards": _slice(p_cards), "echoes": _filter(v_echoes, part_castAt_177141), "due": _plus(v_game.get("time"), 0.35)}])
 	if _ok(v_cast.get("mapOnly")):
 		var v_debris = v_dispelBarrage()
@@ -5461,9 +5511,7 @@ func v_castAt(p_point: Variant = null, p_cards: Variant = null):
 	_invoke(v_soundscape.get("play"), [_read(["release", "hiss", "cloth", "release", "splash", "trigger", "phase", "summon"], _indexOf(_keys(v_spells), v_type)), v_element])
 	v_animateHandRelease(v_type, p_cards)
 	deal.advance(v_game,v_type)
-	v_replaceHand()
-	v_drawHand(85)
-	deal.warm(v_game)
+	finish_deal()
 	_invoke(v_soundscape.get("play"), ["draw"])
 
 func v_reject(p_message: Variant = null):
@@ -5536,6 +5584,7 @@ func v_advanceCasts():
 			var v_power = ((_value(v_cast_loc4.get("echoPower")) * _value(v_cast_loc4.get("echoMultiplier"))) if _ok(v_cast_loc4.get("echo")) else (_value(v_game.get("power")) * v_multiplier.call()))
 			var v_damage = v_rankedPower(v_cast_loc4, roundi((_value((_value((_value((_value(v_cast_loc4.get("spell").get("power")) * v_power)) * _value(v_cast_loc4.get("damageRate")))) * v_enemyPower(v_enemy, v_cast_loc4))) * _value(v_spellAffinity(v_cast_loc4.get("weights"), v_enemy)))))
 			var v_before = v_enemy.get("hp")
+			Weave.activate(self,v_enemy,v_cast_loc4.get("elementMask",0),v_cast_loc4.get("form",""),v_cast_loc4.get("critical",false))
 			v_applyEnemyDamage(v_enemy, ((v_damage * v_cloneOutput) if _ok(v_cast_loc4.get("echo")) else v_damage), ("分身" if _ok(v_cast_loc4.get("echo")) else "手牌法術"))
 			if _ok(v_gills):
 				for u_180334 in _items(v_gills):
@@ -5584,6 +5633,7 @@ func v_isRangedWave():
 	return _includes([7, 12, 17], _plus(v_game.get("wave"), 1))
 
 func v_spawnEnemy(p_laneX: Variant = null):
+	if p_laneX==null:p_laneX=Director.flank(self)
 	var v_first = _length(v_game.get("enemies"))
 	if (_value(v_game.get("wave")) >= _value(40)):
 		v_spawnFrontier(p_laneX)
@@ -5675,6 +5725,7 @@ func v_defeat(p_enemy: Variant = null):
 	_bump(v_game, "defeated", 1, false)
 	if (_ok(v_game.get("devices").get("levels").get("bounty")) and (_same(_bump(v_game.get("devices"), "bountyKills", 1, true), 100))):
 		_write(v_game.get("devices"), "bountyKills", 0)
+		Weave.record(v_game,"賞金沙漏","money",1+v_game.devices.levels.bounty)
 		_change(v_game, "gold", "+=", _plus(1, v_game.get("devices").get("levels").get("bounty")))
 		v_addSparks(p_enemy.get("x"), p_enemy.get("y"), "#ffda80", 8, "star")
 	_push(v_game.get("drops"), [{"x": p_enemy.get("x"), "y": p_enemy.get("y"), "age": 0, "gear": (null if _ok(p_enemy.get("pack")) else v_rollEquipment(p_enemy, v_game.get("defeated"))), "xp": (4 if _ok(p_enemy.get("pack")) else (75 if _ok(p_enemy.get("boss")) else (55 if _ok(p_enemy.get("captain")) else (45 if _ok(p_enemy.get("rare")) else 24)))), "gold": v_enemyGold(p_enemy), "reward": ("boss" if _ok(p_enemy.get("boss")) else ("captain" if _ok(p_enemy.get("captain")) else ("rare" if _ok(p_enemy.get("rare")) else null)))}])
@@ -5706,6 +5757,7 @@ func v_collect(p_drop: Variant = null):
 				continue
 			var v_heal = (v_game.get("pickupHeal") if _ok((_same(v_actor, v_game.get("player")))) else v_actor.get("pickupHeal"))
 			var v_armor = (v_game.get("siege").get("armor") if _ok((_same(v_actor, v_game.get("player")))) else v_actor.get("armor"))
+			if is_same(v_actor,v_game.player) and _value(v_heal)>0:Weave.record(v_game,"護身藥囊","hp",minf(v_actor.maxHp-v_actor.hp,v_heal*(2 if v_actor.hp<30 else 1)))
 			v_actor["hp"] = min(v_actor.get("maxHp"), _plus(_plus(v_actor.get("hp"), (v_heal * _value((2 if _ok((_value(v_actor.get("hp")) < _value(30))) else 1)))), (_last if _test(_read(v_armor, "pickupHeal")) else 0)))
 	_change(v_game, "gold", "+=", p_drop.get("gold"))
 	if (_ok(p_drop.get("gear")) or _ok(p_drop.get("reward"))):
@@ -5897,8 +5949,11 @@ func v_update(p_dt: Variant = null):
 	if _ok(v_game.get("shotEnds")):
 		v_game["shotEnds"] = _filter(v_game.get("shotEnds"), part_update_194783)
 	v_updateVolleys()
+	Weave.tick(self)
+	Director.tick(self)
 	if ((_value(v_game.get("spawned")) < _value(_read(v_waves, v_game.get("wave")).get("count"))) and ((_value(v_game.get("time")) >= _value(v_game.get("nextSpawn"))) or (_ok(v_game.get("spawned")) and (not _ok(_length(v_game.get("enemies"))))))):
 		v_spawnBatch()
+		Director.cadence(self)
 	v_tickSiege(p_dt)
 	v_tickIceBook()
 	v_updateFrontier(p_dt)
@@ -6058,6 +6113,7 @@ func v_update(p_dt: Variant = null):
 		if (_value(v_game.get("missTimer")) >= _value(_plus(_plus(v_game.get("hitDelay"), (_last if _test(_read(v_game.get("siege").get("charm"), "linger")) else 0)), 1))):
 			v_game["hit"] = max(0, (_value(v_game.get("hit")) - _value(ceili((_value(v_game.get("hit")) * 0.1)))))
 			if (not _ok(v_game.get("hit"))):
+				v_game.stormPeak=0
 				_merge(v_game.get("tier"), {"points": 0, "peak": 0, "low": 0, "threshold": 0, "penalty": false})
 			_change(v_game, "missTimer", "-=", 1)
 	for u_201957 in _items(v_game.get("bullets")):
@@ -6113,11 +6169,16 @@ func v_update(p_dt: Variant = null):
 			for u_203964 in _items(([v_player] + _items(v_game.get("siege").get("clones")))):
 				var v_actor = u_203964
 				if (_value(v_actor.get("hp")) > _value(0)):
+					if is_same(v_actor,v_player) and v_game.devices.levels.get("supply"):Weave.record(v_game,"城門補給站","hp",minf(v_actor.maxHp-v_actor.hp,4*v_game.devices.levels.supply),false)
 					v_actor["hp"] = min(v_actor.get("maxHp"), _plus(_plus(v_actor.get("hp"), (v_game.get("waveHeal") if _ok((_same(v_actor, v_player))) else v_actor.get("waveHeal"))), (12 if _ok((_value(v_game.get("wave")) < _value(4))) else 0)))
+			var gate_before_supply=v_game.gate
 			v_game["gate"] = min(100, _plus(_plus(v_game.get("gate"), v_game.get("gateRepair")), ((_last if _test(v_game.get("devices").get("levels").get("supply")) else 0) if _ok((_value(v_game.get("gate")) < _value(50))) else 0)))
+			Weave.ward(v_game,v_game.gate-gate_before_supply)
 			v_launchNextWave(v_nextDelta)
 
 func v_launchNextWave(p_nextDelta: Variant = null):
+	v_game.erase("cinders")
+	v_game.erase("beatAt")
 	v_beginNextWave(p_nextDelta)
 	Bazaar.grant(v_game)
 	v_game.mailCount=0
@@ -6251,6 +6312,7 @@ func part_campaign_208131(p_n):
 func part_campaign_208184(p_n):
 	_change(v_game.get("siege"), "fence", "+=", (32 * p_n))
 	_clear(v_game.get("siege").get("chippedFence"))
+	Weave.record(v_game,"城防工事","gate",minf(20,100-v_game.gate))
 	v_game["gate"] = min(100, _plus(v_game.get("gate"), 20))
 	_bump(v_game.get("siege"), "wallArmor", 1, false)
 
@@ -6320,6 +6382,7 @@ func part_displayReward_210878(from_source, from_option, from_label, from_color,
 	v_game.erase("offer")
 	_push(v_game.get("augments"), [{"name": from_option.get("name"), "rarity": from_label, "color": from_color, "iconIndex": from_iconIndex, "skillRole": from_option.get("skillRole"), "effect": from_effect}])
 	_invoke(from_option.get("apply"), [from_potency])
+	Weave.acquired(v_game,from_option.name)
 	var v_evolved = v_evolveDevices()
 	if _ok(from_option.get("conduit")):
 		return v_chooseConduit()
@@ -6729,6 +6792,11 @@ func v_input(p_cmd: Variant = null, p_r: Variant = null):
 	if v_a=="market" and v_mode=="shop":
 		Bazaar.act(self,v_b)
 		Atelier.finish_gift(self)
+		return
+	if v_a=="swap" and v_mode=="paused":
+		if v_b is Array and v_b.size()==2 and v_b[0] in range(v_game.augments.size()) and v_b[1] in range(v_game.augments.size()):
+			marked=v_b[0]
+			Bazaar.order(self,v_b[1])
 		return
 	if v_a=="order" and v_mode=="paused":return Bazaar.order(self,v_b)
 	if v_mode=="shop" and v_a=="choice" and (counter!=1 or v_game.get("newCards") or v_game.get("draft") or v_game.market.get("attune")):return

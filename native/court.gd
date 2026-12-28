@@ -1,4 +1,4 @@
-extends "res://painter.gd"
+extends "res://violet.gd"
 
 # Portraits and local effects use a single source-pixel to canvas transform.
 # The width of the physical display only controls placement and scenery.
@@ -50,56 +50,62 @@ func inlay(at:Vector2,w:float,col:Color):
 	draw_colored_polygon(PackedVector2Array([p[0],p[1],p[2]]),col.lightened(.36))
 
 func plaque(r:Rect2,hot:bool,active:bool,enabled=true):
-	var edge=Color("fbe2a2") if hot or active else Color("99805f") if enabled else Color("51495a")
-	var hi=Color("874525") if active else Color("313450") if hot else Color("202337") if enabled else Color("171826")
-	var low=Color("391124") if active else Color("090c1b")
-	var d=minf(8.,r.size.y*.17)
-	var rim=bevel_path(r,d)
-	var inside=rim.slice(0,8)
-	var bg=PackedColorArray()
-	for p in inside:bg.append(hi.lerp(low,(p.y-r.position.y)/r.size.y))
-	draw_polygon(inside,bg)
-	draw_polyline(rim,Color("080813"),4,true)
-	draw_polyline(rim,edge,1.35,true)
-	draw_polyline(bevel_path(r.grow(-3.),d-1.),Color(edge,.46 if active or hot else .18),1.,true)
-	if hot or active:
-		for x in [r.position.x,r.end.x]:
-			inlay(Vector2(x,r.get_center().y),4.,edge)
-		line(r.position+Vector2(16,1),Vector2(r.end.x-16,r.position.y+1),Color(IVORY,.44))
+	press_rect(r,hot,active,enabled)
 
-func royal_button(r:Rect2,caption:String,hot:bool):
-	var now=0. if app.reduce else app.total_time
-	var c=r.get_center()
-	glint(c,230.,Color(1.,.42,.12,.15 if hot else .07))
-	plaque(r,hot,true)
-	var gold=Color("fff3b8") if hot else GOLD
-	# Warm embossed border, inset wing engraving and animated seal.
-	for side in [-1.,1.]:
-		draw_set_transform(c,0.,Vector2(side,1.))
-		var end=r.size.x*.5
-		for a in [-1.,1.]:
-			draw_polyline(PackedVector2Array([Vector2(end-70,a*29),Vector2(end-25,a*29),Vector2(end-10,a*14),Vector2(end-10,a*6)]),gold,1.1,true)
-			draw_polyline(PackedVector2Array([Vector2(end-36,a*25),Vector2(end-26,a*25),Vector2(end-15,a*14)]),Color(gold,.76),1.,true)
-			inlay(Vector2(end-73,a*29),2.,gold)
-		inlay(Vector2(end-11,0),4.,gold)
-		draw_set_transform(Vector2.ZERO)
-	var origin=c-Vector2(106,0)
-	glint(origin,53,Color(1.,.6,.18,.35+.11*sin(now*2.)))
-	for i in 8:
-		var angle=TAU*i/8.+now*.19
-		draw_arc(origin,24.,angle+.09,angle+.68,9,Color(gold,.56),1.,true)
-		inlay(origin+Vector2.from_angle(angle)*24.,1.7,gold)
-	tile("menu-relics",4,4,0,origin,45.)
-	if not app.reduce:
-		var u=fposmod(now*(.36 if hot else .17),1.)
-		var v=sin(PI*u)
-		var x=lerpf(r.position.x+24,r.end.x-24,u)
-		draw_set_transform(Vector2(x,c.y),.38)
-		var pts=PackedVector2Array([Vector2(-17,-28),Vector2(17,-28),Vector2(17,28),Vector2(-17,28)])
-		draw_colored_polygon(pts,Color(1.,.80,.48,v*(.16 if hot else .075)))
-		draw_set_transform(Vector2.ZERO)
-		glint(Vector2(x,r.position.y+2),24.,Color(1.,.87,.46,.80*v))
-	label(caption,c.x-72,c.y+10,170,27,IVORY)
-	for i in 2:
-		var x=c.x+122+i*7
-		draw_polyline(PackedVector2Array([Vector2(x,c.y-7),Vector2(x+6,c.y),Vector2(x,c.y+7)]),Color(gold,.5+.44*i),2,true)
+var deck_anchor=Vector2(65.,676.)
+var deck_in=-2.
+var deck_out=-2.
+var deck_choice=""
+var deal_frames=[]
+var lift=[]
+var last_paint=0.
+
+func recall(route):
+	if app.reduce or not deal_frames or not deal_frames.any(func(card):return card[4][1]==route):return
+	deck_choice=route
+	deck_out=app.total_time
+
+func dispatch(deck):
+	var c=deck[0]
+	var turn=deck[1]
+	var z=deck[2]
+	var heat=deck[3]
+	var entry=deck[4]
+	var n=deck[5]
+	var off=deck[6]
+	draw_set_transform(c,turn,Vector2.ONE*z)
+	var path=bevel_path(Rect2(-53,-78,106,156),7)
+	draw_colored_polygon(path,Color("080414"))
+	draw_polyline(path,Color("53467d"),4,true)
+	var hot=heat>.5
+	var ink=Color("b199de").lerp(SNOW,heat)
+	var face=bevel_path(Rect2(-50,-75,100,150),6)
+	draw_colored_polygon(face,Color("1d1037").lerp(Color("722ce4"),heat))
+	draw_polyline(face,ink,1.6,true)
+	for side in [-1,1]:
+		line(Vector2(side*45,-64),Vector2(side*45,63),Color(ink,.45))
+		var arch=PackedVector2Array([Vector2(0,-51),Vector2(side*23,-40),Vector2(side*39,-24),Vector2(side*39,20)])
+		draw_polyline(arch,Color(ink,.63),1.3,true)
+		lancet(Vector2(side*28,-36),Vector2(side*9,-24),3.,ink)
+		lancet(Vector2(side*40,20),Vector2(side*2,-56),2.8,ink)
+		lancet(Vector2(side*14,-63),Vector2(side*28,0),2.,ink)
+	rose_window(Vector2(0,-12),34,Color(ink,.36),off)
+	tile("menu-relics",4,4,entry[2],Vector2(0,-12),53+heat*11)
+	draw_string(app.font,Vector2(-25,-52),["I","II","III","IV","V","VI"][n],1,50,14,ink)
+	slash(Rect2(-55,25,110,38),SNOW if hot else Color("0c071e"),9)
+	draw_string(app.font,Vector2(-53,50),entry[0],1,106,19 if entry[0].length()<5 else 17,ABYSS if hot else SNOW)
+	nova(Vector2(0,67),5,ICE if hot else ink)
+	draw_set_transform(Vector2.ZERO)
+
+func return_deck():
+	var t0=app.total_time-deck_out
+	if app.reduce or t0>=.29:return
+	for a in deal_frames:
+		var u=smoothstep(0.,.215+a[5]*.012,t0)
+		if u>=1.:continue
+		var data=a.duplicate()
+		var chosen=a[4][1]==deck_choice
+		data[0]=a[0].lerp(a[0]+Vector2(72,-155) if chosen else deck_anchor+Vector2(0,12),u)
+		data[1]=lerpf(a[1],.47 if chosen else -.42,u)
+		data[2]=a[2]*(1.-u)
+		dispatch(data)

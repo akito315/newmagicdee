@@ -95,6 +95,9 @@ func play_events(events):
 			pan.pan=ev[1]*.7
 			sample("warning",.71,.32,1,true)
 			sample("stone",.74,.24,1,true)
+		elif k=="relic":
+			sample(["stone","chime","phase","milestone"][ev[1]],1.06,.23)
+			tail("chime",.09,1.18+ev[1]*.11,.11)
 		elif k=="mask_open":
 			sample("phase",.84,.28)
 			tail("chime",.13,1.26,.21)

@@ -148,6 +148,7 @@ func _draw():
 		tile("volume-1",6,5,int(30*t+x)%30,flame+Vector2.UP*9,24,40,Color(1,1,1,.86))
 	if g.gateFlash<.46:glint(Vector2(640,673),96,Color(1,.36,.10,1-g.gateFlash/.46))
 	var data=app.driver.rules.v_game
+	if data and data.get("inkFx"):ink_effects(data)
 	if data:
 		frontier_ground(data)
 		fence(data.siege)
@@ -203,6 +204,7 @@ func _draw():
 			app.flight.draw(self,slot,e,pos,tint)
 		else:motion.draw(self,e,pos,tint)
 		if e.size()>21:status_marks(e,pos)
+		if e.size()>21 and e[21].has("formation"):squad_signal(e[21],pos)
 		if e[14]:ring(pos-Vector2(0,9),size*.36,Color("a3cdf2ac"))
 		if e[4]<.999 or e[7]:
 			bar(pos+Vector2(0,maxf(17-pos.y,-size*.7)),size*.65,4 if e[7] else 3,e[4],GOLD if e[7] else RED)
@@ -475,3 +477,59 @@ func fragments(at:Vector2,u:float,count:int):
 		var step=Vector2.from_angle(u*8.+j*3.)*(2.1+j%3)
 		draw_line(point-step,point+step,Color("5b3225",a),3.,true)
 		draw_line(point-step+Vector2.UP,point+step+Vector2.UP,Color("ffbf67",a),1.2,true)
+
+func squad_signal(e,at):
+	if e.get("breachUntil",0)>t:
+		var u=clampf((e.breachUntil-t)/2.2,0.,1.)
+		draw_arc(at,28,-PI*.5,TAU*u-PI*.5,32,Color("7ffafc"),3.,true)
+		return
+	var sig=e.get("signal")
+	if not sig:return
+	var progress=1.-clampf((sig.end-t)/sig.delay,0.,1.)
+	var col=Color("ff9446") if sig.move=="fire" else Color("72faff") if sig.move=="ward" else Color("ffc66d")
+	draw_arc(at,27,-PI*.5,TAU*progress-PI*.5,32,col,2.6,true)
+	if sig.move=="fire":
+		for d in sig.fan:
+			var n=Vector2.from_angle(sig.angle+d)
+			var stop=at+n*minf(820.,maxf(0.,(590.-at.y)/maxf(.15,n.y)))
+			line(at+n*15,stop,Color(col,.26),1.4)
+			line(at+n*15,at+n*51,col,2.4)
+			for sign0 in [-1,1]:line(at+n*53,at+n*43+n.orthogonal()*5*sign0,col,2)
+	var boss=e.formation=="leader"
+	if sig.move=="siege":
+		var gate=Vector2(640,app.driver.rules.v_WALL_TOP-8.)
+		line(at,gate,Color("ff8a4050"),1.8)
+		draw_arc(gate,42,0.,TAU,36,Color("ff8c42"),2.,true)
+	if boss or sig.move!="fire":
+		var title=("攻城" if sig.move=="siege" else "增援" if sig.move=="call" else "護陣" if sig.move=="ward" else "蓄勢")+("  /  三條" if boss else "  /  對子")
+		var y=maxf(60,at.y-54)
+		draw_rect(Rect2(at.x-45,y-14,90,19),Color("0d071bf3"))
+		label(title,at.x-45,y,90,12,col)
+
+func ink_effects(data):
+	for event in data.get("inkFx",[]):
+		var age=(t-event[0])/.65
+		if age<0 or age>=1.:continue
+		var c=Vector2(event[1],event[2])
+		var k=event[3]
+		var col=pigment(event[4])
+		var u=1.-pow(1.-age,3.) if not app.reduce else .5
+		var a=1.-age
+		var s=98 if k=="fire" else 54 if k in ["elite","break","twin"] else 24
+		glint(c,s*1.37,Color(col,.36*a))
+		if k=="critical" or k=="break" or k=="elite":
+			var text="破防" if k=="break" else "擊破" if k=="elite" else "×2  %d"%event[5]
+			label(text,c.x-65,c.y-19-u*30,130,21,Color(GOLD if k=="critical" else AQUA,a))
+		if app.reduce:continue
+		if k=="lightning":
+			for i in 9:
+				var p=c+Vector2(12*sin(i*7.),-i*24.)
+				var q=c+Vector2(12*sin((i+1)*7.),-(i+1)*24.)
+				line(p,q,Color("9b60fc",a*.8),6.*a)
+				line(p,q,Color("fffdf9",a),2.*a)
+		for i in 7:
+			var angle=i*TAU/7.+event[1]
+			var n=Vector2.from_angle(angle)
+			var p=c+n*s*u
+			line(p-n*14*a,p,Color(col,a),2.2*a)
+			if k!="kill":draw_arc(c,s*u,angle,angle+.64,6,Color(col,a*.63),2.3*a,true)

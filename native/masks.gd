@@ -122,6 +122,7 @@ static func unleash(r,cards:Array):
 	r.v_startCastRecovery(.23)
 	p.mana-=cards.size()
 	game.handsPlayed+=1
+	var critical=r.Weave.prepare(r,"joker")
 	p.castAt=game.time
 	p.poseKind="card"
 	p.castMask=15 if dual else 10
@@ -133,6 +134,11 @@ static func unleash(r,cards:Array):
 	var buffs=game.get("runes",{})
 	var cap=12 if buffs.has("void") else 6
 	var power=(86 if dual else 18)+mini(n,cap)*(16 if buffs.has("void") else 10)
+	if critical:power*=2
+	if buffs.has("stars") and n>=2:r.Weave.record(game,"夜星瓶","mp",minf(p.maxMana-p.mana,mini(2,int(n/2))))
+	if buffs.has("ward") and n>0:r.Weave.record(game,"鴉羽王盾","gate",minf(100-game.gate,mini(5,n)))
+	if dual and buffs.has("throne"):r.Weave.record(game,"雙王同座")
+	if buffs.has("void") and n>0:r.Weave.record(game,"深淵笑面")
 	if buffs.has("stars"):p.mana=mini(p.maxMana,p.mana+mini(2,int(n/2)))
 	if buffs.has("ward") and n>0:game.gate=mini(100,game.gate+mini(5,n))
 	if dual and buffs.has("throne"):power*=2
@@ -141,16 +147,19 @@ static func unleash(r,cards:Array):
 		if r.Bazaar.family(game.augments[i].name)==7:
 			power*=1.+[.04,.06,.1][i]
 			hits.append(i)
+			r.Weave.record(game,game.augments[i].name,"link",1)
 	if hits:
 		game.runePulse={"time":game.time,"slots":hits}
 		if hits.size()==3:p.mana=minf(p.maxMana,p.mana+1)
 	var count=foes.size() if dual else mini(foes.size(),1+mini(cap,n)+(3 if buffs.has("mirror") else 0))
+	if not dual and buffs.has("mirror") and count>1+mini(cap,n):r.Weave.record(game,"千面魔鏡")
 	game.maskFlash={"time":game.time,"dual":dual,"count":n}
 	var factor=game.power*r.v_multiplier.call()
 	for i in count:
 		var e=foes[i]
 		if i<8:r.v_queueBattleSpell(p,e,"pair",3,p.castMask,true,46.)
 		r.v_registerContact(e,p.castMask,false,true,false)
+		r.Weave.activate(r,e,0,"joker",critical)
 		r.v_strike(e,roundi(power*factor),"#cdb5ff",1,name,true)
 	r.v_castIceBook(cards)
 	r.v_animateHandRelease("pair" if dual else "single",cards)
@@ -158,7 +167,5 @@ static func unleash(r,cards:Array):
 	r.v_audio("cast",1.,3)
 	r.v_showNotice("%s   ·   吞噬 %d   /   反擊 %d"%[name,n,count],1.6)
 	r.deal.advance(game,"single")
-	r.v_replaceHand()
-	r.v_drawHand(85)
-	r.deal.warm(game)
+	r.finish_deal()
 	r.v_audio("draw")

@@ -11,6 +11,7 @@ var root=""
 var font:Font
 var glow:GradientTexture2D
 var screen="home"
+var grab_slot=-1
 var pointing=Vector2(640,275)
 var commands=[]
 var assist=false
@@ -233,9 +234,12 @@ func save_settings():
 	opts.save("user://settings.ini")
 
 func go(to):
+	if screen=="home" and to!="home":hud.recall(to)
+	if to=="home":hud.deck_in=total_time
 	if to!="import":
 		import_text=""
 		proposed={}
+	grab_slot=-1
 	screen=to;page=0;chapter=0;examine=-1;nav=0;message="";pin=""
 	hud.buttons=[]
 
@@ -248,6 +252,9 @@ func end_forge():
 
 func act(a,b=null):
 	if a=="":return
+	if a=="choice" and g.mode=="reward":
+		hud.stamp_choice(b)
+		score.play_events([["relic",2]])
 	# Only a press that started the current aim can commit on RT release.
 	if a in ["pause","back","shop","end_preview","cancel","skill","extra","select","find","assist","cast","aim"]:
 		rt_armed=false
@@ -427,6 +434,15 @@ func _input(e):
 	if e is InputEventMouseButton:
 		pad=false;pointing=get_local_mouse_position()
 		if not e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+			if grab_slot>=0:
+				var from=grab_slot
+				grab_slot=-1
+				for item in hud.buttons:
+					if item[1]=="order" and item[0].has_point(pointing):
+						if item[2]==from:act("order",from)
+						else:act("swap",[from,item[2]])
+						break
+				return
 			if held:act("release");held=false
 			if drag and pointing.y<570 and pointing.distance_to(mouse_start)>(32 if central else 14):
 				act("aim");act("cast")
@@ -440,6 +456,7 @@ func _input(e):
 				if b[1]=="page" and b[2]==target:act("page",target);break
 			return
 		if e.button_index==MOUSE_BUTTON_RIGHT:
+			if grab_slot>=0:grab_slot=-1;return
 			if g.mode=="playing" and not screen:act("end_preview" if g.aim else "cancel")
 			else:cancel()
 			return
@@ -447,6 +464,7 @@ func _input(e):
 		for i in range(hud.buttons.size()-1,-1,-1):
 			var b=hud.buttons[i]
 			if b[0].has_point(pointing):
+				if b[1]=="order":grab_slot=b[2];return
 				if b[1]=="select":
 					mouse_start=pointing;drag=true;deselect=-1
 					if g.hand[int(b[2])][1]:
@@ -474,6 +492,17 @@ func _input(e):
 			elif e.unicode>=48 and e.unicode<=57:act("digit",e.unicode-48)
 			return
 		if screen!="" or g.mode!="playing":
+			if g.mode=="shop" and not screen:
+				var key={KEY_1:0,KEY_2:1,KEY_3:2,KEY_4:3,KEY_5:4}.get(e.keycode)
+				var rules=driver.rules
+				if key!=null:
+					for item in hud.buttons:
+						if (item[1]=="market" and item[2] in [10+key,30+key] or item[1]=="choice" and item[2]==key and key<3 and not rules.v_pendingTrade):
+							act(item[1],item[2]);return
+				if e.keycode in [KEY_U,KEY_I,KEY_O] and not rules.v_pendingTrade:
+					var action={KEY_U:1,KEY_I:0,KEY_O:3}[e.keycode]
+					for item in hud.buttons:
+						if item[1]=="market" and item[2]==action:act("market",action);return
 			if e.keycode>=KEY_1 and e.keycode<=KEY_3 and g.mode in ["equipment","reward"]:act("choice",e.keycode-KEY_1);return
 			if e.keycode in [KEY_LEFT,KEY_UP,KEY_RIGHT,KEY_DOWN,KEY_ENTER,KEY_TAB]:
 				nav_action(0 if e.keycode==KEY_ENTER else (-1 if e.keycode in [KEY_LEFT,KEY_UP] else 1))
@@ -513,6 +542,10 @@ func _input(e):
 			act("pause" if g.mode=="shop" else "shop")
 			return
 		if screen!="" or g.mode!="playing":
+			if screen=="" and g.mode=="shop" and k in [JOY_BUTTON_LEFT_SHOULDER,JOY_BUTTON_RIGHT_SHOULDER,JOY_BUTTON_Y]:
+				var section={JOY_BUTTON_LEFT_SHOULDER:0,JOY_BUTTON_RIGHT_SHOULDER:1,JOY_BUTTON_Y:3}[k]
+				for item in hud.buttons:
+					if item[1]=="market" and item[2]==section:act("market",section);return
 			if k==JOY_BUTTON_A or k==JOY_BUTTON_START:cancel()
 			elif k==JOY_BUTTON_B:nav_action(0)
 			elif k in [JOY_BUTTON_DPAD_UP,JOY_BUTTON_DPAD_LEFT]:nav_action(-1)

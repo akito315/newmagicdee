@@ -66,7 +66,7 @@ func economy():
 	var seen={}
 	for role in 4:
 		start(0,8,role)
-		check(r.v_rewards.size()==72 and r.v_rewards.all(func(o):return o.category>=0),"catalog")
+		check(r.v_rewards.size()==77 and r.v_rewards.all(func(o):return o.category>=0),"catalog")
 		for n in 85:
 			b.market={}
 			b.randomState=2461+n*37+role*690128

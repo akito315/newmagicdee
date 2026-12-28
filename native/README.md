@@ -1,6 +1,6 @@
-# 鋤DEE魔法守城 · Godot PC 0.7.0-pc12b
+# 鋤DEE魔法守城 · Godot PC 0.7.0-pc13
 
-[PC12b 裝備鍛造與主畫面](../design/0.7.0-pc12b.md) · [PC12a 星軌牌庫與命運牌坊](../design/0.7.0-pc12.md) · [PC11 裂隙商會與雙王](../design/0.7.0-pc11.md) · [玩家操作及金庫匯入方法](PLAY.txt) · [PC8 風暴攔截與強牌對照](../design/0.7.0-pc8.md) · [PC7a 凜冬天幕](../design/0.7.0-pc7a.md) · [PC7 手牌、地圖炮及實測](../design/0.7.0-pc7.md) · [PC6 規則及實測](../design/0.7.0-pc6.md) · [PC5 變動及實測](../design/0.7.0-pc5.md) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
+[PC13 紫夜牌陣與城門刻印](../design/0.7.0-pc13.md) · [PC12b 裝備鍛造與主畫面](../design/0.7.0-pc12b.md) · [PC12a 星軌牌庫與命運牌坊](../design/0.7.0-pc12.md) · [PC11 裂隙商會與雙王](../design/0.7.0-pc11.md) · [玩家操作及金庫匯入方法](PLAY.txt) · [PC8 風暴攔截與強牌對照](../design/0.7.0-pc8.md) · [PC7a 凜冬天幕](../design/0.7.0-pc7a.md) · [PC7 手牌、地圖炮及實測](../design/0.7.0-pc7.md) · [PC6 規則及實測](../design/0.7.0-pc6.md) · [PC5 變動及實測](../design/0.7.0-pc5.md) · [PC4 動作及操作](../design/0.7.0-pc4.md) · [PC3 畫面及實測](../design/0.7.0-pc3.md) · [PC2 畫面及實測](../design/0.7.0-pc2.md) · [PC1 原版對照](../design/0.7.0-pc.md) · [保留的網頁版](https://akito315.github.io/newmagicdee/)
 
 遊戲入口是 `project.godot` 和 `fortress.tscn`。此目錄為獨立的 Godot 4 專案。外層的 0.6h 網頁遊戲不會進入 PCK。程式使用 GDScript，渲染用 Godot Compatibility、CanvasItem 與一個透明的 3D SubViewport。桌面版不需要 Node、瀏覽器、QuickJS 或其他戰鬥程序。選擇觀看舊示範影片時才會由系統開啟離線 MP4。
 

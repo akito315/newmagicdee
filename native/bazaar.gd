@@ -26,6 +26,11 @@ const CATALOG=[
 	["發條夜鶯",3,"bird","每第三次出牌向最接近城牆的敵人連射 3 發，每發 15 火傷。",2],
 	["守夜胸甲",5,"mail","打出三條修復城門 2 點，一波限 3 次。",2],
 	["王商天秤",1,"scale","連出三種相異牌型，獲得 4 枚局內金幣，重新計算。",1],
+	["赤焰地獄",2,"hell","火焰擊殺後引爆半徑 98，造成普通敵人生命 27% 火傷。最多連爆三代，每爆最多六敵。",4],
+	["雷暴君主",1,"storm","連擊每突破 30 HIT，召雷打擊近城一敵，造成普通敵人生命 70% 傷害。不追加 HIT。",4],
+	["時隙回卷",0,"loop","每第三次出牌有 40% 機會保留整手，照付魔力及冷卻。該手不觸發棄牌效果。",3],
+	["逆轉命運",6,"turn","連打三手單張，下一手法術威力翻倍。用後重新累積。",3],
+	["禁忌雙生",4,"twinEcho","每個新分身再喚出一個維持 2.5 秒的分身。次級分身不再召喚。",4],
 ]
 const SETS=[
 	["雙星引線","三環消矢","蛇紋鐵尺","借位法陣","銜尾金環","擴域符"],
@@ -55,6 +60,7 @@ static func description(i):
 
 static func allowed(r,i):
 	var code=CATALOG[i][2]
+	if code=="twinEcho" and r.v_game.siege.role!=0:return false
 	if i<3:return r.v_game.handLimit+i+1<=13
 	return not r.v_game.get("runes",{}).has(code)
 
@@ -178,6 +184,7 @@ static func give(r,it):
 	it.sold=true
 	g.augments.append({"name":o.name,"rarity":rare[0],"color":rare[1],"iconIndex":o.icon,"skillRole":o.get("skillRole"),"effect":r._invoke(o.describe,[it.grade+1])})
 	r._invoke(o.apply,[it.grade+1])
+	r.Weave.acquired(g,o.name)
 	var evolved=r.v_evolveDevices()
 	g.market.notice="獲得  "+o.name+("    ·    進化  "+evolved[0].name if evolved else "")
 	r.v_audio("level")
@@ -262,6 +269,9 @@ static func trigger(r,cast,kind,cards):
 	var p=g.player
 	var perks=g.get("runes",{})
 	var before=g.get("lastKinds",[])
+	cast.critical=r.Weave.prepare(r,kind)
+	cast.form=kind
+	if cast.critical:cast.damageRate*=2.
 	var red=cards.any(func(c):return c.id==52)
 	var flags=[cards.size()>=3,not before.is_empty() and before.back()!=kind,not (cast.elementMask&(cast.elementMask-1)),kind in ["pair","triple"],p.get("moving"),g.enemies.any(func(e):return e.hp>0 and e.y>r.v_WALL_TOP-110.),p.hp<p.maxHp*.5,red]
 	var hits=[]
@@ -270,18 +280,23 @@ static func trigger(r,cast,kind,cards):
 		var cat=family(a.name)
 		if cat>=0 and flags[cat]:
 			hits.append(i)
+			r.Weave.record(g,a.name,"link",1)
 			cast.damageRate*=1.+[.04,.06,.10][i]
 	if hits:
 		g.runePulse={"time":g.time,"slots":hits}
+		r.Weave.accent(r,3 if hits.size()==3 else 1)
 		if hits.size()==3:cast.refund=1
-	if perks.has("crown") and red:cast.damageRate*=1.4
+	if perks.has("crown") and red:cast.damageRate*=1.4;r.Weave.record(g,"紅王加冕")
 	if perks.has("blade") and kind=="triple" and p.hp>6:
+		r.Weave.record(g,"血刃誓約")
 		p.hp-=6
 		cast.damageRate*=1.55
 	if perks.has("toll") and kind=="house" and g.gold>=10:
+		r.Weave.record(g,"冥河渡資")
 		g.gold-=10
 		cast.damageRate*=1.5
 	if perks.has("sand") and kind=="straight" and p.hp<p.maxHp*.5 and g.gold>=5:
+		r.Weave.record(g,"逆命沙漏")
 		g.gold-=5
 		p.invulnerable=maxf(p.invulnerable,2.)
 	if perks.has("bird") and g.handsPlayed%3==0:
@@ -294,8 +309,9 @@ static func trigger(r,cast,kind,cards):
 		for e in r.v_nearbyEnemies(p,1500,2):r.v_fireDeviceShot(p,e,14,3,"遠航羅盤")
 	if perks.has("mail") and kind=="triple" and g.get("mailCount",0)<3 and g.gate<100:
 		g.mailCount=g.get("mailCount",0)+1
+		r.Weave.record(g,"守夜胸甲","gate",minf(2,100-g.gate))
 		g.gate=mini(100,g.gate+2)
-	if perks.has("laugh"):
+	if perks.has("laugh") and not g.kept:
 		for c in g.hand:
 			if c.id in [52,53] and not cards.any(func(q):return q.id==c.id):
 				var e=r.v_nearest(p,g.enemies)
@@ -305,6 +321,7 @@ static func trigger(r,cast,kind,cards):
 		if kind in seq:seq=[]
 		seq.append(kind)
 		if seq.size()==3:
+			r.Weave.record(g,"王商天秤","money",4)
 			g.gold+=4
 			seq=[]
 		g.ledgerKinds=seq
@@ -312,12 +329,19 @@ static func trigger(r,cast,kind,cards):
 	g.lastKinds=[before.back(),kind] if before else [kind]
 
 static func after(g,cast,kind):
+	var logbook=preload("res://resonance.gd")
 	var p=g.player
 	var perks=g.get("runes",{})
 	if perks.has("debt") and kind=="pair" and g.gold>=3 and p.mana<p.maxMana:
+		logbook.record(g,"魔債簿","mp",1)
 		g.gold-=3
 		p.mana+=1
 	if perks.has("cup") and kind=="four" and p.mana>=1 and p.hp<p.maxHp:
+		logbook.record(g,"獻祭聖杯","hp",minf(18.,p.maxHp-p.hp))
 		p.mana-=1
 		p.hp=minf(p.maxHp,p.hp+18.)
-	if cast.get("refund"):p.mana=minf(p.maxMana,p.mana+cast.refund)
+	if cast.get("refund"):
+		var actual=minf(cast.refund,p.maxMana-p.mana)
+		if cast.refund>=2:logbook.record(g,"觀星鏡","mp",minf(actual,2))
+		if cast.refund%2 and actual>=cast.refund:logbook.record(g,g.augments[2].name,"mp",1,false)
+		p.mana=minf(p.maxMana,p.mana+cast.refund)

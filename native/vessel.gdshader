@@ -35,7 +35,7 @@ void fragment(){
 	col=mix(col,fluid,near_wave);
 	col+=foam*(.49*band(front,.011,aa)+.29*band(back,.009,aa)*(1.-near_wave))*available;
 	col*=1.-rim*.51;
-	// Glass, internal reflection and polished brass bezel.
+	// Glass, internal reflection and polished violet steel bezel.
 	col+=foam*(.36*band(r-.715,.009,aa)*smoothstep(.0,.57,p.y)+.14*rim);
 	col+=vec3(.32,.34,.39)*smoothstep(.26,.71,-p.y-.34*p.x)*(1.-smoothstep(.67,.79,r));
 	col+=vec3(.81,.83,.8)*band(r-.662,.022,aa)*smoothstep(.53,.68,dot(p,vec2(-.58,-.82)));
@@ -44,7 +44,7 @@ void fragment(){
 	vec3 black=vec3(.063,.041,.062);
 	float light=dot(p,vec2(-.47,-.88));
 	float gleam=pow(abs(light),8.);
-	vec3 gold=vec3(.62,.40,.19)+vec3(.51,.52,.45)*(gleam+.30*light);
+	vec3 gold=vec3(.50,.39,.73)+vec3(.55,.60,.62)*(gleam+.30*light);
 	vec3 frame=black+gold*(.17+.34*smoothstep(.81,.89,r));
 	frame=mix(frame,gold*1.22,band(r-.808,.012,aa));
 	frame=mix(frame,gold*1.09,band(r-.893,.017,aa));

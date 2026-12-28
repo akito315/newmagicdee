@@ -1,14 +1,16 @@
 # 鋤DEE魔法守城 · Prototype 0.6h
 
-## 0.7.0-pc12b · 城門商店與超闊主畫面 · Windows x64 原生試玩版
+## 0.7.0-pc13 · 紫夜牌陣與城門刻印 · Windows x64 原生試玩版
 
-[直接下載遊戲](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc12b-win64/CastleMagic-Windows.zip) · [PC11、PC12、PC12a 更新包](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc12b-win64/update.zip) · [玩法、畫面及測試報告](design/0.7.0-pc12b.md) · [操作及金庫匯入](native/PLAY.txt)
+[下載 Windows 遊戲包](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc13-win64/CastleMagic-Windows.zip) · [由 PC12b 更新](https://github.com/akito315/newmagicdee/raw/refs/tags/v0.7.0-pc13-win64/update.zip) · [設計與實測範圍](design/0.7.0-pc13.md) · [操作及金庫匯入](native/PLAY.txt)
 
-初次安裝只需解壓遊戲包並開啟 CastleMagic/CastleMagic.exe。已有 PC11、PC12 或 PC12a 可只下載更新包，在舊 CastleMagic 資料夾的上一層解壓合併。圖鑑的舊教學影片可另取，詳見報告。
+初次安裝請解壓並開啟 CastleMagic/CastleMagic.exe。已有 PC12b 可將更新包解壓至舊 CastleMagic 資料夾的上一層，合併並覆蓋同名檔案。其他版本使用完整包。玩家金庫及角色識別沿用原設定。
 
-![城門商店實付差額](design/pc12b/compare.jpg)
+在標題牌陣選一張牌開始。按 H 或兩個魔力球中間的金幣開店。第 31 波起可用牌型打斷新攻勢。試試三次單張後以同花打出逆轉命運，或以火系連爆截擊援軍。
 
 ## 歷史版本
+
+[PC12b 城門商店與超闊主畫面](design/0.7.0-pc12b.md)
 
 [PC12a 星軌牌庫與命運牌坊](design/0.7.0-pc12.md)
 
